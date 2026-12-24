@@ -25,7 +25,7 @@ checks and version discovery. Keep scheduling in control.
   address and resolution requirement. Withdrawing the source retires it.
 - Retire used request IDs during deletion. Journal only local cleanup handles and never replay a native write during recovery.
 - List every new kind of file or directory of a conversation in `files` or journal it in `forget`, and add it to `tests/deletion-fixture.ts`. Put new handles in `deletion_journal`. An older daemon drops unknown fields of `local_cleanup`.
-- Erase linked console turns, record the subject ID and mark running turns in the deletion transaction. Overwrite text, because an older reader ignores a flag. A new link between console turns must be followed in `eraseTurns`. Keep `forget` independent of the console module.
+- Erase linked console turns, record the subject ID and mark running turns in the deletion transaction. Overwrite text, because an older reader ignores a flag. A new link between console turns must be followed in `ownTurns`. A console text that names another conversation needs its ID in `archived` on the turn. Keep `forget` independent of the console module.
 - `archive.ts` writes and clears the archive mark. Always set it together with `detached`, because an older reader knows only that. A new kind of activity needs a time in `activity`. Keep content out of the snapshot's `archived` list.
 - Keep dirty checkout detection separate from the published package version.
 

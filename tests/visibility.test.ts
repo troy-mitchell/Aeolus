@@ -28,7 +28,7 @@ function state(t: TestContext) {
     if (request.text === "Yes") return { text: "Choose a confirmation." };
     return call("manage_subject", {
       exchangeId,
-      operation: request.text.startsWith("Restore") ? "restore" : "detach",
+      operation: request.text.startsWith("Restore") ? "restore" : "archive",
     });
   });
   f.db.create(s);
@@ -38,7 +38,7 @@ function state(t: TestContext) {
   const draft = join(home, "drafts", "draft-" + s.id + ".json");
   mkdirSync(join(home, "drafts"));
   writeFileSync(draft, "draft contents");
-  const propose = async (text = "Detach Parsing work") => {
+  const propose = async (text = "Archive Parsing work") => {
     const x = await f.ask(text);
     assert.equal(x.kind, "confirm", x.answer);
     return f.db.snapshot().inbox.find((n) => n.source === x.id)!;
@@ -46,7 +46,7 @@ function state(t: TestContext) {
   return { f, s, propose, key, draft, runId };
 }
 
-test("detaching hides a subject across restart and a confirmed restore preserves its identity and draft", async (t) => {
+test("archiving hides a subject across restart and a confirmed restore preserves its identity and draft", async (t) => {
   const { f, s, propose, key, draft, runId } = state(t);
   const q = await propose();
   assert.match(q.text, /Keep history/);
@@ -101,7 +101,7 @@ test("a confirmation cannot act on a new run, changed binding, different label o
   const q = await propose();
   const { runId } = f.db.enqueue(s, "In progress");
   assert.throws(() => f.answer(q, { decision: "approve" }), /active/);
-  assert.equal((await f.ask("Detach Parsing work")).kind, "failed");
+  assert.equal((await f.ask("Archive Parsing work")).kind, "failed");
   finish(f.db, f.db.run(runId), "completed", "new report");
   assert.throws(() => f.answer(q, { decision: "approve" }), /changed/);
   f.answer(q, { decision: "decline" });
@@ -133,7 +133,7 @@ test("a confirmation cannot act on a new run, changed binding, different label o
   assert.equal(f.db.snapshot().subjects.length, 1);
 });
 
-test("detaching invalidates overlapping selections and hides old dispatch links until restoration", async (t) => {
+test("archiving invalidates overlapping selections and hides old dispatch links until restoration", async (t) => {
   const { s, f, propose, runId } = state(t);
   const other = { ...s, id: crypto.randomUUID(), session: crypto.randomUUID() };
   f.db.create(other);
@@ -147,9 +147,9 @@ test("detaching invalidates overlapping selections and hides old dispatch links 
     run: runId,
     inputId: "old-input",
   });
-  const ambiguous = await f.ask("Detach Parsing work");
+  const ambiguous = await f.ask("Archive Parsing work");
   assert.equal(ambiguous.kind, "choose");
-  const q = await propose("Detach " + s.id);
+  const q = await propose("Archive " + s.id);
   f.db.put("subjects", { ...s, naming: "ready" });
   f.answer(q, { decision: "approve" });
   const view = f.db.snapshot();

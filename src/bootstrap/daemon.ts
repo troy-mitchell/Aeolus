@@ -185,6 +185,7 @@ export function daemonServices(cfg: Config): Service[] {
             (path, b) => dispatcher.action(path, b, true),
             models,
             architects,
+            dispatcher.archive,
           ));
         },
         { optional: true, stop: (stage) => stage.stop() },

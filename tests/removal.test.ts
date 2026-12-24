@@ -52,7 +52,7 @@ function setup(t: TestContext, summary?: Promise<{ text: string }>) {
   const f = consoleFixture(t, (req, exchangeId) => {
     if (req.kind === "summary" && summary) return summary;
     const includeNative = req.text.includes("native") ? true : undefined;
-    const operation = req.text.includes("Hide") ? "detach" : "delete";
+    const operation = req.text.includes("Hide") ? "archive" : "delete";
     return call("manage_subject", { exchangeId, operation, includeNative });
   });
   f.db.create(s);
@@ -1142,13 +1142,13 @@ test("the deletion hint has at most three recent titles and yields to recipients
 test("restoring a hidden conversation returns its history and is no deletion", async (t) => {
   const p = await twoProjects(t);
   const { f, say, notice } = p;
-  const change = async (operation: "detach" | "restore") => {
+  const change = async (operation: "archive" | "restore") => {
     const x = await say(operation + " Compiler", (exchangeId) =>
       call("manage_subject", { exchangeId, operation }),
     );
     f.answer(notice(x), { decision: "approve" });
   };
-  await change("detach");
+  await change("archive");
   await say("While it is hidden");
   const hidden = f.requests.at(-1)!;
   assert(!hidden.history.includes(secret + " translation"));

@@ -79,8 +79,27 @@ export type Confirmation = {
   includeNative?: boolean;
   nativeRevision?: string;
 };
+// The archived conversations that a request can continue. `request` names the
+// saved turns. No type has a `target`, so an older daemon refuses them.
+export type SavedRequest = {
+  exchange: string;
+  sources: string[];
+  prior?: string;
+  refs?: string[];
+  title?: string;
+};
+export type ArchiveDecision =
+  | { type: "selectArchived"; options: Target[]; request: SavedRequest }
+  | { type: "archived"; option: Target; request: SavedRequest }
+  | {
+      type: "replaceArchived";
+      option: Target;
+      request: SavedRequest;
+      stamp: string;
+    };
 export type SessionDecision =
   | Confirmation
+  | ArchiveDecision
   | Adoption
   | { type: "selectSession"; options: SessionOption[] }
   | { type: "selectSubject"; options: Target[]; change: Change };

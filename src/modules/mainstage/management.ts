@@ -11,9 +11,9 @@ import type {
   Operation,
   Confirmation,
 } from "../../contracts/session.ts";
-import { archive, restore } from "../../core/archive.ts";
 import type { Notice } from "../../core/inbox.ts";
 import { deletedTarget, isDeleted } from "../../core/deleted.ts";
+import type { Conversations } from "./archive.ts";
 import type { Plan } from "./router.ts";
 import { answerText } from "../../contracts/question.ts";
 import { requestText } from "./compiler.ts";
@@ -147,7 +147,7 @@ export function selectSession(
   );
 }
 
-function target(s: Subject): Target {
+export function target(s: Subject): Target {
   return { id: s.id, revision: s.titleRevision ?? "" };
 }
 export function chooseSubject(options: Subject[], change: Change): Plan {
@@ -163,7 +163,7 @@ export function chooseSubject(options: Subject[], change: Change): Plan {
     kind: "choose",
     answer:
       "Select a conversation to " +
-      change.operation +
+      (change.operation === "detach" ? "archive" : change.operation) +
       (change.operation === "rename" ? " to " + change.title : "") +
       ".",
     form: {
@@ -265,7 +265,7 @@ export function proposeChange(
           : "Delete this local conversation"
         : restore
           ? "Restore"
-          : "Detach") + "?",
+          : "Archive") + "?",
       s.title,
       s.cwd,
       s.adapter + " · " + s.id,
@@ -281,16 +281,23 @@ export function proposeChange(
   };
 }
 
-export function changeVisibility(db: Store, action: Confirmation): Plan {
+export function changeVisibility(
+  db: Store,
+  action: Confirmation,
+  conversations: Conversations,
+): Plan {
   const s = currentTarget(db, action.target);
   if (stamp(db, s, action.operation) !== action.stamp)
     throw Error("Conversation changed. Review it again.");
-  const returning = action.operation === "restore";
-  if (returning) restore(db, s);
-  else archive(db, s, "user");
+  const restore = action.operation === "restore";
+  if (restore) conversations.restore(s.id);
+  else {
+    conversations.check(s.id);
+    conversations.archive(s.id);
+  }
   return {
     kind: "managed",
-    subject: returning ? s.id : undefined,
-    answer: (returning ? "Restored" : "Detached") + " · " + s.title,
+    subject: restore ? s.id : undefined,
+    answer: (restore ? "Restored" : "Archived") + " · " + s.title,
   };
 }

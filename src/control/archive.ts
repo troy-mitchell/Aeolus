@@ -14,7 +14,7 @@ import type { Config } from "../core/config.ts";
 import type { NativeInput, Store, Subject } from "../core/db.ts";
 import { isDeleted } from "../core/deleted.ts";
 import { decisions } from "../core/inbox.ts";
-import type { Deletions } from "./deletion.ts";
+import { refusals, type Deletions } from "./deletion.ts";
 import type { Worktrees } from "./worktrees.ts";
 
 const hour = 60 * 60 * 1000;
@@ -78,6 +78,12 @@ export class Archive {
     };
   }
 
+  // The console calls these inside the transaction of the user's answer.
+  check(id: string) {
+    const obstacle = this.obstacle(this.target(id));
+    if (obstacle) throw Error(obstacle);
+    this.inspect(id);
+  }
   archive(id: string, reason: Archived["reason"] = "user") {
     const s = this.target(id);
     const obstacle = this.obstacle(s);
@@ -88,6 +94,16 @@ export class Archive {
     const s = this.target(id);
     if (s.removing) throw Error("Conversation deletion is in progress.");
     if (s.detached) restore(this.db, s);
+  }
+  // The console asks before it replaces an archived conversation. Sessions
+  // that were opened elsewhere stay.
+  preview(id: string) {
+    const preview = this.owner.deletions.preview(id);
+    if (preview.blocked) throw Error(refusals[preview.blocked]);
+    return preview;
+  }
+  remove(id: string, stamp: string) {
+    this.owner.deletions.prepare(id, { stamp })();
   }
   private inspect(id: string) {
     if (this.owner.worktrees.leftovers(id).length)

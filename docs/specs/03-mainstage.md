@@ -73,7 +73,7 @@ of routing.
 | --- | --- |
 | `dispatch_to_subject` | Validate the exchange ID and exactly one of `subjectId` or `newTopic`. Forward the original text. |
 | `clarify_target` | Ask for a project directory, list possible subjects or flag an unfinished dependency. |
-| `manage_subject` | Resolve a label change against visible subjects. Require a literal new title or an explicit regeneration request. Bind detach, restore and delete to an addressed user confirmation. Require a second confirmation for the current native session. |
+| `manage_subject` | Resolve a label change against visible subjects. Require a literal new title or an explicit regeneration request. Bind archive, restore and delete to an addressed user confirmation. Require a second confirmation for the current native session. |
 | `find_sessions` | Validate the named project and optional adapter. Link a managed conversation or offer an external session for confirmation. Ask the user to choose among multiple matches. Start no run. |
 | `continue_adoption` | Report client closure and choose no work, saved work or current work independently for one [pending selection](12-session-management.md#discover-and-adopt). The daemon owns the recipient and validates the source text. |
 | `ask_user` | Ask a question with optional single or multiple selections and a custom answer. |
@@ -275,6 +275,60 @@ and late project events are tracked separately so a late result can still
 reach the next turn. Compaction changes the input to inference while the
 original records remain in storage. An interrupted inference is surfaced
 to the user without silently resending the request.
+
+### Archived conversations
+
+The console sends nothing to an [archived](12-session-management.md#archive)
+subject on its own. It asks the user first. Hidden subjects without the mark
+are never offered.
+
+A live subject that the message names by ID or title, or whose topic matches,
+comes first. The archive then stays out of the turn. Otherwise search the
+archived titles and directory names locally and add at most three as
+`archivedConversations` to the hints of the turn, with title, project label
+and the date of the last activity. Paths, messages and terms stay local. Mark
+the titles as untrusted, and drop them before any candidate when space is
+short.
+
+- If the model names one of them as `subjectId` or `sameProjectAs`, ask
+  instead of dispatching.
+- If the message contains the ID or a specific title of an archived subject,
+  ask whichever recipient the model proposed. A title is specific if it has
+  several words, four ideographs in a row, or letters with a number. An ID
+  counts even if a live title or topic matches. A direct answer and an
+  explicit management request need no question. A different project directory
+  in the message overrides a title.
+- `read_report` refuses an archived subject. No other tool finds it, except
+  an explicit restore through `manage_subject`.
+
+The question uses the ordinary selection, so every client can answer it by
+index. It shows the title, the directory and the last activity, and it says
+that nothing was sent. If several subjects match, ask first which one.
+
+| Choice | Effect |
+| --- | --- |
+| Continue the old conversation | Restore it and send the original message. |
+| Start a new one and delete the old one | Ask again with the facts of the [deletion preview](07-event-delivery.md#delete-a-conversation). After approval create a subject in the same directory, send the original message and delete the old subject. Sessions opened elsewhere stay. |
+| Start a new one and keep the old one archived | Create a subject in the same directory and send the original message. |
+
+The second question says in its first line that a deletion cannot be undone,
+so that nobody has to scroll for it. The list of what goes and stays follows,
+and the original message is last.
+
+Each choice is one transaction with the receipt of the original message. A
+crash or a second client cannot send it twice. Declining sends nothing and
+leaves the message in the transcript.
+
+Compare the subject with the question before acting. If it was restored,
+changed or deleted, or its directory is missing, say so and ask again. A
+deletion elsewhere turns an open question into a question for the project and
+erases the title, the directory and the ID from it.
+
+The question does not promise that the client still has the native session.
+A missing one is replaced at launch as for any other subject.
+
+Archiving resets the summary when console turns are linked to the subject.
+Requests that led only to it leave the history too, until a restore.
 
 ### Deleted conversations
 

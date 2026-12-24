@@ -361,7 +361,9 @@ mentioned and a few relevant terms of matching subjects. This
 includes direct project conversations and the visible excerpts of
 conversations you explicitly adopted. Treat those terms as potentially
 sensitive. Retrieval does not send full transcripts or inspect other
-client sessions. Archived conversations are excluded from future searches.
+client sessions. Only the title, the project label and the date of the last
+activity of an [archived conversation](terminal.md#archive-and-restore) can
+reach the provider.
 Clearing or compacting the console history does not remove subject data.
 See [subject retrieval](../specs/13-subject-retrieval.md)
 and [deletion scope](terminal.md#delete-a-conversation).

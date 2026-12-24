@@ -219,9 +219,9 @@ with a live provider.
 
 ## Managed conversations
 
-Run `node --test tests/{inbox,console-questions,stage-daemon,interaction,session-clients,adoption,titles,visibility,removal,deletion,deletion-http,deletion-native,archive}.test.ts`
+Run `node --test tests/{inbox,console-questions,stage-daemon,interaction,session-clients,adoption,titles,visibility,removal,deletion,deletion-http,deletion-native,archive,archive-console}.test.ts`
 in a shell with brace expansion. Check terminal question delivery, pending
-items, title changes, detach, restoration and deletion in the PTY suite.
+items, title changes, archiving, restoration and deletion in the PTY suite.
 The tmux suite checks discovery in a real pane with a scripted client,
 manual confirmation and delivery of a saved request after reported
 closure. Verify that a second project does not redirect the request. It also
@@ -244,8 +244,11 @@ process cases need Linux.
 `archive` drives the timer with a clock of its own: the first week, 50 old
 conversations, jumps in both directions, a long gap, a restart in the middle
 and each reason to keep a conversation. It checks the commands, both snapshots
-and a daemon without the console, and opens the state with v0.1.6, which needs
-the release tag.
+and a daemon without the console. `archive-console` lets a scripted model name
+an archived conversation through every tool and searches each recorded request
+for its messages and path. It rolls each answer back once, repeats it after a
+restart and answers it from two clients. Both suites open the state with
+v0.1.6, which needs the release tag.
 
 Exercise a replacement during dispatch and a failed enqueue. Verify that
 the original reminder and its dependent previews retire only with the

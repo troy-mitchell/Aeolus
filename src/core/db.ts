@@ -93,6 +93,8 @@ export type Exchange = {
   sources?: string[];
   prior?: string;
   candidates?: string[];
+  // The answer names these archived conversations. A deletion looks here.
+  archived?: string[];
   clarify?: "project" | "subject" | "question" | "dependency" | "cancel";
   // The answer previews the request that was sent. After an adoption the
   // message can be another one, so a client keeps the answer in sight.
@@ -919,7 +921,7 @@ export class Store {
       }),
       exchanges: this.all<Exchange>("exchanges")
         .filter((x) => !x.deleted || x.text)
-        .map(({ job, deleted, ...x }) => {
+        .map(({ job, deleted, archived, ...x }) => {
           if (x.subject && detached.has(x.subject)) {
             delete x.subject;
             delete x.run;

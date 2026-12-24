@@ -23,7 +23,7 @@ import {
 import type { Scratch } from "./scratch.ts";
 import type { Worktrees } from "./worktrees.ts";
 
-const refusals: Record<Blocked, string> = {
+export const refusals: Record<Blocked, string> = {
   active: "Work is in progress. Stop it before you delete this conversation.",
   uncertain:
     "The outcome of the last work is unknown. Resolve it before you delete this conversation.",

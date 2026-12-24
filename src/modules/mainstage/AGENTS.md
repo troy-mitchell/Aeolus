@@ -36,10 +36,11 @@ the project's final result.
   at more context, extend `thinking.ts` and its tests with it.
 - Mark interrupted inference on restart without silently resending it.
 - Keep deleted conversations out of every model request. Store the subject and source turns on each new kind of exchange, or deletion cannot find it. Refuse a recorded ID before any fallback. Check for a deletion before each request that follows an asynchronous step. Titles of deleted conversations are a hint, never a safeguard.
+- `archive.ts` owns the questions about archived conversations. Never add an archived one to `topics` or `recipients`. Let the model name only the offered ones and answer every use with a question or a refusal. Send at most title, project label and date. Name the conversations in `archived` on each turn whose text shows them. Recheck the revision in the answer's transaction, and create the new conversation before the old one is deleted.
 
 ## Verification
 
-Run `node --test tests/console-progress.test.ts tests/console-thinking.test.ts tests/console-report.test.ts tests/path-references.test.ts tests/stage-daemon.test.ts tests/fork.test.ts tests/daemon.test.ts tests/adoption.test.ts tests/semantic-routing.test.ts tests/console-questions.test.ts tests/removal.test.ts tests/architect-turns.test.ts`.
+Run `node --test tests/console-progress.test.ts tests/console-thinking.test.ts tests/console-report.test.ts tests/path-references.test.ts tests/stage-daemon.test.ts tests/fork.test.ts tests/daemon.test.ts tests/adoption.test.ts tests/semantic-routing.test.ts tests/console-questions.test.ts tests/removal.test.ts tests/archive-console.test.ts tests/architect-turns.test.ts`.
 Exercise reversed completion, a gap during compaction, a late report,
 ambiguous follow-ups, repeated lookups, work in the same turn as a closure
 report, adjacent path text and a restart. Inspect the next model input and

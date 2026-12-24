@@ -238,7 +238,7 @@ settings.
   window, rest the mouse on a message to see its time. On a preview it shows
   the full text.
   Existing console
-  management operations, such as renaming or detaching a conversation,
+  management operations, such as renaming or archiving a conversation,
   still follow the daemon's confirmation rules.
 - **New project** requires a directory on the daemon host and an initial
   message. Below the field it offers directories that already have a

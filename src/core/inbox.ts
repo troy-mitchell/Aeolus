@@ -61,6 +61,14 @@ export function publish(db: Store, item: Omit<Notice, "at" | "muted">) {
   db.event("inbox.added", item.id);
 }
 
+// Keep the place and the address of an open item.
+export function revise(db: Store, item: Notice) {
+  db.db
+    .prepare("UPDATE inbox SET body=? WHERE id=?")
+    .run(JSON.stringify(item), item.id);
+  db.event("inbox.updated", item.id);
+}
+
 // Early supervision reviews had an inbox ID but no corresponding message.
 // Only a still-paused, matching attempt may supply the missing link.
 export function linkReview(db: Store, item: Notice, run: string) {

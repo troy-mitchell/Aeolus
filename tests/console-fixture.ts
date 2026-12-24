@@ -66,6 +66,8 @@ export function consoleFixture(
       cfg,
       (url, b) => dispatcher.action(url, b, true),
       models,
+      undefined,
+      dispatcher.archive,
     ));
   }
   let stage = start();

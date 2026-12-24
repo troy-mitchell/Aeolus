@@ -559,7 +559,8 @@ section from `config.json`, because it rejects unknown settings. It hides
 archived conversations completely and has no list of them. Ask its console to
 restore one by title. The current version treats that as a restore, so it does
 not archive the conversation again at once. v0.1.6 archives nothing by
-itself.
+itself. It refuses to answer an open question about an archived conversation.
+Decline it there or answer it after the next update.
 
 If the clock of your computer was wrong, Aeolus waits seven days before it
 archives anything. To see when it last looked, read `at` and `hold` in

@@ -14,7 +14,7 @@ Keep the draft and its recipient when setup is missing. Existing replies
 and active turns keep their own input rules. Older daemons can still
 offer direct creation independently.
 
-When another client detaches a subject or removes it, discard the
+When another client archives a subject or removes it, discard the
 corresponding preview, pins and cached editors. Return to the console in
 NORMAL if the active editor disappeared. Keep other drafts intact.
 

@@ -31,7 +31,7 @@ const schemas = {
   }),
   manage_subject: z.strictObject({
     exchangeId: value,
-    operation: z.enum(["rename", "regenerate", "detach", "restore", "delete"]),
+    operation: z.enum(["rename", "regenerate", "archive", "restore", "delete"]),
     includeNative: z.boolean().optional(),
     subjectId: value.optional(),
     title: value.max(80).optional(),
@@ -63,7 +63,7 @@ const descriptions: Record<keyof typeof schemas, string> = {
   clarify_target:
     "Ask for a missing project directory, a subject or a dependency",
   manage_subject:
-    "Manage an Aeolus conversation. Detach hides it with its history intact. Restore brings it back. Delete proposes permanent local removal. Set includeNative true only if the user explicitly requests deletion of the original client session too. For rename, copy title exactly. Use regenerate to request a new title from content. Omit subjectId if ambiguous.",
+    "Manage an Aeolus conversation. Archive hides it with its history intact. Restore brings an archived one back. Delete proposes permanent local removal. Set includeNative true only if the user explicitly requests deletion of the original client session too. For rename, copy title exactly. Use regenerate to request a new title from content. Omit subjectId if ambiguous.",
   find_sessions:
     "Discover an external client session in a named project. For work in an earlier managed session use dispatch_to_subject. Copy cwd literally and include the requested adapter ID if named.",
   continue_adoption:

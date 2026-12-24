@@ -19,6 +19,7 @@ type Snapshot = {
 export class TopicLedger {
   private readonly db: Store;
   private readonly cache = new Map<string, Snapshot>();
+  private readonly named = new Map<string, Memory>();
   private readonly entries;
 
   constructor(db: Store) {
@@ -41,6 +42,19 @@ export class TopicLedger {
     const ids = new Set(visible.map((s) => s.id));
     for (const id of this.cache.keys()) if (!ids.has(id)) this.forget(id);
     return visible.map((s) => this.read(s));
+  }
+
+  // The title and the directory name only, for conversations whose text must
+  // stay out of the index.
+  labels(subjects: readonly Subject[]) {
+    const kept = new Map(this.named);
+    this.named.clear();
+    return subjects.map(({ id, title, cwd }) => {
+      const key = JSON.stringify([id, title, cwd]);
+      const memory = kept.get(key) ?? describe(id, title, cwd);
+      this.named.set(key, memory);
+      return memory;
+    });
   }
 
   private read({ id, title, cwd }: Subject): Memory {

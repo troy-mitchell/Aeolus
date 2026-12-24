@@ -6,6 +6,8 @@ import type { Store } from "./db.ts";
 const titleAge = 30 * 24 * 60 * 60 * 1000;
 export const deletedTarget =
   "That conversation was deleted. Nothing was sent. Name a project directory to start a new one.";
+export const projectQuestion =
+  "Which project should receive this request? Give one directory (absolute or ~/), on its own or in a sentence. Quote paths containing spaces.";
 export const deletedMeanwhile =
   "A conversation was deleted while the console worked on this message. Nothing was sent. Send it again if you still need it.";
 

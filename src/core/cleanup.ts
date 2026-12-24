@@ -16,8 +16,8 @@ import { executors } from "../modules/executors/index.ts";
 import { alive, childGroupAlive, home } from "./config.ts";
 import type { Exchange, Store } from "./db.ts";
 import { resetSummary } from "./archive.ts";
-import { isDeleted } from "./deleted.ts";
-import { invalidate, publish, withdraw, type Notice } from "./inbox.ts";
+import { isDeleted, projectQuestion } from "./deleted.ts";
+import { invalidate, publish, revise, withdraw, type Notice } from "./inbox.ts";
 
 type Process = { pid?: number; birth?: string };
 type Cleanup = {
@@ -286,16 +286,13 @@ function files(record: Cleanup, remove: boolean) {
     executors.forget(alias, home, session, remove);
 }
 
-// Erase the console's own copies. A request can precede its dispatch or
-// answer a question about it, so follow the links recorded between turns.
-// Everything that another conversation received stays.
-function eraseTurns(db: Store, subject: string) {
-  const exchanges = db.all<Exchange>("exchanges");
-  // A model may be reading the deleted text for these turns right now. Mark
-  // them here, so that a daemon that stops before their end knows it too.
-  for (const x of exchanges)
-    if (x.status === "running" && !x.job)
-      db.put("exchanges", { ...x, deleted: true });
+// Console turns that belong to these conversations only. A request can
+// precede its dispatch or answer a question about it, so follow the links
+// recorded between turns. Everything that another conversation received stays.
+export function ownTurns(
+  exchanges: Exchange[],
+  owns: (subject: string) => boolean,
+) {
   const turns = exchanges.filter((x) => x.status === "done");
   const links = new Map<string, string[]>();
   const replies = new Map<string, string[]>();
@@ -311,20 +308,34 @@ function eraseTurns(db: Store, subject: string) {
     for (const id of found) for (const other of next(id)) found.add(other);
     return found;
   }
-  const others = turns.filter((x) => x.subject && x.subject !== subject);
+  const others = turns.filter((x) => x.subject && !owns(x.subject));
   const kept = follow(others, (id) => links.get(id) ?? []);
-  const quoted = new Set(others.map((x) => x.prior));
-  const gone = follow(
+  return follow(
     turns.filter(
       (x) =>
         !kept.has(x.id) &&
-        (x.subject === subject ||
-          (x.candidates?.length && x.candidates.every((id) => id === subject))),
+        ((x.subject && owns(x.subject)) ||
+          (x.candidates?.length && x.candidates.every(owns))),
     ),
     (id) =>
       [...(links.get(id) ?? []), ...(replies.get(id) ?? [])].filter(
         (other) => !kept.has(other),
       ),
+  );
+}
+
+// Erase the console's own copies.
+function eraseTurns(db: Store, subject: string) {
+  const exchanges = db.all<Exchange>("exchanges");
+  // A model may be reading the deleted text for these turns right now. Mark
+  // them here, so that a daemon that stops before their end knows it too.
+  for (const x of exchanges)
+    if (x.status === "running" && !x.job)
+      db.put("exchanges", { ...x, deleted: true });
+  const turns = exchanges.filter((x) => x.status === "done");
+  const gone = ownTurns(turns, (id) => id === subject);
+  const quoted = new Set(
+    turns.filter((x) => x.subject && x.subject !== subject).map((x) => x.prior),
   );
   const silenced: string[] = [];
   const relabel = db.db.prepare(
@@ -332,6 +343,10 @@ function eraseTurns(db: Store, subject: string) {
     WHERE json_extract(body,'$.subject')='main' AND json_extract(body,'$.run')=?
       AND json_extract(body,'$.text')=?`,
   );
+  const rephrase = (x: Exchange, answer: string) => {
+    relabel.run(answer, x.id, x.answer!);
+    x.answer = answer;
+  };
   for (const x of turns) {
     if (gone.has(x.id)) {
       // Overwrite the text, so that an older daemon cannot show it either.
@@ -348,7 +363,8 @@ function eraseTurns(db: Store, subject: string) {
       continue;
     }
     const owned = x.subject === subject;
-    if (!owned && !x.candidates?.includes(subject)) continue;
+    if (x.archived?.includes(subject)) forgetArchived(db, x, subject, rephrase);
+    else if (!owned && !x.candidates?.includes(subject)) continue;
     if (owned) {
       delete x.subject;
       delete x.run;
@@ -367,10 +383,7 @@ function eraseTurns(db: Store, subject: string) {
         ?.split("\n")
         .filter((line) => !line.startsWith(subject + " "))
         .join("\n");
-      if (answer !== undefined && answer !== x.answer) {
-        relabel.run(answer, x.id, x.answer!);
-        x.answer = answer;
-      }
+      if (answer !== undefined && answer !== x.answer) rephrase(x, answer);
     }
     db.put("exchanges", x);
   }
@@ -382,6 +395,53 @@ function eraseTurns(db: Store, subject: string) {
       AND json_extract(body,'$.role')<>'You'))`,
     )
     .run(JSON.stringify([...gone]), JSON.stringify(silenced));
+}
+
+// The question belongs to the user's request, not to the conversation that
+// it offered. An open one stays open, so that the request is not lost.
+function forgetArchived(
+  db: Store,
+  x: Exchange,
+  subject: string,
+  rephrase: (x: Exchange, answer: string) => void,
+) {
+  const open = db.pendingNotices(true).find((n) => n.source === x.id);
+  const action = open?.action;
+  x.archived = x.archived!.filter((id) => id !== subject);
+  if (action?.type === "selectArchived" && x.archived.length) {
+    const kept = (_: unknown, i: number) => action.options[i].id !== subject;
+    revise(db, {
+      ...open!,
+      form: { choices: open!.form!.choices.filter(kept) },
+      action: { ...action, options: action.options.filter(kept) },
+    });
+    return;
+  }
+  const request =
+    action?.type === "selectArchived" ||
+    action?.type === "archived" ||
+    action?.type === "replaceArchived"
+      ? action.request
+      : open && x.clarify === "project" && x;
+  if (!request)
+    return rephrase(
+      x,
+      "This message was about a conversation that is deleted.",
+    );
+  rephrase(x, "The archived conversation is deleted. " + projectQuestion);
+  Object.assign(x, {
+    kind: "clarify",
+    clarify: "project",
+    sources: request.sources,
+    prior: request.prior,
+  });
+  revise(db, {
+    ...open!,
+    kind: "question",
+    text: x.answer!,
+    form: undefined,
+    action: undefined,
+  });
 }
 
 // Call inside the transaction that reports the result, with no active work

@@ -54,8 +54,8 @@ export async function router(
         }),
       ],
       [
-        "Detach Compiler review",
-        action("manage_subject", { operation: "detach" }),
+        "Archive Compiler review",
+        action("manage_subject", { operation: "archive" }),
       ],
       [
         "Restore Compiler review",

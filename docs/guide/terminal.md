@@ -181,21 +181,35 @@ takes precedence over an earlier suggestion. Labels change only in
 Aeolus. The project, native session and draft stay associated with the
 same subject ID.
 
-## Detach and restore
+## Archive and restore
 
-Ask the console to hide a conversation from the subject list.
+Aeolus [archives](configuration.md#archive-old-conversations) a conversation
+after 30 days without activity. You can also ask the console:
 
 ```text
-Detach Parser investigation.
+Archive Parser investigation.
 Restore Parser investigation.
 ```
 
 Select the target if necessary and confirm the requested change in
-`Space n`. Detaching hides the subject, its pending results and its
+`Space n`. Archiving hides the subject, its pending results and its
 open tabs in connected terminals. Local history, drafts and native
 bindings remain available for restoration. Shared console messages
-remain visible. Finish or resolve active work first. A new run or
-changed binding invalidates the old confirmation.
+remain visible. Finish or resolve active work first, and merge or remove
+work in its worktrees. A new run or changed binding invalidates the old
+confirmation.
+
+If a message seems to mean an archived conversation, the console sends
+nothing yet. It shows the title, the directory and the last activity in
+`Space n` and asks what to do:
+
+| Choice | What happens |
+| --- | --- |
+| Continue the old conversation | It returns to the list and receives your message. |
+| Start a new one and delete the old one | A second question lists what will be deleted. Approve it with `Y`. A new conversation in the same directory then receives your message. |
+| Start a new one and keep the old one archived | A new conversation in the same directory receives your message. |
+
+Press `N` to send nothing. Your message stays in the console.
 
 ## Delete a conversation
 

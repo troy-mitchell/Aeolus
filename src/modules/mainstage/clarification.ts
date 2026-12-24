@@ -1,7 +1,14 @@
+import { accessSync, constants } from "node:fs";
 import type { Exchange, Store } from "../../core/db.ts";
 import type { Notice } from "../../core/inbox.ts";
 import { workspace } from "../../core/config.ts";
 import { directoryReply, pathEvidence } from "./paths.ts";
+
+export function checkedDirectory(path: string) {
+  const { cwd } = workspace(path);
+  accessSync(cwd, constants.R_OK | constants.X_OK);
+  return cwd;
+}
 
 // A full request is independent of the linked directory answer flow. Never
 // compile the old request into this job. Only its reminder may be obsolete.
