@@ -322,7 +322,7 @@ export function Panels(props: {
                 },
               ]}
             >
-              {!docked && <Sky />}
+              {!docked && <Sky drawer={side} />}
               <PanelContent
                 side={side}
                 name={props.names[side]}

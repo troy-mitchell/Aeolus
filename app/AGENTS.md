@@ -122,6 +122,11 @@ Import them from `src/ui`. The comments there describe the properties.
   as **Undo**. It disappears by itself, so the same must be possible elsewhere.
   Its position depends on what is open once it is drawn, so close a sheet and
   send the message in any order.
+  Keep menu entries in keyboard order and use a divider
+  between rows. Keep confirmations in the same overlay stack. Center their
+  title and put the main action alongside Cancel. Draw at most one backdrop
+  filter, on the foremost visible veil. Give each sliding panel its own
+  `Sky` and keep its gradient IDs separate from the window's.
 - Layout: `themed()` creates a `useStyles` hook from the theme's colors.
   `side`, `touch`, `bar`, `column` and `radius` are the shared sizes.
   `useBottom()` is the free room below, with or without the keyboard.

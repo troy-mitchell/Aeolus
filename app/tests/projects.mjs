@@ -315,6 +315,12 @@ async function scenario(options) {
   await item("project-title").fill("Reader");
   await item("project-text").fill("select");
   await item("level-high").click();
+  await item("architect-claude").click();
+  assert.equal(await item("level-high").getAttribute("aria-checked"), "true");
+  await item("architect-codex").click();
+  await item("architect-claude").click();
+  assert.equal(await item("level-high").getAttribute("aria-checked"), "false");
+  await item("level-high").click();
   const answered = late();
   await item("create").click();
   // The form keeps what is on its way, whatever is typed meanwhile.
@@ -381,13 +387,18 @@ async function scenario(options) {
   await known.click();
   assert.equal(await item("project-cwd").inputValue(), f.dir + "/reader");
   assert.equal(await known.getAttribute("aria-pressed"), "true");
-  for (const adapter of ["claude", "codex"]) {
-    const [name, model] = (await item("architect-" + adapter).innerText())
-      .trim()
-      .split("\n")
-      .filter(Boolean);
-    assert.equal(name, adapter === "claude" ? "Claude" : "Codex");
-    assert.equal(model, tr("Default model"));
+  for (const adapter of ["codex", "claude"]) {
+    const option = item("architect-" + adapter);
+    assert.equal(
+      (await option.innerText()).trim(),
+      adapter === "claude" ? "Claude" : "Codex",
+    );
+    await option.click();
+    assert.equal(await option.getAttribute("aria-checked"), "true");
+    assert.equal(
+      await item("architect-model").innerText(),
+      tr("Default model"),
+    );
   }
   // A late receipt opens the project although the form was closed.
   await item("project-title").fill("Second");
@@ -820,6 +831,31 @@ async function scenario(options) {
   await matches("queue-back");
   assert.deepEqual(await dialog.boundingBox(), place);
   await item("result-subject-" + busy).waitFor();
+  if (phone) {
+    // An on-screen keyboard can take space from the layout while leaving
+    // window.innerHeight alone. Keep a result reachable below the filters.
+    assert(place.y >= 200, "search leaves part of the conversation in view");
+    await page.evaluate(() => {
+      document.getElementById("root").style.height = "420px";
+    });
+    await page.waitForFunction(() => {
+      const row = document.querySelector("[data-testid^=result-]");
+      const box = row?.getBoundingClientRect();
+      return (
+        box &&
+        box.y > 0 &&
+        box.bottom < 420 &&
+        row.contains(document.elementFromPoint(box.x + 15, box.y + 15))
+      );
+    });
+    await page.evaluate(() => {
+      document.getElementById("root").style.removeProperty("height");
+    });
+    await page.waitForFunction((y) => {
+      const dialog = [...document.querySelectorAll('[role="dialog"]')].at(-1);
+      return dialog?.getBoundingClientRect().y === y;
+    }, place.y);
+  }
   await item("scope-messages").click();
   await gone("result-subject-" + busy);
   await item("scope-projects").click();

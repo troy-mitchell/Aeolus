@@ -1,9 +1,19 @@
 import { useEffect, useReducer, useState } from "react";
 import { View } from "react-native";
+import { identity } from "../../../client/appearance.js";
 import { decisionForm } from "../../../client/decision.js";
 import { submitKey } from "../keys";
-import { useActions } from "../session";
-import { AgentMark, Button, Field, Options, Sheet, Text, themed } from "../ui";
+import { useActions, useSession } from "../session";
+import {
+  AgentMark,
+  SubjectMark,
+  Button,
+  Field,
+  Options,
+  Sheet,
+  Text,
+  themed,
+} from "../ui";
 import { Origin } from "./Origin";
 
 /** Where the text of an answer is kept. */
@@ -27,6 +37,10 @@ export function Decision(props: {
     const form = decisionForm(now, item);
     form.write(drafts.get(answerKey(form)) ?? "");
     return form;
+  });
+  const mark = useSession(({ state }) => {
+    const project = state.subjects.find((s) => s.id === form?.open?.subject);
+    return project && identity(project);
   });
   const [, repaint] = useReducer((n: number) => n + 1, 0);
   const [pressed, setPressed] = useState<string>();
@@ -97,18 +111,18 @@ export function Decision(props: {
           )}
           <View style={styles.actions}>
             {form.actions.map(({ key, label, primary, danger, apart }) => (
-              <View key={key} style={apart && styles.apart}>
+              <View
+                key={key}
+                style={[
+                  apart && styles.apart,
+                  form.actions.length === 1 && styles.full,
+                ]}
+              >
                 <Button
                   id={"answer-" + key}
-                  kind={
-                    danger
-                      ? "danger"
-                      : primary
-                        ? "primary"
-                        : apart
-                          ? "quiet"
-                          : "default"
-                  }
+                  large={form.actions.length === 1}
+                  icon={key === "send" ? "up" : undefined}
+                  kind={danger ? "danger" : primary ? "primary" : apart ? "quiet" : "default"}
                   label={label}
                   busy={sending && pressed === key}
                   disabled={sending}
@@ -122,13 +136,23 @@ export function Decision(props: {
     >
       {source && open && (
         <Origin open={{ id: open.subject, entry: open.entry, visit: true }}>
-          <AgentMark agent={source.agent} size={16} />
+          {mark ? (
+            <SubjectMark mark={mark} size={34} />
+          ) : (
+            <AgentMark agent={source.agent} size={18} />
+          )}
           <Text kind="small" style={styles.from}>
             {source.text}
           </Text>
         </Origin>
       )}
-      <Text kind="reading" selectable>
+      <Text
+        kind="reading"
+        selectable
+        style={
+          form.prompt && form.prompt.length <= 160 ? styles.prompt : undefined
+        }
+      >
         {form.prompt}
       </Text>
       {form.choices.length > 0 && (
@@ -155,6 +179,13 @@ export function Decision(props: {
 
 const useStyles = themed(() => ({
   footer: { flex: 1, gap: 8 },
+  full: { width: "100%" },
+  prompt: {
+    fontSize: 19,
+    lineHeight: 26,
+    letterSpacing: -0.45,
+    fontWeight: "600",
+  },
   actions: {
     flexDirection: "row",
     flexWrap: "wrap",

@@ -28,7 +28,9 @@ Keep the actual daemon version, source and license texts available in About.
 
 ## Layers
 
-- Draw one stationary `Sky` in the window. The top blends blue at the left
+- Draw one stationary `Sky` in the window. Each sliding side panel needs
+  its own sky with independent gradient IDs. Docked panels share the
+  window's background. The top blends blue at the left
   with lilac and a little rose at the right. Fade to a neutral canvas near
   the middle. Dark mode uses blue and graphite over near black. The sky
   never follows a scrolling row.
@@ -44,7 +46,23 @@ Keep the actual daemon version, source and license texts available in About.
 - Use solid sheets. Show a grabber on a bottom sheet and dim the view
   behind it once. A wide dialog stays centered. Anchor a short menu to
   its trigger when space permits. Keep a warning and its action close
-  together, away from the usual affirmative action.
+  together, away from the usual affirmative action. Apply a light backdrop
+  filter only to the foremost visible veil in a browser. A floating menu
+  keeps the surrounding screen visible.
+
+## Forms and decisions
+
+Start conversation settings with the mark, title and directory. Keep the
+architect and current work distinct from the controls that change them.
+For a new project show the selected architect's model next to the choice.
+Keep the first message through a failed request. Disable the controls
+while waiting for its receipt.
+
+Give a project question its source, the full question and the choices in
+reading order. Offer free text only when allowed. Keep the action in the
+footer within reach of a thumb. A short confirmation uses a centered
+title, a clear verb and a way to cancel. On a short screen drop the
+decorative icon before taking space from the text or actions.
 
 ## Scale and color
 
@@ -86,6 +104,10 @@ when the user hides the panel.
 Lead Inbox with separate counts for decisions and unread replies. Keep
 quiet reminders and ignored entries in their own lists. Give the entire
 row a target and leave its explicit actions independently reachable.
+
+Keep the search field, clear button and filters above the results. Use
+the same mark for a conversation and its matches. Leave room for the
+keyboard. Keep the height stable as the results change.
 
 ## Interaction
 

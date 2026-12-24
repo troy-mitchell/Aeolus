@@ -615,6 +615,21 @@ try {
       await drawer.waitFor({ state: "hidden" });
       await item(side).click();
       await drawer.waitFor();
+      assert.equal(
+        await drawer
+          .getByTestId("sky-" + side)
+          .locator("radialGradient")
+          .count(),
+        3,
+      );
+      const ids = await page
+        .locator("radialGradient")
+        .evaluateAll((nodes) => nodes.map((node) => node.id));
+      assert.equal(
+        new Set(ids).size,
+        ids.length,
+        "each gradient belongs to one surface",
+      );
       await capture(side);
       await page.keyboard.press("Escape");
       await drawer.waitFor({ state: "hidden" });

@@ -2,7 +2,7 @@ import { View } from "react-native";
 import { menu, type MenuGroup } from "../../../client/navigation.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
-import { Row, Rows, Sheet, Text, themed, usePanels, useTip } from "../ui";
+import { Icon, Row, Rows, Sheet, Text, themed, usePanels, useTip } from "../ui";
 
 /** The menu behind the header's last button. */
 export function Actions({ close }: { close: () => void }) {
@@ -29,20 +29,24 @@ export function Actions({ close }: { close: () => void }) {
         <View key={group.key} style={i > 0 && styles.next}>
           {!!group.title && <Heading group={group} />}
           <Rows>
-            {group.rows.map(({ key, label, icon, danger, request }) => (
-              <Row
-                key={key}
-                id={"action-" + key}
-                icon={icon}
-                title={label}
-                tone={danger ? "red" : undefined}
-                low={docked}
-                onPress={() => {
-                  close();
-                  if (request) void perform(request, label);
-                  else open[key]?.();
-                }}
-              />
+            {group.rows.map(({ key, label, icon, danger, request }, index) => (
+              <View key={key} style={!docked && index > 0 && styles.line}>
+                <Row
+                  trailing={
+                    !docked && <Icon name="right" size={15} tone="muted" />
+                  }
+                  id={"action-" + key}
+                  icon={icon}
+                  title={label}
+                  tone={danger ? "red" : undefined}
+                  low={docked}
+                  onPress={() => {
+                    close();
+                    if (request) void perform(request, label);
+                    else open[key]?.();
+                  }}
+                />
+              </View>
             ))}
           </Rows>
         </View>
@@ -67,6 +71,7 @@ function Heading({ group }: { group: MenuGroup }) {
 }
 
 const useStyles = themed((c) => ({
+  line: { borderTopColor: c.line, borderTopWidth: 1 },
   heading: { paddingTop: 5, paddingBottom: 6 },
   next: { paddingTop: 6, borderTopWidth: 1, borderTopColor: c.line },
 }));

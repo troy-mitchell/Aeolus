@@ -110,8 +110,8 @@ phone to return. The console is where you left it. **Open fully**, the arrow in
 the heading, gives the project the whole screen at the same line and with your
 draft.
 
-A project in the full view, the inbox and the settings have an arrow in place
-of the left button. It leads back to where you were, and so does the back
+In a full project the back arrow replaces the left button. In the inbox and
+settings it floats below the page on a phone. It leads back to where you were, and so does the back
 action of the phone. Swipe from the left edge to open your projects there. The
 back action closes what is open first and passes the places you came from. On
 the console it leaves the app. A page to which you return continues where you

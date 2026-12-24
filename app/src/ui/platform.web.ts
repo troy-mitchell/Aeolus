@@ -30,6 +30,15 @@ export const canBlur =
   typeof CSS !== "undefined" &&
   (CSS.supports("backdrop-filter", "blur(1px)") ||
     CSS.supports("-webkit-backdrop-filter", "blur(1px)"));
+// A single shallow blur on the shield keeps the content of a sheet sharp.
+export const veilFilter = (
+  canBlur && !matchMedia("(prefers-reduced-transparency: reduce)").matches
+    ? {
+        backdropFilter: "blur(4px)",
+        WebkitBackdropFilter: "blur(4px)",
+      }
+    : {}
+) as ViewStyle;
 export const backdrop = (
   canBlur
     ? {

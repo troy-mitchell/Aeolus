@@ -23,6 +23,7 @@ export const display: TextStyle =
 // The native surface uses a denser tint to keep moving text underneath
 // from showing through. Avoid sampling the whole window on every frame.
 export const backdrop: ViewStyle = {};
+export const veilFilter: ViewStyle = {};
 export const canBlur = false;
 /** The platform's own monospace font. */
 // The font for iOS is untested.

@@ -16,7 +16,6 @@ import {
   Button,
   CompactButton,
   Field,
-  Options,
   Segments,
   Sheet,
   Text,
@@ -120,6 +119,8 @@ export function NewProject({ close }: { close: () => void }) {
           <Button
             wide={!docked}
             id="create"
+            icon="up"
+            large
             kind="primary"
             label={tr("Create and send")}
             busy={sending}
@@ -132,6 +133,7 @@ export function NewProject({ close }: { close: () => void }) {
         <Field
           {...text("cwd")}
           ref={fields.cwd}
+          icon="project"
           label={tr("Directory")}
           placeholder="~/project"
           autoCapitalize="none"
@@ -157,20 +159,33 @@ export function NewProject({ close }: { close: () => void }) {
           </View>
         )}
       </View>
-      <Field {...text("title")} label={tr("Title (optional)")} />
+      <Field {...text("title")} large label={tr("Title (optional)")} />
       <View style={styles.group}>
         <Text kind="label">{tr("Architect")}</Text>
-        <Options
-          id="architect"
-          label={tr("Architect")}
-          options={form.architects.map((architect) => ({
-            ...architect,
-            leading: <AgentMark agent={architect.value} />,
-          }))}
-          value={[values.architect]}
-          disabled={sending}
-          onChange={([architect]) => change({ architect, level: "" })}
-        />
+        {form.architects.length > 0 && (
+          <Segments
+            id="architect"
+            label={tr("Architect")}
+            options={form.architects.map(({ value, label }) => ({
+              value,
+              label,
+              disabled: sending,
+            }))}
+            value={values.architect}
+            onChange={(architect) => {
+              if (architect !== values.architect)
+                change({ architect, level: "" });
+            }}
+          />
+        )}
+        {architect && (
+          <View style={styles.model}>
+            <AgentMark agent={architect.value} size={15} />
+            <Text testID="architect-model" kind="small" style={styles.detail}>
+              {architect.detail}
+            </Text>
+          </View>
+        )}
       </View>
       <View style={styles.group}>
         <Text kind="label">{tr("Reasoning")}</Text>
@@ -205,6 +220,13 @@ const useStyles = themed(() => ({
   },
   note: { flex: 1 },
   group: { gap: 6 },
+  model: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 6,
+    gap: 8,
+  },
+  detail: { flexShrink: 1 },
   // It keeps one line while nothing matches, so that the form stands still.
   known: {
     minHeight: touch,

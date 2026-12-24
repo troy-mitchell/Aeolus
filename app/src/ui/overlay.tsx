@@ -29,9 +29,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tr } from "../../../client/text.js";
 import { useBack } from "./back";
 import { Button, IconButton } from "./Button";
+import { Icon } from "./Icon";
 import { useBottom } from "./insets";
 import { move } from "./motion";
-import { dialog, rowKeys, touched, useSurface, veil } from "./platform";
+import {
+  dialog,
+  rowKeys,
+  touched,
+  useSurface,
+  veil,
+  veilFilter,
+} from "./platform";
 import { Press } from "./Press";
 import { bar, column, docked, radius, side, touch } from "./sizes";
 import { store } from "./store";
@@ -72,8 +80,9 @@ type Look = {
 };
 type Layer = Look & {
   id: string;
-  /** A small question in the middle instead of a sheet. */
+  /** A confirmation centers its title and names both outcomes. */
   question?: boolean;
+  danger?: boolean;
   /** Its owner is gone. It only finishes its animation. */
   leaving?: boolean;
   /** What a floating sheet waits for before it fades in place. */
@@ -173,8 +182,13 @@ export function confirm(question: {
       id,
       title: question.title,
       question: true,
+      danger: question.danger,
       onClose: () => answer(false),
-      children: !!question.text && <Text tone="mid">{question.text}</Text>,
+      children: !!question.text && (
+        <Text tone="mid" style={styles.center}>
+          {question.text}
+        </Text>
+      ),
       footer: <Answers {...question} onAnswer={answer} />,
     });
   });
@@ -198,6 +212,7 @@ export function Answers(props: {
       <View style={!wide && styles.half}>
         <Button
           id="dismiss"
+          large={!wide}
           kind={wide ? "quiet" : "default"}
           label={tr("Back")}
           onPress={() => onAnswer(false)}
@@ -206,6 +221,7 @@ export function Answers(props: {
       <View style={!wide && styles.half}>
         <Button
           id="confirm"
+          large={!wide}
           kind={props.danger ? "danger" : "primary"}
           label={props.action}
           disabled={props.disabled}
@@ -353,12 +369,20 @@ const LayerView = memo(function LayerView(props: {
   const window = useWindowDimensions();
   const wide = useWide();
   const menu = !!layer.menu && wide && !!place.current;
-  const drawer = !wide && !question;
+  const drawer = !wide;
   const aside = wide && !!float;
   const area = useRef<ViewInstance>(null);
   const heading = useRef<ViewInstance>(null);
   const spot = useMenuPlace(menu, area);
-  const above = window.height * (wide && !question ? 0.08 : 0.06);
+  const [size, setSize] = useState({ area: 0, head: 0, content: 0, foot: 0 });
+  // Preserve a view of the workspace behind a fixed search sheet. A short
+  // window or an open keyboard gives its height back to the results. A
+  // native keyboard can shrink the layout without resizing the window.
+  const available = size.area || window.height;
+  const above =
+    drawer && fixed && !float
+      ? Math.max(available * 0.06, Math.min(available * 0.36, available - 514))
+      : available * (wide && !question ? 0.08 : 0.06);
   const around = drawer
     ? { left: insets.left, right: insets.right, bottom: 0 }
     : { left: side, right: side, bottom: bottom + side };
@@ -376,7 +400,6 @@ const LayerView = memo(function LayerView(props: {
     }),
   };
 
-  const [size, setSize] = useState({ area: 0, head: 0, content: 0, foot: 0 });
   const measure = (part: keyof typeof size, height: number) =>
     setSize((old) => (old[part] === height ? old : { ...old, [part]: height }));
   const foot = footer ? size.foot : 0;
@@ -504,6 +527,7 @@ const LayerView = memo(function LayerView(props: {
           style={[
             StyleSheet.absoluteFill,
             !menu && themedStyles.veil,
+            !menu && !props.hidden && veilFilter,
             { opacity: Animated.multiply(dimmed, dim) },
           ]}
         >
@@ -523,7 +547,7 @@ const LayerView = memo(function LayerView(props: {
         onLayout={(event) => measure("area", event.nativeEvent.layout.height)}
         style={[
           styles.area,
-          question && styles.middle,
+          question && !drawer && styles.middle,
           drawer && styles.lower,
           (menu || aside) && styles.corner,
           free,
@@ -549,7 +573,7 @@ const LayerView = memo(function LayerView(props: {
               paddingRight: insets.right,
             },
             layer.wide && !drawer && styles.wide,
-            question && styles.question,
+            question && wide && styles.question,
             menu && styles.menu,
             fixed && (drawer || aside ? styles.whole : styles.fixed),
             !!frame && { height: frame + bottom },
@@ -594,20 +618,36 @@ const LayerView = memo(function LayerView(props: {
                   ]}
                 >
                   {drawer && <View style={themedStyles.grabber} />}
+                  {question && available > 500 && (
+                    <View
+                      style={[
+                        themedStyles.emblem,
+                        layer.danger && themedStyles.danger,
+                      ]}
+                    >
+                      <Icon
+                        name={layer.danger ? "alert" : "question"}
+                        tone={layer.danger ? "red" : "accent"}
+                        size={26}
+                      />
+                    </View>
+                  )}
                   {float ? (
                     <View style={styles.title}>{float.heading}</View>
                   ) : (
-                    <Text
-                      kind={question ? "heading" : "title"}
-                      lines={question ? undefined : 2}
-                      style={styles.title}
-                    >
-                      {layer.title}
-                    </Text>
+                  <Text
+                    kind="title"
+                    lines={question ? undefined : 2}
+                    style={question ? styles.center : styles.title}
+                  >
+                    {layer.title}
+                  </Text>
                   )}
                   {!question && (
                     <IconButton
                       id="close"
+                      kind="default"
+                      small
                       label={tr("Close")}
                       icon="close"
                       onPress={layer.onClose}
@@ -775,7 +815,14 @@ const styles = StyleSheet.create({
     paddingTop: 15,
     paddingBottom: 4,
   },
-  asked: { paddingRight: side + 2, paddingBottom: 6 },
+  asked: {
+    flexDirection: "column",
+    paddingRight: side + 2,
+    paddingTop: 25,
+    paddingBottom: 12,
+    gap: 12,
+  },
+  center: { textAlign: "center" },
   // As in the header of the screen.
   name: { minHeight: bar, paddingTop: 0, paddingBottom: 0, paddingLeft: 12 },
   held: { paddingTop: 8 },
@@ -804,6 +851,15 @@ const styles = StyleSheet.create({
 });
 const useStyles = themed((c) => ({
   veil: { backgroundColor: c.veil },
+  emblem: {
+    alignItems: "center",
+    justifyContent: "center",
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: c.skyTint,
+  },
+  danger: { backgroundColor: c.negative },
   sheet: { backgroundColor: c.sheet },
   drawer: {
     borderTopLeftRadius: radius.sheet,

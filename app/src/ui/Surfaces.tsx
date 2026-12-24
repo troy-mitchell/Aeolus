@@ -5,8 +5,13 @@ import { backdrop, canBlur } from "./platform";
 import { radius } from "./sizes";
 import { themed, useColors } from "./theme";
 
-/** One stationary sky per window. Nothing in the reader scrolls this layer. */
-export const Sky = memo(function Sky() {
+/** One stationary sky for the window and one for each sliding drawer.
+ * The reader never scrolls its sky. Each SVG has its own paint servers. */
+export const Sky = memo(function Sky({
+  drawer,
+}: {
+  drawer?: "left" | "right";
+}) {
   const c = useColors();
   const key = "sky" + useId().replace(/[^a-zA-Z0-9]/g, "");
   const lights = [
@@ -16,7 +21,7 @@ export const Sky = memo(function Sky() {
   ] as const;
   return (
     <View
-      testID="sky"
+      testID={drawer ? "sky-" + drawer : "sky"}
       pointerEvents="none"
       style={[StyleSheet.absoluteFill, { backgroundColor: c.bg }]}
       aria-hidden

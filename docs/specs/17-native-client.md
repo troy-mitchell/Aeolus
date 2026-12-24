@@ -271,8 +271,11 @@ has left the end is never moved.
 
 A sheet on a phone stands on the lower edge. When its content needs another
 height, its upper edge moves there while the buttons below stay in place. A
-dialog keeps its upper edge instead. The search keeps one height for any
-result.
+dialog keeps its upper edge instead. A confirmation uses the same lower
+edge on a phone and the center of a wide window. It pairs Cancel with
+the named action and can drop its illustration for a short window. The
+search gives the keyboard priority and keeps one height for any result.
+The field and filters remain in place when the results scroll.
 
 The drawer or the sheet above it closes before a phone draws the next place.
 The header names that place at once. The last one takes no press and reads no
