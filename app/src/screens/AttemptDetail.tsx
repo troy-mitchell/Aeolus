@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import {
   activityHistory,
   details,
@@ -7,11 +7,25 @@ import {
 } from "../../../client/activity.js";
 import { reuse } from "../../../client/reuse.js";
 import type { Run } from "../../../client/snapshot.js";
+import { tr } from "../../../client/text.js";
 import { useActions, useSession, type Sheets } from "../session";
-import { Emphasis, Markdown, Sheet, Text, themed, useTip } from "../ui";
+import {
+  CompactButton,
+  Elapsed,
+  Emphasis,
+  Markdown,
+  Sheet,
+  Span,
+  Text,
+  themed,
+  type,
+  useTip,
+} from "../ui";
 import { Origin } from "./Origin";
-import { JobName, RunActions } from "./RunCard";
+import { JobName, RunActions, useDetails } from "./RunCard";
 import { Lines, LineView, still, Subagents, useRepaint } from "./RunCardLines";
+import { CardRows } from "./RunCardView";
+import { RunMark } from "./RunMark";
 
 /** One attempt with its history, followed until another one replaces it. */
 export function AttemptDetail(
@@ -49,10 +63,17 @@ export function AttemptDetail(
 // Its parts are children of the sheet itself, which holds the visible one in
 // place while live lines above it come and go.
 function Details({ shown }: { shown: Run }) {
+  const styles = useStyles();
+  const open = useDetails();
   const view = useSession((s) => {
     const now = details(s.state, shown);
     return now.notice === undefined
-      ? { ...now, live: now.live.map(still) }
+      ? {
+          ...now,
+          head: { ...now.head, clock: now.head.clock && still(now.head.clock) },
+          live: now.live.map(still),
+          facts: now.facts.map(still),
+        }
       : now;
   });
   const here = useSession((s) => s.page === "chat" && s.subject);
@@ -64,32 +85,92 @@ function Details({ shown }: { shown: Run }) {
         {view.notice ?? notice}
       </Text>
     );
-  const { evidence, result } = view;
+  const { head, evidence, result } = view;
+  // It heads the sheet of a run that failed, so say which text is the cause.
+  const failed = head.mark === "failed";
   return (
     <>
       <Origin open={here === view.place.id ? undefined : view.place}>
-        <Text testID="attempt" kind="heading">
-          {view.agent} · {view.status}
+        <RunMark mark={head.mark} size={16} />
+        <Text testID="attempt" kind="heading" style={styles.state}>
+          {head.agent} · <Span style={styles[head.mark]}>{view.status}</Span>
         </Text>
+        {head.clock && (
+          <Elapsed since={head.clock.since} elapsed={head.clock.ms} />
+        )}
       </Origin>
       <JobName name={view.job} category={view.category} />
-      <Text selectable>{view.text}</Text>
-      <Lines lines={view.live} />
-      <Subagents view={view.children} />
-      <Lines lines={view.facts} />
+      {!!view.state && <Text kind="small">{view.state}</Text>}
+      {!!view.reason && (
+        <Text testID="reason" tone="amber" selectable>
+          {view.reason}
+        </Text>
+      )}
+      {!!result &&
+        (failed ? (
+          <Text testID="reason" tone="red" selectable>
+            {result}
+          </Text>
+        ) : (
+          <Markdown text={result} />
+        ))}
       {evidence && (
         <>
           <Text kind="heading">{evidence.label}</Text>
           <Text selectable>{evidence.text}</Text>
         </>
       )}
-      {!!result && <Markdown text={result} />}
-      {tools && <LineView line={tools} />}
+      <Lines lines={view.live} />
+      <Subagents view={view.children} />
+      {view.jobs && <CardRows part={view.jobs} onOpen={open} />}
+      <Text kind="heading">{tr("Request")}</Text>
+      <Request text={view.text} />
+      <View style={styles.facts}>
+        <Lines lines={view.facts} />
+        {tools && <LineView line={tools} />}
+      </View>
+      {(!!note || events.length > 0) && (
+        <Text kind="heading">{tr("Activity history")}</Text>
+      )}
       {!!note && <Text kind="small">{note}</Text>}
       {events.map((event) => (
         <EventRow key={event.key} event={event} />
       ))}
     </>
+  );
+}
+
+const lines = 3;
+/** The start of a request, which can be pages long. */
+function Request({ text }: { text: string }) {
+  const styles = useStyles();
+  const { fontScale } = useWindowDimensions();
+  const [height, setHeight] = useState(0);
+  const [all, setAll] = useState(false);
+  const limit = Math.ceil(lines * type.body.lineHeight * fontScale);
+  const long = height > limit + 1;
+  return (
+    <View style={styles.request}>
+      <View
+        testID="request"
+        style={!all && { maxHeight: limit, overflow: "hidden" }}
+      >
+        <View
+          style={styles.whole}
+          onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
+        >
+          <Text selectable>{text}</Text>
+        </View>
+      </View>
+      {long && (
+        <CompactButton
+          id="whole-request"
+          kind="quiet"
+          label={all ? tr("Show less") : tr("Show all")}
+          onPress={() => setAll(!all)}
+        />
+      )}
+    </View>
   );
 }
 
@@ -146,7 +227,19 @@ const EventRow = memo(function EventRow({ event }: { event: Event }) {
   );
 });
 
-const useStyles = themed(() => ({
+const useStyles = themed((c) => ({
+  state: { flex: 1 },
+  running: { color: c.green },
+  waiting: { color: c.amber },
+  alert: { color: c.amber },
+  failed: { color: c.red },
+  done: { color: c.muted },
+  stopped: { color: c.muted },
+  unknown: { color: c.muted },
+  request: { alignItems: "flex-start" },
+  facts: { gap: 6 },
+  // As high as all of the text, also while only its start shows.
+  whole: { flexShrink: 0 },
   event: { flexDirection: "row", alignItems: "baseline", gap: 10 },
   time: { fontVariant: ["tabular-nums"] },
   text: { flex: 1 },

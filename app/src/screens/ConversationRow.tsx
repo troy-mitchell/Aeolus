@@ -3,8 +3,9 @@ import { View } from "react-native";
 import { release } from "../../../client/compose.js";
 import type {
   Action,
+  Folded as FoldedTurn,
+  Item,
   Message,
-  Previous,
   Progress,
 } from "../../../client/transcript.js";
 import { usePlace } from "../place";
@@ -16,6 +17,7 @@ import {
   Chevron,
   CompactButton,
   CopyButton,
+  Elapsed,
   Icon,
   Markdown,
   Press,
@@ -26,9 +28,11 @@ import {
   useDrawn,
 } from "../ui";
 import { folded, useNear } from "./ConversationDevice";
-import { RunCard } from "./RunCard";
+import { RunCard, RunOutcome } from "./RunCard";
+import { gutter } from "./RunCardView";
+import { RunMark, tones } from "./RunMark";
 
-export type RowModel = Message | Previous | Progress;
+export type RowModel = Item;
 
 /**
  * The key of a button that sends something about one attempt. With another
@@ -38,8 +42,11 @@ export const pinned = (key: string, about: object | undefined) =>
   key + JSON.stringify(about);
 
 /** Folds or unfolds the turn of a row. Set by the conversation. */
-export const Fold = createContext<(row: Message) => void>(() => {});
+export const Fold = createContext<(row: Message | FoldedTurn) => void>(
+  () => {},
+);
 
+/** Whether a turn begins with the row, which stays when it is folded. */
 const starts = (row: RowModel | undefined) =>
   row?.kind === "message" && !!row.turn;
 
@@ -48,15 +55,17 @@ export function spacing(row: RowModel, next: RowModel | undefined) {
   const divided = starts(next);
   const message = row.kind === "message";
   const after = divided
-    ? 20
+    ? row.kind === "folded" || (message && row.folded)
+      ? 12
+      : 20
     : !message
       ? 24
       : row.folded
-        ? next?.kind === "message" && next.folded
-          ? 5
-          : 18
+        ? 0
         : row.mine
-          ? 16
+          ? next?.kind === "progress"
+            ? 12
+            : 16
           : next && next.kind !== "message"
             ? 8
             : 25;
@@ -66,9 +75,9 @@ export function spacing(row: RowModel, next: RowModel | undefined) {
 /** About how high a row is before anyone has seen it, on a phone. */
 export function guess(row: RowModel) {
   if (row.kind === "previous") return 42;
-  if (row.kind === "progress")
-    return row.compact ? 70 : 170 * (1 + row.children.length);
-  return row.folded ? (beside(row) ? 56 : 74) : 80 + row.text.length * 0.7;
+  if (row.kind === "progress") return row.outcome ? 46 : 150;
+  if (row.kind === "folded") return 40;
+  return row.folded ? 44 : 80 + row.text.length * 0.7;
 }
 
 /** One row of transcript() as the browser draws it on a phone. */
@@ -79,7 +88,16 @@ export const ConversationRow = memo(function ConversationRow(props: {
   const { row } = props;
   if (row.kind === "previous") return <Text kind="small">{row.text}</Text>;
   if (row.kind === "progress") return <Work row={row} />;
-  return <Written row={row} divided={props.divided} />;
+  // A reply has the key of the line that stood for its turn.
+  return (
+    <Appear still again={row.kind}>
+      {row.kind === "folded" ? (
+        <Result row={row} />
+      ) : (
+        <Written row={row} divided={props.divided} />
+      )}
+    </Appear>
+  );
 });
 
 function Written({ row, divided }: { row: Message; divided: boolean }) {
@@ -89,7 +107,7 @@ function Written({ row, divided }: { row: Message; divided: boolean }) {
     <View
       testID={row.entry.id && "entry-" + row.entry.id}
       {...events}
-      style={divided && styles.divided}
+      style={[divided && styles.divided, row.folded && level(row, divided)]}
     >
       {/* The button that was pressed stays, and with it the focus. */}
       <Tools row={row} divided={divided} />
@@ -126,7 +144,7 @@ function Written({ row, divided }: { row: Message; divided: boolean }) {
 function Work({ row }: { row: Progress }) {
   const drawn = useDrawn();
   return (
-    <Appear key={String(row.compact)} still={!drawn}>
+    <Appear key={String(!!row.outcome)} still={!drawn}>
       <Cards row={row} />
     </Appear>
   );
@@ -135,7 +153,6 @@ function Work({ row }: { row: Progress }) {
 function Cards({ row }: { row: Progress }) {
   const styles = useStyles();
   const { open } = useActions();
-  const drawn = useDrawn();
   const { source } = row;
   return (
     <View style={styles.work}>
@@ -146,16 +163,7 @@ function Cards({ row }: { row: Progress }) {
           onPress={() => open(source.open.id, source.open.entry)}
         />
       )}
-      <RunCard
-        run={row.run}
-        brief={row.compact}
-        previewAbove={row.previewAbove}
-      />
-      {row.children.map((run) => (
-        <Appear key={run.id} still={!drawn}>
-          <RunCard run={run} />
-        </Appear>
-      ))}
+      <RunCard run={row.run} previewAbove={row.previewAbove} />
     </View>
   );
 }
@@ -192,7 +200,7 @@ function Tools({ row, divided }: { row: Message; divided: boolean }) {
       style={[
         styles.tools,
         beside(row) && styles.beside,
-        beside(row) && divided && styles.lower,
+        beside(row) && place(row, divided),
       ]}
     >
       <Press
@@ -206,16 +214,29 @@ function Tools({ row, divided }: { row: Message; divided: boolean }) {
       >
         <Chevron open={!folded} tone="mid" />
       </Press>
-      {source && <Source source={source} />}
+      {source && !folded && <Source source={source} />}
     </View>
   );
 }
 
-/** Without a name the mark needs no line of its own. */
+/** Folded, or without a name, the mark needs no line of its own. */
 const beside = (row: Message) =>
-  !!row.turn && !row.source && (row.mine || row.folded);
+  !!row.turn && (row.folded || (!row.source && row.mine));
 
-function Source({ source }: { source: NonNullable<Message["source"]> }) {
+// The mark that folds a turn stays where it is. With a source it stood on a
+// line of its own above the text, so the folded line moves up to it.
+const level = (row: Message, divided: boolean) =>
+  row.source && (divided ? { paddingTop: 6 } : { marginTop: -12 });
+const place = (row: Message, divided: boolean) => ({
+  top: divided ? (row.source ? 6 : 18) : 0,
+});
+
+function Source(props: {
+  source: NonNullable<Message["source"]>;
+  /** Beside the excerpt of a folded request. */
+  short?: boolean;
+}) {
+  const { source } = props;
   const styles = useStyles();
   const { open } = useActions();
   return (
@@ -224,7 +245,7 @@ function Source({ source }: { source: NonNullable<Message["source"]> }) {
       accessibilityRole="link"
       accessibilityLabel={source.label}
       onPress={() => open(source.open.id, source.open.entry)}
-      style={styles.source}
+      style={[styles.source, props.short && styles.short]}
     >
       <Text kind="small" tone="mid" lines={1} style={styles.shrink}>
         {source.label}
@@ -234,19 +255,18 @@ function Source({ source }: { source: NonNullable<Message["source"]> }) {
   );
 }
 
+/** The request of a folded turn, beside the mark that unfolds it. */
 function Folded({ row }: { row: Message }) {
   const styles = useStyles();
   const fold = useContext(Fold);
   return (
-    <Press
-      tip={row.time + "\n" + row.excerpt}
-      {...folded(row.label + ". " + row.excerpt)}
-      // Every row of the turn does the same, so their targets may overlap.
-      hitSlop={12}
-      onPress={() => fold(row)}
-      style={[styles.folded, styles.inset, beside(row) && styles.level]}
-    >
-      <View style={styles.excerpt}>
+    <View style={styles.request}>
+      <Press
+        tip={row.time + "\n" + row.excerpt}
+        {...folded(row.label + ". " + row.excerpt)}
+        onPress={() => fold(row)}
+        style={[styles.folded, styles.level]}
+      >
         <Text
           kind="label"
           tone={row.mine ? "accent" : "ink"}
@@ -255,7 +275,7 @@ function Folded({ row }: { row: Message }) {
         >
           {row.name}
         </Text>
-        <Text lines={2} style={styles.preview}>
+        <Text lines={1} style={styles.excerpt}>
           {row.excerpt}
         </Text>
         {!!row.unread && (
@@ -263,12 +283,66 @@ function Folded({ row }: { row: Message }) {
             {row.unread}
           </Text>
         )}
-      </View>
-      {/* The name of a message that was not delivered says that already. */}
-      {!!row.receipt && row.receipt !== row.name && (
-        <Text kind="small">{row.receipt}</Text>
+        {/* The name of a message that was not delivered says that already. */}
+        {!!row.receipt && row.receipt !== row.name && (
+          <Text kind="small" lines={1} style={styles.shrink}>
+            {row.receipt}
+          </Text>
+        )}
+      </Press>
+      {row.source && <Source short source={row.source} />}
+    </View>
+  );
+}
+
+/** What came of a folded turn, or where it is. */
+function Result({ row }: { row: FoldedTurn }) {
+  const styles = useStyles();
+  const fold = useContext(Fold);
+  const { mark, name, word, text, tone, jobs, clock, unread } = row;
+  return (
+    <View testID={row.run ? "run-" + row.run : "entry-" + row.key}>
+      <Press
+        tip={[row.time, row.label].filter(Boolean).join("\n")}
+        {...folded(row.label)}
+        onPress={() => fold(row)}
+        style={styles.folded}
+      >
+        {mark && (
+          <View style={styles.mark}>
+            <RunMark mark={mark} />
+          </View>
+        )}
+        <Text kind="label" lines={1} style={styles.author}>
+          {name}
+        </Text>
+        {!!word && (
+          <Text kind="small" lines={1} tone={mark && tones[mark]}>
+            {word}
+          </Text>
+        )}
+        <Text lines={1} tone={tone ?? "body"} style={styles.excerpt}>
+          {text}
+        </Text>
+        {!!unread && (
+          <Text kind="small" tone="accent">
+            {unread}
+          </Text>
+        )}
+        {!!jobs && <Text kind="small">{jobs}</Text>}
+        {clock && <Elapsed since={clock.since} elapsed={clock.ms} />}
+      </Press>
+      {row.actions.length > 0 && (
+        <View style={[styles.actions, styles.inset]}>
+          {row.actions.map((action) => (
+            <Act
+              key={pinned(action.key, action.request ?? action.question)}
+              action={action}
+            />
+          ))}
+        </View>
       )}
-    </Press>
+    </View>
   );
 }
 
@@ -310,6 +384,18 @@ function Open({ row, near }: { row: Message; near?: boolean }) {
         {!!row.receipt && (
           <Text kind="small" style={[styles.right, styles.receipt]}>
             {row.receipt}
+          </Text>
+        )}
+      </>
+    );
+  // The daemon says why the turn ended. Its state stands instead of a name.
+  if (row.outcome)
+    return (
+      <>
+        <RunOutcome outcome={row.outcome} told />
+        {!!row.text && (
+          <Text tone="mid" selectable style={styles.told}>
+            {row.text}
           </Text>
         )}
       </>
@@ -358,8 +444,8 @@ const useStyles = themed((c) => ({
   },
   // The middle of the button is that of the first line, folded or not.
   beside: { position: "absolute", zIndex: 1, top: 0, left: 0, marginTop: 0 },
-  lower: { top: 18 },
-  level: { paddingTop: 10 },
+  request: { flexDirection: "row", alignItems: "center", gap: 6 },
+  level: { flex: 1, minHeight: touch },
   narrow: { marginLeft: 30 },
   fold: {
     width: touch,
@@ -377,10 +463,21 @@ const useStyles = themed((c) => ({
     paddingHorizontal: 4,
     borderRadius: radius.control,
   },
-  folded: { gap: 2, borderRadius: radius.control },
-  excerpt: { flexDirection: "row", alignItems: "flex-start", gap: 9 },
-  author: { maxWidth: "34%", fontSize: 14, lineHeight: 23, fontWeight: "600" },
-  preview: { flex: 1, fontSize: 15, lineHeight: 23 },
+  // Below each other they are the two lines of a turn, and a press on either
+  // one does the same.
+  short: { maxWidth: "38%" },
+  folded: {
+    minHeight: 28,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingLeft: 34,
+    borderRadius: radius.control,
+  },
+  mark: { width: 14, alignItems: "center" },
+  author: { flexShrink: 0, maxWidth: "34%", fontWeight: "600" },
+  excerpt: { flex: 1, minWidth: 0, fontSize: 15, lineHeight: 23 },
+  told: { paddingLeft: gutter, paddingTop: 2 },
   meta: { flexDirection: "row", alignItems: "center", gap: 7 },
   name: { flexShrink: 1, fontWeight: "600" },
   free: { flex: 1 },

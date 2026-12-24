@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { language, tr, translations } from "../../client/text.js";
 import chinese from "../../ui/zh-CN.json";
 import { Root } from "./App";
+import { Runs } from "./GalleryRuns";
 import {
   AgentMark,
   Appear,
@@ -498,6 +499,9 @@ function Components() {
             }
           />
         </Flow>
+      </Section>
+      <Section title="Turns">
+        <Runs />
       </Section>
       <Section title="Markdown">
         <Markdown text={reply} />

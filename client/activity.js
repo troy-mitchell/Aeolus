@@ -1,7 +1,23 @@
-import { agentName, command, title } from "./model.js";
-import { serialLabel } from "./job.js";
-import { add, live, milestone, subagents, toolCounts } from "./progress.js";
-import { actions, actor, executorFacts, place, status } from "./run.js";
+import { batch } from "./card.js";
+import { agentName, command, timeRows, title } from "./model.js";
+import { job, serialLabel, workers } from "./job.js";
+import {
+  add,
+  elapsed,
+  live,
+  milestone,
+  subagents,
+  toolCounts,
+} from "./progress.js";
+import {
+  actions,
+  actor,
+  executorFacts,
+  head,
+  place,
+  reason,
+  status,
+} from "./run.js";
 import { date, number, tr } from "./text.js";
 
 /**
@@ -10,20 +26,23 @@ import { date, number, tr } from "./text.js";
  * @typedef {import("./progress.js").Line} Line
  */
 /**
- * The detail view of one attempt. With a `notice` the attempt is no longer
- * current and nothing else is shown. The history below comes from
- * `activityHistory()`.
+ * The detail view of one attempt, from top to bottom. With a `notice` the
+ * attempt is no longer current and nothing else is shown. The history below
+ * comes from `activityHistory()`.
  * @typedef {object} Details
- * @property {string} agent
- * @property {string} status
- * @property {string} text
+ * @property {import("./run.js").Head} head
+ * @property {string} status The whole state in words
+ * @property {string} [reason] Why it waits
  * @property {string} [job] The name of a delegated job
  * @property {string} [category]
+ * @property {string} [state] What else there is to say about the job
+ * @property {string} [result] Markdown. It says why a failed run failed.
+ * @property {{ label: string, text: string }} [evidence]
  * @property {Line[]} live
  * @property {import("./progress.js").Children} [children]
+ * @property {import("./card.js").CardPart} [jobs]
+ * @property {string} text The request
  * @property {Line[]} facts
- * @property {{ label: string, text: string }} [evidence]
- * @property {string} [result] Markdown
  * @property {import("./run.js").Action[]} actions
  * @property {import("./transcript.js").Place} place Its conversation
  */
@@ -72,6 +91,31 @@ const sameCommand = (a, b) =>
   sameAttempt(a, b) && command(a).id === command(b).id;
 const replaced = () => tr("Activity no longer matches this attempt");
 
+/** What an attempt has taken and used so far. @param {Run} run @param {number} now */
+function measured(run, now) {
+  /** @type {Line[]} */
+  const lines = timeRows(run).map(({ label, ms, since, partial }) => ({
+    key: label,
+    label: tr(label) + (partial ? tr(" (partial)") : ""),
+    text: elapsed({ ms, since }, now),
+    ms,
+    since,
+    // Supervision starts to count once the attempt has been quiet too long.
+    after: label === "Beyond idle limit" && !ms ? since : undefined,
+  }));
+  const batch = workers(run);
+  add(
+    lines,
+    "workers",
+    batch && [batch.total, ...batch.notes.map((n) => n.text)].join(" · "),
+  );
+  if (run.group)
+    add(lines, "open jobs", number(run.group.jobs.length), tr("Open jobs"));
+  add(lines, "check", date(run.supervision?.checkAt, true), tr("Next check"));
+  add(lines, "supervision", run.supervision?.reason);
+  return lines;
+}
+
 /**
  * @param {State} state The newest snapshot
  * @param {Run} shown The run as the user selected it
@@ -82,7 +126,12 @@ export function details(state, shown, now = Date.now()) {
   const run = state.runs.find((r) => r.id === shown.id);
   if (!run || !sameCommand(run, shown))
     return { title: name, notice: replaced() };
-  const facts = run.parent ? executorFacts(run, true) : [];
+  const member = job(run);
+  const facts = [
+    ...measured(run, now),
+    ...(member?.facts ?? []),
+    ...(run.parent ? executorFacts(run) : []),
+  ];
   const limits = run.parallel?.limits;
   add(
     facts,
@@ -92,7 +141,7 @@ export function details(state, shown, now = Date.now()) {
     tr("Limits (global/project/account)"),
   );
   add(facts, "serial", serialLabel(run.serialReason), tr("Serial"));
-  const { member, isolation } = run;
+  const { isolation } = run;
   add(
     facts,
     "isolation",
@@ -103,20 +152,25 @@ export function details(state, shown, now = Date.now()) {
   );
   // The input that the attempt works on, as the command line names it.
   add(facts, "input", command(run).id, tr("Run"));
+  const top = head(run, agentName(actor(state, run)), now);
+  const evidence = run.member?.evidence;
   return {
     title: name,
-    agent: agentName(actor(state, run)),
+    head: top,
     status: status(run, now),
-    text: run.text,
+    reason: top.mark === "waiting" ? reason(state, run, now) : undefined,
     job: member?.name,
     category: run.category,
-    live: live(run, false, now),
-    children: subagents(run, now),
-    facts,
-    evidence: member?.evidence
-      ? { label: tr("Review evidence"), text: member.evidence }
-      : undefined,
+    state: member?.state || undefined,
     result: run.result || undefined,
+    evidence: evidence
+      ? { label: tr("Review evidence"), text: evidence }
+      : undefined,
+    live: live(run, now),
+    children: subagents(run, now),
+    jobs: batch(state, run, now),
+    text: run.text,
+    facts,
     actions: actions(state, run),
     place: place(state, run),
   };
@@ -182,7 +236,8 @@ function readHistory(data, run) {
       const update = milestone(e);
       if (e && update && Number.isSafeInteger(e.seq)) push(e, update);
     }
-  events.sort((a, b) => a.seq - b.seq);
+  // The newest one stands first, below what the attempt does now.
+  events.sort((a, b) => b.seq - a.seq);
   const partial =
     data.notesTruncated ||
     data.summary?.gap ||

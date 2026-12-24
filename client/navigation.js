@@ -321,7 +321,11 @@ export function history(state, page, id, limit) {
     .filter((r) => page !== "chat" || id === "main" || r.subject === id)
     .reverse()
     .slice(0, limit)
-    .map((run) => ({ key: run.id, title: title(state, run.subject), run }));
+    .map((run) => ({
+      key: run.id,
+      title: join(title(state, run.subject), run.member?.name),
+      run,
+    }));
 }
 
 /**

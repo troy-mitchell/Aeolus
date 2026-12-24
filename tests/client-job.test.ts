@@ -131,7 +131,8 @@ test("a job explains its state, dependencies and resource holders", () => {
   });
   assert.equal(
     view.state,
-    "Verification only · Waiting for shared resource · Isolated worktree",
+    // The state of its run says that it waits.
+    "Verification only · Isolated worktree",
   );
   assert.deepEqual(
     view.facts.map((l: any) => [l.label, l.text]),

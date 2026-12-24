@@ -9,7 +9,11 @@ import {
 import { View } from "react-native";
 import { receipts } from "../../../client/reading.js";
 import { tr } from "../../../client/text.js";
-import { transcript, type Message } from "../../../client/transcript.js";
+import {
+  transcript,
+  type Folded,
+  type Message,
+} from "../../../client/transcript.js";
 import { usePlace } from "../place";
 import { useActions, useSession, type View as Session } from "../session";
 import type { Store } from "../storage";
@@ -88,8 +92,8 @@ export function Conversation() {
   const shown = useMemo(() => {
     if (!entry || entry.seq === memory.seq) return;
     memory.seq = entry.seq;
-    if (pages.show(actions.state(), subject, entry.id))
-      return { key: entry.id, seq: entry.seq };
+    const key = pages.show(actions.state(), subject, entry.id);
+    if (key) return { key, seq: entry.seq };
   }, [entry]);
 
   // The rows on display stay while the reader is not at the end.
@@ -140,9 +144,9 @@ export function Conversation() {
   );
 
   const fold = useCallback(
-    (row: Message) =>
+    (row: Message | Folded) =>
       list.current?.keep(row.key, () => {
-        pages.toggle(row.turn ? row.turn.key : row.entry.turn);
+        pages.toggle(row.kind === "message" ? row.entry.turn : row.turn.key);
         changed();
       }),
     [pages],

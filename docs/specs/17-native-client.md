@@ -128,6 +128,29 @@ The drawer or the sheet above it closes before a phone draws the next place.
 The header names that place at once. The last one takes no press and reads no
 reply meanwhile.
 
+A turn that is not over has one card, on the console and in its project. The
+card has one line each for the state, for the latest public update and for the
+current step. The reason of a wait takes the place of the step. The lines keep
+their height without a text, so what stands above or below a working card does
+not move. Subagents and jobs are lines of the same card, at most four and six.
+The rest is in the details, with all times, counts and limits and with the
+buttons that stop, amend or redirect. Only a button that settles an open
+decision stays on the card. The details begin with the state and the result or
+failure. The current work, the request, the facts and the history follow, with
+the newest event first.
+
+A turn that is over has one line with its state. A failure adds its reason. The
+daemon's note about it takes the place of that line and is not drawn as a
+reply. Say a state with a sign, a color and a word, never by the color alone.
+
+The console's note that it passed a request on takes no room in a turn that
+shows its work or a reply. Decide that from the kind of the exchange and its
+run, never from the text. Every other answer of the console stays, and so does
+a note that the inbox lists. A project is named once in a turn, at the request.
+
+A folded turn is one line for its request and one for its result or state, with
+the number of jobs.
+
 A live reply is an ordinary row once the daemon has posted it. Its entry then
 carries the [read address](07-event-delivery.md#attention) and counts even
 without a notice. Render a complete live reply that is still a preview as

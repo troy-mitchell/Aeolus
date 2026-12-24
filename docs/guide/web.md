@@ -203,11 +203,13 @@ token again. Keep the variable out of shell profiles and service settings.
   the console responds. Project progress appears after dispatch. The console
   also shows direct project messages in submission order. Each request keeps its
   replies and progress, even when a newer request finishes first.
-  A line separates turns. Direct project turns start folded, with up to
-  two lines per message and a distinct **You** label. Use **Expand turn**
-  or **Fold turn** to change one turn in this tab, or press its text. The
-  pressed row stays in place. Select the project name to open the
-  original message. Reading a folded excerpt leaves its reply unread.
+  A [card](#follow-a-turn) shows the work of a turn until it is over. Then
+  one line gives its state and duration. A failed turn is red and says why.
+  A line separates turns. Direct project turns start folded: one line for
+  the request and one for the result or the current state, with the number
+  of jobs. Use **Expand turn** or **Fold turn** to change one turn in this
+  tab, or press its text. The pressed row stays in place. Select the
+  project name beside the request to open the original message. Reading a folded excerpt leaves its reply unread.
   If you're reading at the bottom, the last message stays visible when
   the window resizes or text arrives. Scroll up to stay where you are. The
   round button returns to the latest message. In a wide window, rest the
@@ -307,25 +309,50 @@ In the sidebar an amber **−** means executor jobs are off for that
 conversation. **◒** means earlier jobs are finishing. With an older daemon
 that has no such setting, the button and the menu entry are hidden.
 
+## Follow a turn
+
+The card of a running turn has the same form on the console and in its
+project:
+
+- Its state, as a sign, a color and a word, with the architect and the
+  elapsed time. Green works, amber waits, red has failed and gray is over.
+- The latest public update and how long ago it came.
+- The current tool or step and how long it takes. While the turn waits, the
+  reason stands here in amber.
+- Up to four subagents and up to six jobs. **+2 more** opens the rest.
+
+Each of these is one line, so the text around a card stays where it is while
+the turn works. The card grows only when a subagent or a job joins, or when
+the turn publishes a reply. A decision such as **Review interrupted run**
+has its button on the card.
+
+Press the card to open its details. They begin with the state and the result
+or the reason of a failure. The current work, the subagents and the jobs
+follow, then the request. **Show all** unfolds a long one. Below it are the
+model and tool time, counts, limits and the next check. The history of the
+attempt comes last, with the newest event first. The buttons to stop,
+redirect or amend are at the lower edge.
+
 ## Inspect a batch
 
-Expand a console turn or open the project to see jobs under the architect. Tap a
-job header for its full goal, revision, timing, tool history and review
+Expand a console turn or open the project to see the jobs of a batch as lines
+of the card. Jobs at work come first, then those that wait, then finished ones.
+Tap a line for the job's request, revision, timing, tool history and review
 evidence. Open **Activity history** to revisit earlier jobs. A shared resource,
 dependency, account limit or occupied workspace can delay one job while
 another continues. A serial assignment can also show **Waiting for
 worker slot** or **Waiting for account slot**. A project waiting only
 for admission stays out of **Running** until work starts.
 
-The executor card shows the selected model and effort when available.
+The details of a job show the selected model and effort when available.
 Interrupted jobs show the cause and recovery action. A follow-up links
-back by short job ID. Tap the header to compare observed output and
-reasoning counts for the attempt and its last response. Counts can
+back by short job ID. Compare the observed output and
+reasoning counts for the attempt and its last response there. Counts can
 overlap. A gap hides the latest response counters.
 
-Tap the architect header to follow public progress updates, plan steps,
-client-provided reasoning summaries and tool calls. Events use local time
-and appear in the order received. Updates show names, paths, addresses and
+Tap the head of the card to follow public progress updates, plan steps,
+client-provided reasoning summaries and tool calls. Events use local time,
+and the newest one stands first. Updates show names, paths, addresses and
 commands as the client wrote them. `***` stands for a credential and `…` for
 text beyond the length limit. Aeolus masks the known shapes of credentials
 only. One without such a shape, for example a password as a plain word in a
@@ -336,11 +363,12 @@ A child can finish while others run. A later architect update or tool
 start shows when the parent acted again.
 
 **Subagents** shows native helpers under the architect on the conversation
-card and in Activity. Each row gives the child's number, current operation
-or state and its latest reported token count. `—` means no count was
-reported. The row prefers a live client summary or public update for up
-to two minutes. Otherwise it shows the task and safe action, a category
-such as Reading, or Running. Token updates do not extend that interval.
+card, in its details and in Activity. Each row gives the current operation
+or state and the latest reported token count. The details add the child's
+number. `—` means no count was reported. The row prefers a live client
+summary or public update for up to two minutes. Otherwise it shows the
+task and safe action, a category such as Reading, or Running. Token updates
+do not extend that interval.
 On small screens the interface hides the role and tool count
 first. Native helpers have no separate Aeolus job controls.
 **Previous session** lists unfinished helpers separately. **Not resumed**
@@ -348,20 +376,21 @@ means the client has yet to confirm new work for that helper. These rows
 have no usage or effect on the current counts. On confirmation the same
 number moves to **Subagents** with a `↻` marker and fresh counters.
 
-**Client quota wait** shows when the running client
+**Client retry at** shows when the running client
 will retry a subscription request. **Waiting for quota** means Aeolus
 will check availability before starting work again.
 
 **Workers** shows the running count against the lower global or project
-ceiling. **Peak** shows the highest observed worker count for that turn.
-Tap the architect header to check the global, project and account limits.
+ceiling. The details add the global, project and account limits.
+**Peak** shows the highest observed worker count for that turn.
 Waiting jobs and unresolved workers have separate counts. **Serial**
 shows how many single assignments followed the last batch and the latest
 known reason. A job marked **Verification only** runs checks. A busy
-resource lists its holder under **Blocked by**.
+resource lists its holder under **Blocked by** in the details.
 
-Choose **Amend job** before its first launch. **Redirect job** sends a
-correction to the architect when supported and may stop only the selected
-job. **Cancel job** keeps siblings running. **Cancel run** stops the group.
+Open the details of a job to change it. Choose **Amend job** before its first
+launch. **Redirect job** sends a correction to the architect when supported
+and may stop only the selected job. **Cancel job** keeps siblings running.
+**Cancel run** in the details of the turn stops the group.
 Check a changed job before submitting again. A queued project follow-up
 waits for the parent turn to finish.

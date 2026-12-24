@@ -454,15 +454,18 @@ try {
     const address = "http://" + served.listen + "/";
     await page.goto(address);
     await item(`language-${language}`).click();
-    // Also a name of one letter leaves room for a finger, in every font.
+    // Also a name of one letter leaves room for a finger, in every font. The
+    // lines of a card are lower, because all of a line answers a press.
     const small = await page
       .locator("button, [role=radio], [role=checkbox], [role=switch]")
       .evaluateAll((all) =>
         all.flatMap((node) => {
           const { width, height } = node.getBoundingClientRect();
           const name = node.ariaLabel ?? node.innerText;
+          const line = node.closest("[data-testid^='run-']") && width > 300;
+          const least = line ? 28 : 44;
           // The box of a task list has no name and takes no press.
-          return name && width && (width < 44 || height < 44)
+          return name && width && (width < 44 || height < least)
             ? [`${name} is ${width} by ${height}`]
             : [];
         }),

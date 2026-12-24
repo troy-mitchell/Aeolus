@@ -524,7 +524,15 @@ async function sending(test) {
       name(where),
     );
     // Seconds and no minutes, so it counts from the correction.
-    const clock = (part) => part.getByText(/^\d+s$/).waitFor();
+    // The clock of the turn is the first one. A step has its own.
+    const clock = async (part) =>
+      assert.match(
+        (await part.innerText())
+          .split("\n")
+          .find((text) => /^[\dhm ]*\d+s$/.test(text)) ?? "",
+        /^\d+s$/,
+        name(where),
+      );
     await clock(cards);
     if (test.width > 1110) await clock(live);
   };
@@ -677,7 +685,7 @@ async function reading(test) {
   const expanded = () => fold.getAttribute("aria-expanded");
   assert.match(
     await excerpt.locator("xpath=ancestor::*[@title][1]").getAttribute("title"),
-    /\d:\d\d.*\nFocus now returns to the selected project/s,
+    /\d:\d\d.*\nClaude · Focus now returns to the selected project/s,
   );
   const box = await excerpt.boundingBox();
   await page.mouse.move(box.x + 4, box.y + 8);

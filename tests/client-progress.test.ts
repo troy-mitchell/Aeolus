@@ -14,8 +14,8 @@ const run = {
   status: "running",
   started: now - 80_000,
 };
-const lines = (change: object, brief = false) =>
-  live({ ...run, ...change }, brief, now).map((l: any) =>
+const lines = (change: object) =>
+  live({ ...run, ...change }, now).map((l: any) =>
     l.label === undefined ? l.text : [l.label, l.text],
   );
 
@@ -41,19 +41,15 @@ test("the live section lists what the attempt does in a fixed order", () => {
     inputClosed: true,
     quietReview: { id: "w", subject: "s", attempt: "a", text: "Check it" },
   };
-  const common = [
+  assert.deepEqual(lines(busy), [
     "Delegation off · Finishing executor jobs 2",
     "Quiet · Check it",
     "Input closed",
     "Background commands 2",
     "Progress · Checking the build",
-  ];
-  assert.deepEqual(lines(busy), [
-    ...common,
     ["bash", "Running cargo test"],
     ["Last progress", date(now - 2000, true)],
   ]);
-  assert.deepEqual(lines(busy, true), [...common, "Subagents 1 · Running 1"]);
   // The subagent list already shows its own calls.
   const nested = { ...activity, current: { tool: "subagent", label: "Agent" } };
   assert(!lines({ activity: nested }).flat().includes("subagent"));
@@ -128,7 +124,7 @@ test("an update keeps its emphasis and a row gets plain text", () => {
     },
   };
   const working = { ...run, activity };
-  const [update] = live(working, false, now);
+  const [update] = live(working, now);
   assert.deepEqual(update, {
     key: "update",
     text: "Progress · 改动：see it",
@@ -145,7 +141,7 @@ test("an update keeps its emphasis and a row gets plain text", () => {
   assert.equal(previous.rows[0].text, "#3 ○ Not resumed · Old");
   // Nothing to style: the caller draws the text.
   activity.latest.text = "Plain __init__ text";
-  assert.deepEqual(live(working, false, now)[0], {
+  assert.deepEqual(live(working, now)[0], {
     key: "update",
     text: "Progress · Plain __init__ text",
   });
@@ -171,7 +167,7 @@ test("an update keeps its emphasis and a row gets plain text", () => {
 
 test("a model request has a clock until the client waits for its own retry", () => {
   const activity = { requestStartedAt: now - 5000 };
-  assert.deepEqual(live({ ...run, activity }, false, now), [
+  assert.deepEqual(live({ ...run, activity }, now), [
     {
       key: "model",
       label: "Waiting for model",
@@ -210,7 +206,7 @@ test("updates from before the current command are not repeated", () => {
   assert.equal(lines({ activity }).length, 2);
 });
 
-test("subagent rows carry a tone, an accessible label and their next change", () => {
+test("subagent rows carry a mark, an accessible label and their next change", () => {
   const items = [
     {
       slot: 1,
@@ -240,7 +236,7 @@ test("subagent rows carry a tone, an accessible label and their next change", ()
     key: "1",
     label: "#1",
     text: "↻ Reading the build",
-    tone: "current",
+    mark: "running",
     detail: "Resumed · Explore · Tools 3",
     tokens: "12,008 tokens",
     accessible:
@@ -248,8 +244,8 @@ test("subagent rows carry a tone, an accessible label and their next change", ()
   });
   assert.equal(rows[1].text, "Testing");
   assert.deepEqual(
-    [rows[2].text, rows[2].tone, rows[2].detail, rows[2].tokens],
-    ["Failed", "error", "Tools 0", "— tokens"],
+    [rows[2].text, rows[2].mark, rows[2].detail, rows[2].tokens],
+    ["Failed", "failed", "Tools 0", "— tokens"],
   );
   // An older daemon sends only a category, which may be unknown.
   const steps = ["edit", "write", "search", "new_tool"];
@@ -272,8 +268,8 @@ test("subagent rows carry a tone, an accessible label and their next change", ()
   const ended = view({ status: "completed" });
   assert.equal(ended.running, undefined);
   assert.deepEqual(
-    ended.rows.map((c: any) => c.tone),
-    [undefined, undefined, "error"],
+    ended.rows.map((c: any) => c.mark),
+    ["unknown", "unknown", "failed"],
   );
   assert.equal(view({ parent: "p" }), undefined);
   assert.equal(subagents(run, now), undefined);

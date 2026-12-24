@@ -29,6 +29,8 @@ import { tr } from "./text.js";
  * @property {string} [source] The entry there.
  * @property {boolean} [mirror]
  * @property {boolean} [preview] A complete public reply awaiting settlement.
+ * @property {boolean} [passed] The console's note that it passed the request
+ *   on. The turn shows the work itself.
  * @property {{ actor?: string, id: string, superseded: boolean, elapsed: number }} [previous]
  * @property {Run} [progress]
  */
@@ -60,6 +62,10 @@ export function title(state, id) {
 /** @param {State} state @param {string} id */
 export function known(state, id) {
   return id === "main" || state.subjects.some((s) => s.id === id);
+}
+/** Whether nothing more happens to a run. @param {Run} run */
+export function finished(run) {
+  return ["completed", "cancelled", "failed"].includes(run.status);
 }
 /** @param {State} state @param {string} id */
 export function active(state, id) {
@@ -421,6 +427,18 @@ function consoleMessages(state, toggles) {
     const folded = !!key && (!x && !!target) !== toggles.has(key);
     const group = { turn: key, folded };
     const project = target?.subject ?? x?.subject;
+    // The console has only passed this request on. A message to a running
+    // turn has an input, and its note says how far it got.
+    const passed =
+      x?.kind === "dispatch" &&
+      !!x.run &&
+      !x.inputId &&
+      (!!(run && !run.parent) ||
+        !!turn.previous ||
+        turn.entries.some((i) => {
+          const e = state.entries[i];
+          return !!e && e.run !== x.id;
+        }));
     if (x) {
       const prompt = prompts.get(x.id);
       rows.push({
@@ -446,6 +464,7 @@ function consoleMessages(state, toggles) {
           text: x.answer,
           link: project,
           source: target?.id,
+          passed,
         });
     }
     for (const i of turn.entries) {
@@ -465,6 +484,10 @@ function consoleMessages(state, toggles) {
         link: source?.subject ?? project,
         source: source?.id,
         mirror: e.subject === "main" && !!match,
+        passed:
+          passed &&
+          e.run === x.id &&
+          !state.inbox.some((notice) => notice.id === e.id),
       });
     }
     if (turn.previous) {
@@ -484,10 +507,13 @@ function projectMessages(state, id, entries) {
   const live = active(state, id);
   const runs = new Map(
     state.runs
-      .filter((r) => r.subject === id && (r === live || segments(r).length))
+      .filter((r) => r.subject === id && !r.parent)
       .map((r) => [r.id, r]),
   );
   if (!runs.size) return entries;
+  // What came of a settled turn stands below its last message.
+  /** @type {Map<string | undefined, Entry>} */
+  const last = new Map(entries.map((e) => [e.run, e]));
   /** @type {Row[]} */
   const rows = [];
   /** @type {Row[]} */
@@ -512,8 +538,10 @@ function projectMessages(state, id, entries) {
       if (old) rows.push(old);
     }
     rows.push(entry);
-    if (
-      run &&
+    if (!run) continue;
+    if (finished(run)) {
+      if (last.get(run.id) === entry) rows.push(progressRow(run));
+    } else if (
       index >= 0 &&
       index === parts.length - 1 &&
       (run !== live || !placed)
@@ -592,6 +620,23 @@ export function duration(ms) {
     })
     .filter(Boolean)
     .join(" ");
+}
+/**
+ * How long something is over, in one unit. It changes less often than a
+ * running time, so a line that shows it stays calm.
+ * @param {number} ms
+ */
+export function age(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const [unit, label] =
+    s >= 86400
+      ? [86400, "d"]
+      : s >= 3600
+        ? [3600, "h"]
+        : s >= 60
+          ? [60, "m"]
+          : [1, "s"];
+  return Math.floor(s / Number(unit)) + label + " " + tr("ago");
 }
 /** @param {{ type?: string, unit?: string, total?: number, remaining?: number }} item */
 export function remaining({ type, unit = "", total = 0, remaining }) {

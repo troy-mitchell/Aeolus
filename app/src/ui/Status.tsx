@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { Animated, AppState, View } from "react-native";
-import { duration } from "../../../client/model.js";
+import { age, duration } from "../../../client/model.js";
 import { number } from "../../../client/text.js";
 import { spin, startSpin, useReducedMotion } from "./motion";
 import { Text, type TextProps } from "./Text";
@@ -75,10 +75,10 @@ function subscribe(clock: () => void) {
 /**
  * A running time that repaints only itself. `since` is when the clock
  * started and `elapsed` what earlier intervals add, both in milliseconds.
- * Without `since` it stands still.
+ * Without `since` it stands still. With `ago` it tells how long that was ago.
  */
 export function Elapsed(
-  props: { since?: number; elapsed?: number } & Pick<
+  props: { since?: number; elapsed?: number; ago?: boolean } & Pick<
     TextProps,
     "kind" | "tone"
   >,
@@ -86,9 +86,11 @@ export function Elapsed(
   const styles = useStyles();
   const { since, elapsed = 0, kind = "small", tone } = props;
   const read = () =>
-    duration(elapsed + (since ? Math.max(0, Date.now() - since) : 0));
+    (props.ago ? age : duration)(
+      elapsed + (since ? Math.max(0, Date.now() - since) : 0),
+    );
   return (
-    <Text kind={kind} tone={tone} style={styles.number}>
+    <Text kind={kind} tone={tone} style={styles.clock}>
       {useSyncExternalStore(since ? subscribe : still, read, read)}
     </Text>
   );
@@ -97,6 +99,7 @@ const still = () => () => {};
 
 const useStyles = themed(() => ({
   number: { fontVariant: ["tabular-nums"] },
+  clock: { flexShrink: 0, fontVariant: ["tabular-nums"] },
   strong: { fontWeight: "600" },
   pill: {
     minWidth: 20,

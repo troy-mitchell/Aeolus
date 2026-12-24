@@ -17,7 +17,7 @@ import { number, tr } from "./text.js";
  * @property {string} name
  * @property {string} [category]
  * @property {string} goal
- * @property {string} state
+ * @property {string} state What the state of its run does not say
  * @property {Line[]} facts
  */
 
@@ -80,25 +80,42 @@ export function workers(run) {
   };
 }
 
-/** @param {Run} run */
+/** What a job or a turn waits for. @param {string} [reason] */
+export function waits(reason) {
+  switch (reason) {
+    case "dependencies":
+      return tr("Waiting for prerequisites");
+    case "resources":
+      return tr("Waiting for shared resource");
+    case "capacity":
+      return tr("Waiting for worker slot");
+    case "account":
+      return tr("Waiting for account slot");
+    case "review":
+      return tr("Waiting for review");
+    case "workspace":
+      return tr("Waiting for workspace");
+  }
+}
+
+/** What the architect makes of a job. @param {Run} run */
+export function review({ member }) {
+  switch (member?.review) {
+    case "pending":
+      return tr("Awaiting review");
+    case "reviewing":
+      return tr("Reviewing");
+    case "accepted":
+      return tr("Accepted");
+    case "revised":
+      return tr("Revision requested");
+    case "rejected":
+      return tr("Not accepted");
+  }
+}
+
+/** What the state of the run does not say. @param {Run} run */
 function jobState(run) {
-  /** @type {Record<string, string>} */
-  const wait = {
-    dependencies: tr("Waiting for prerequisites"),
-    resources: tr("Waiting for shared resource"),
-    capacity: tr("Waiting for worker slot"),
-    account: tr("Waiting for account slot"),
-    review: tr("Waiting for review"),
-    workspace: tr("Waiting for workspace"),
-  };
-  /** @type {Record<string, string>} */
-  const review = {
-    pending: tr("Awaiting review"),
-    reviewing: tr("Reviewing"),
-    accepted: tr("Accepted"),
-    revised: tr("Revision requested"),
-    rejected: tr("Not accepted"),
-  };
   /** @type {Record<string, string>} */
   const isolation = {
     creating: tr("Creating worktree"),
@@ -108,11 +125,9 @@ function jobState(run) {
     releasing: tr("Removing worktree"),
     released: tr("Worktree removed"),
   };
-  const { member } = run;
   return [
-    member?.verificationOnly && tr("Verification only"),
-    wait[member?.blocked ?? ""],
-    review[member?.review ?? ""],
+    run.member?.verificationOnly && tr("Verification only"),
+    review(run),
     isolation[run.isolation?.state ?? ""],
   ]
     .filter(Boolean)

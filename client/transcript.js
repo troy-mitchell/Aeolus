@@ -1,17 +1,20 @@
-// The rows of an open conversation. `folded` hides a turn's text, not its row.
+// The rows of an open conversation. A folded turn is one line for its request
+// and one for what came of it.
+import { outcome } from "./card.js";
 import { release } from "./compose.js";
 import { emphasis, plainText } from "./markdown.js";
 import {
   active,
   agentName,
   duration,
+  finished,
   folder,
-  jobs,
   messages,
   replyPreview,
   title,
 } from "./model.js";
-import { date, tr } from "./text.js";
+import { published } from "./progress.js";
+import { date, excerpt, tr } from "./text.js";
 
 /**
  * @typedef {import("./snapshot.js").State} State
@@ -19,6 +22,7 @@ import { date, tr } from "./text.js";
  * @typedef {import("./model.js").Row} Row
  * @typedef {import("./snapshot.js").Notice} Notice
  * @typedef {import("./compose.js").Request} Request
+ * @typedef {import("./card.js").Outcome} Outcome
  *
  * A place to open. Only the inbox opens an entry as a visit, which reads
  * it. A source link or a search result leaves the message to be read.
@@ -42,6 +46,8 @@ import { date, tr } from "./text.js";
  * @property {string} time
  * @property {string} label
  * @property {boolean} folded
+ * @property {Outcome} [outcome] Its turn ended without a reply. This line
+ *   stands instead of a name, and the text says why.
  * @property {string} [excerpt] Of a folded message.
  * @property {string} [unread] Marks a folded message.
  * @property {string} [receipt] How far the message got.
@@ -52,29 +58,38 @@ import { date, tr } from "./text.js";
  *
  * @typedef {{ kind: "previous", key: string, text: string }} Previous An interrupted command.
  *
- * @typedef {object} Progress
+ * @typedef {object} Progress The work of a turn: its card, or a line once it is over.
  * @property {"progress"} kind
  * @property {string} key
  * @property {Run} run
- * @property {boolean} compact
+ * @property {Outcome} [outcome] Set once it is over.
  * @property {boolean} [previewAbove] Its public reply has a measurable row.
- * @property {Run[]} children Jobs with cards of their own.
  * @property {{ label: string, open: Place }} [source] Set outside of a turn.
+ *
+ * @typedef {object} Folded What came of a folded turn, or where it is.
+ * @property {"folded"} kind
+ * @property {string} key That of its last reply, else of its work.
+ * @property {string} [run] Its work, if there is no reply.
+ * @property {{ key: string | null | undefined, label: string }} turn
+ * @property {import("./progress.js").Mark} [mark]
+ * @property {string} name
+ * @property {string} [word] Its state, unless the text says it.
+ * @property {string} text On one line.
+ * @property {"amber" | "red"} [tone]
+ * @property {string} [jobs]
+ * @property {import("./card.js").Clock} [clock]
+ * @property {string} [time]
+ * @property {string} label
+ * @property {string} [unread]
+ * @property {Action[]} actions
+ *
+ * @typedef {Message | Previous | Progress | Folded} Item
  */
 
 const PAGE = 36;
 
 /** The request that clears a notice. @param {string} id */
 export const read = (id) => ({ path: "inbox/" + id + "/read", body: {} });
-
-/** @param {string} text */
-function excerpt(text) {
-  const prefix = Array.from(text.slice(0, 400)).slice(0, 180).join("");
-  return (
-    prefix.replace(/\s+/g, " ").trim() +
-    (text.length > prefix.length ? "…" : "")
-  );
-}
 
 /** @param {Row} e @param {State["inputs"][number]} [input] */
 function receipt(e, input) {
@@ -109,11 +124,29 @@ function source(state, id, entry) {
   };
 }
 
+/**
+ * The run that failed or was stopped, if the entry is the daemon's note about
+ * that and no reply.
+ * @param {State} state @param {Row} e
+ */
+function ending(state, e) {
+  if (!e.run || !e.text || e.architect || e.role === "You") return;
+  const run = state.runs.find((r) => r.id === e.run);
+  if (
+    (run?.status === "failed" || run?.status === "cancelled") &&
+    e.text === run.result
+  )
+    return run;
+}
+
 /** @param {State} state @param {string} id @param {Row} e @param {string} key @returns {Message} */
 function message(state, id, e, key) {
+  const run = ending(state, e);
+  const over = run && outcome(state, run);
   const mine = e.role === "You" && !e.architect && !e.mirror,
     folded = !!e.folded,
-    text = e.text ?? "",
+    // The line above says already that it was cancelled.
+    text = over && tr(e.text ?? "") === over.head.word ? "" : (e.text ?? ""),
     time = date(e.at, true);
   const input = state.inputs.find((i) => i.id === e.inputId);
   const notice = !e.preview
@@ -167,8 +200,11 @@ function message(state, id, e, key) {
     name,
     text,
     time,
-    label: [name, time, unread, progress].filter(Boolean).join(" · "),
+    label: [over?.head.label ?? name, time, unread, progress]
+      .filter(Boolean)
+      .join(" · "),
     folded,
+    outcome: over,
     excerpt: folded
       ? mine
         ? excerpt(text)
@@ -180,10 +216,7 @@ function message(state, id, e, key) {
     turn: e.first
       ? { key: e.turn, label: folded ? tr("Expand turn") : tr("Fold turn") }
       : undefined,
-    source:
-      e.link && (e.first || (!folded && (!e.turn || e.source)))
-        ? source(state, e.link, e.source)
-        : undefined,
+    source: e.link ? source(state, e.link, e.source) : undefined,
     actions,
   };
 }
@@ -202,15 +235,95 @@ function row(state, id, e, key) {
   }
   if (!e.progress) return message(state, id, e, key);
   const run = e.progress;
-  const compact =
-    !!e.folded || ["completed", "cancelled", "failed"].includes(run.status);
   return {
     kind: "progress",
     key,
     run,
-    compact,
-    children: compact ? [] : jobs(state, run),
+    outcome: finished(run) ? outcome(state, run) : undefined,
   };
+}
+
+/**
+ * The rows of a folded turn on two lines, or on one if nothing came of it yet.
+ * @param {State} state
+ * @param {string | null | undefined} turn
+ * @param {(Message | Previous | Progress)[]} rows
+ * @returns {Item[]}
+ */
+function fold(state, turn, rows) {
+  const first = rows[0]?.kind === "message" ? rows[0] : undefined;
+  const rest = first ? rows.slice(1) : rows;
+  const written = rest.flatMap((r) => (r.kind === "message" ? r : []));
+  const reply = written.findLast((r) => !r.mine);
+  const work = rest.findLast((r) => r.kind === "progress");
+  const run = work?.run ?? (reply && ending(state, reply.entry));
+  if (!run && !reply) return first ? [first] : [];
+  const { head, jobs, reason } = run ? outcome(state, run) : {};
+  const over = !run || finished(run);
+  const text =
+    reason ??
+    (over ? reply?.excerpt : (published(run)?.text ?? reply?.excerpt)) ??
+    "";
+  // A reply shows that it is over, and most waits name themselves.
+  const told = reason
+    ? ["queued", "waiting", "waiting_quota"].includes(run?.status ?? "")
+    : over && text;
+  const word = told ? undefined : head?.word;
+  const name = head?.agent ?? reply?.name ?? "";
+  const unread = written.find((r) => r.unread)?.unread;
+  return [
+    ...(first ? [first] : []),
+    {
+      kind: "folded",
+      key: reply?.key ?? work?.key ?? "",
+      run: reply ? undefined : run?.id,
+      turn: { key: turn, label: tr("Expand turn") },
+      mark: head?.mark,
+      name,
+      word,
+      text,
+      tone: reason ? (head?.mark === "failed" ? "red" : "amber") : undefined,
+      jobs,
+      clock: head?.clock && { ms: head.clock.ms, since: head.clock.since },
+      time: reply?.time,
+      label: [head?.label ?? name, jobs, unread, text]
+        .filter(Boolean)
+        .join(" · "),
+      unread,
+      actions: written.flatMap((r) => r.actions),
+    },
+  ];
+}
+
+/**
+ * The rows of each turn. Its project is named once, at the request.
+ * @param {State} state
+ * @param {string} id
+ * @param {Row[]} all
+ */
+function turns(state, id, all) {
+  /** @type {{ turn?: string | null, folded: boolean, items: (Message | Previous | Progress)[] }[]} */
+  const groups = [];
+  let named = false;
+  /** Turns whose end is told by a note, which carries their state. */
+  const noted = new Set();
+  all.forEach((e, i) => {
+    const { turn, folded = false, passed, progress } = e;
+    let group = groups.at(-1);
+    if (!group || !turn || group.turn !== turn) {
+      groups.push((group = { turn, folded, items: [] }));
+      named = false;
+    }
+    if (passed || (progress && noted.has(turn + "\n" + progress.id))) return;
+    const item = row(state, id, e, e.id || "row" + i);
+    if (item.kind === "message") {
+      if (item.outcome) noted.add(turn + "\n" + item.entry.run);
+      if (named) item.source = undefined;
+      named ||= !!item.source;
+    }
+    group.items.push(item);
+  });
+  return groups;
 }
 
 // Measure the reply itself. A tall card can be partly hidden even when
@@ -218,11 +331,11 @@ function row(state, id, e, key) {
 /**
  * @param {State} state
  * @param {string} id
- * @param {Message | Previous | Progress} item
- * @returns {(Message | Previous | Progress)[]}
+ * @param {Item} item
+ * @returns {Item[]}
  */
 function withPreview(state, id, item) {
-  if (item.kind !== "progress" || item.compact) return [item];
+  if (item.kind !== "progress" || item.outcome) return [item];
   const { run } = item;
   const p = replyPreview(run);
   if (!p?.readId || p.truncated !== false) return [item];
@@ -247,8 +360,6 @@ function untimed(state, id) {
       kind: "progress",
       key: "live:" + run.id,
       run,
-      compact: false,
-      children: jobs(state, run),
       source: {
         label: title(state, run.subject),
         open: { id: run.subject },
@@ -280,16 +391,19 @@ export function transcript() {
     },
     /**
      * Page back to an entry and unfold its turn. The caller then scrolls to
-     * its row and highlights it. False means that the entry is gone.
+     * the returned row and highlights it. A turn that shows its work has none
+     * for the note that passed it on, and its request stands for it. Without
+     * a key the entry is gone.
      * @param {State} state @param {string} id @param {string} entry
      */
     show(state, id, entry) {
       const rows = messages(state, id, toggles);
       const index = rows.findIndex((e) => e.id === entry);
-      if (index < 0) return false;
+      if (index < 0) return;
       limit = Math.max(limit, rows.length - index);
-      if (rows[index].folded) toggle(rows[index].turn);
-      return true;
+      const { turn, folded, passed } = rows[index];
+      if (folded) toggle(turn);
+      return passed ? rows.find((e) => e.turn === turn)?.id : entry;
     },
     /**
      * @param {State} state
@@ -311,9 +425,10 @@ export function transcript() {
         all.at(-limit - 1)?.turn === all.at(-limit)?.turn
       )
         limit++;
-      const rows = all
-        .slice(-limit)
-        .map((e, i) => row(state, id, e, e.id || "row" + i));
+      /** @type {Item[]} */
+      const rows = [];
+      for (const { turn, folded, items } of turns(state, id, all.slice(-limit)))
+        rows.push(...(folded ? fold(state, turn, items) : items));
       return {
         // Offer earlier messages.
         more: all.length > limit,

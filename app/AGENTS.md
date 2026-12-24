@@ -161,6 +161,11 @@ Android differs from a browser where no scenario in Chromium shows it:
 - `tr()` is not reactive. A new language draws every screen again, so call
   it while rendering and never at the top of a module.
 
+`RunCardView` draws a turn from what `client/card.js` returns and reads no
+session, so any place that shows a turn uses it. `RunCard` connects it to the
+session. Keep the height of each of its lines independent of its text. The
+`working` case of the conversation scenario measures that in every frame.
+
 ## Conversation list
 
 `src/screens/ConversationList.tsx` mounts only the rows near the reader. A

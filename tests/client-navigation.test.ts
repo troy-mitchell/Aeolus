@@ -266,7 +266,11 @@ test("the header and the menu describe the open conversation", () => {
 
 test("history holds the open conversation or everything, the latest first", () => {
   const state = snapshot({
-    runs: [run("one"), run("two"), run("one", { id: "late" })],
+    runs: [
+      run("one"),
+      run("two"),
+      run("one", { id: "late", member: { name: "docs" } }),
+    ],
   });
   const keys = (page: string, id: string) =>
     web.history(state, page, id).map((r: any) => r.key);
@@ -275,8 +279,11 @@ test("history holds the open conversation or everything, the latest first", () =
   assert.deepEqual(keys("inbox", "one"), ["late", "run-two", "run-one"]);
   const latest = web.history(state, "chat", "main", 2);
   assert.deepEqual(
-    latest.map((r: any) => r.key),
-    ["late", "run-two"],
+    latest.map((r: any) => [r.key, r.title]),
+    [
+      ["late", "Project one · docs"],
+      ["run-two", "Project two"],
+    ],
   );
 });
 

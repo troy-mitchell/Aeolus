@@ -1,121 +1,84 @@
-import { memo, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { View } from "react-native";
-import type { Job, Workers } from "../../../client/job.js";
-import { card, type Action, type Head } from "../../../client/run.js";
+import {
+  card,
+  outcome,
+  type Outcome,
+  type Target,
+} from "../../../client/card.js";
+import { finished } from "../../../client/model.js";
+import type { Action } from "../../../client/run.js";
 import type { Run } from "../../../client/snapshot.js";
 import { useActions, useSession } from "../session";
-import {
-  Button,
-  Card,
-  Elapsed,
-  Icon,
-  Markdown,
-  Press,
-  radius,
-  Text,
-  themed,
-  touch,
-} from "../ui";
-import { Lines, LineView, still, Subagents, useRepaint } from "./RunCardLines";
+import { Button, Text, themed } from "../ui";
+import { still, useRepaint } from "./RunCardLines";
+import { OutcomeView, RunCardView } from "./RunCardView";
 
-/**
- * One attempt of a run in a conversation or the history. A press on its head
- * opens the details. The `brief` form has no border and no actions.
- */
+/** Opens the details of an attempt. */
+export function useDetails() {
+  const { show } = useActions();
+  return useCallback((target: Target) => show("AttemptDetail", target), [show]);
+}
+
+/** A turn wherever it is shown: a card until it is over, then one line. */
 export const RunCard = memo(function RunCard(props: {
   run: Run;
-  brief?: boolean;
+  /** Its public reply stands above it already. */
   previewAbove?: boolean;
 }) {
-  const { run, brief } = props;
-  const styles = useStyles();
-  const view = useSession((s) => {
-    const { head, live, lines, ...rest } = card(s.state, run, brief);
-    const clock = head.clock && still(head.clock);
-    return {
-      ...rest,
-      head: { ...head, clock },
-      live: live.map(still),
-      lines: lines.map(still),
-    };
-  });
-  const { workers, children, facts, job, preview, actions } = view;
-  useRepaint(children?.until);
-  const head = <CardHead run={run} head={view.head} brief={brief} />;
-  if (brief)
-    return (
-      <View testID={"run-" + run.id} style={styles.brief}>
-        {head}
-        <Lines lines={view.live} />
-        <Lines lines={view.lines} />
-        {workers && <WorkerCounts workers={workers} />}
-      </View>
-    );
-  return (
-    <Card id={"run-" + run.id} tone={job && "accent"}>
-      {head}
-      {workers && <WorkerCounts workers={workers} />}
-      {job && <JobView job={job} />}
-      <Lines lines={view.live} />
-      <Subagents view={children} />
-      <Lines lines={facts} />
-      {view.lines.map((line) =>
-        line.key === "wait" ? (
-          <Text key={line.key}>{line.text}</Text>
-        ) : (
-          <LineView key={line.key} line={line} />
-        ),
-      )}
-      {preview && !props.previewAbove && (
-        <>
-          <Text kind="small">{preview.label}</Text>
-          <Markdown text={preview.text} />
-        </>
-      )}
-      {actions.length > 0 && (
-        <View style={styles.actions}>
-          <RunActions run={run.id} actions={actions} />
-        </View>
-      )}
-    </Card>
+  return finished(props.run) ? (
+    <Over run={props.run} />
+  ) : (
+    <Running {...props} />
   );
 });
 
-function CardHead(props: { run: Run; head: Head; brief?: boolean }) {
+function Running(props: { run: Run; previewAbove?: boolean }) {
+  const { run, previewAbove } = props;
   const styles = useStyles();
-  const { show } = useActions();
-  const { id, attempt } = props.run;
-  const { label, clock } = props.head;
+  const open = useDetails();
+  const view = useSession((s) => {
+    const { head, ...rest } = card(s.state, run);
+    return {
+      ...rest,
+      head: { ...head, clock: head.clock && still(head.clock) },
+    };
+  });
+  useRepaint(view.until);
   return (
-    <Press
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={() => show("AttemptDetail", { run: id, attempt })}
-      style={[styles.head, props.brief && styles.bare]}
+    <RunCardView
+      id={run.id}
+      card={view}
+      onOpen={open}
+      previewAbove={previewAbove}
     >
-      <Icon name="pulse" size={17} tone="mid" />
-      <Text
-        kind="label"
-        tone={props.brief ? "mid" : undefined}
-        style={[styles.label, props.brief ? styles.plain : styles.fill]}
-      >
-        {label}
-      </Text>
-      {clock && <Elapsed since={clock.since} elapsed={clock.ms} />}
-    </Press>
+      {view.actions.length > 0 && (
+        <View style={[styles.buttons, styles.decide]}>
+          {view.actions.map((action) => (
+            <ActionButton
+              key={action.key + action.run}
+              run={action.run}
+              action={action}
+            />
+          ))}
+        </View>
+      )}
+    </RunCardView>
   );
 }
 
-function WorkerCounts({ workers }: { workers: Workers }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.workers}>
-      <Text kind="label" style={styles.number}>
-        {workers.total}
-      </Text>
-      <Lines lines={workers.notes} />
-    </View>
-  );
+function Over({ run }: { run: Run }) {
+  const view = useSession((s) => outcome(s.state, run));
+  return <RunOutcome id={"run-" + run.id} outcome={view} />;
+}
+
+/** The line of a turn that is over. With `told` its reason stands below. */
+export function RunOutcome(props: {
+  id?: string;
+  outcome: Outcome;
+  told?: boolean;
+}) {
+  return <OutcomeView {...props} onOpen={useDetails()} />;
 }
 
 export function JobName(props: { name?: string; category?: string }) {
@@ -132,22 +95,11 @@ export function JobName(props: { name?: string; category?: string }) {
   );
 }
 
-function JobView({ job }: { job: Job }) {
-  return (
-    <>
-      <JobName name={job.name} category={job.category} />
-      <Text lines={2}>{job.goal}</Text>
-      {!!job.state && <Text kind="small">{job.state}</Text>}
-      <Lines lines={job.facts} />
-    </>
-  );
-}
-
-/** What a card or the details of an attempt offer, the danger at the far end. */
+/** What the details of an attempt offer, the danger at the far end. */
 export function RunActions(props: { run: string; actions: Action[] }) {
   const styles = useStyles();
   return (
-    <View style={styles.buttons}>
+    <View style={[styles.buttons, styles.foot]}>
       {props.actions.map((action) => (
         <View key={action.key} style={action.danger && styles.apart}>
           <ActionButton run={props.run} action={action} />
@@ -181,32 +133,7 @@ function ActionButton({ run, action }: { run: string; action: Action }) {
   );
 }
 
-const useStyles = themed((c) => ({
-  // The target reaches into the padding of the card.
-  head: {
-    minHeight: touch,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginHorizontal: -8,
-    marginVertical: -8,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: radius.control,
-  },
-  bare: { alignSelf: "flex-start", marginVertical: 0, maxWidth: "100%" },
-  label: { flexShrink: 1 },
-  fill: { flexGrow: 1 },
-  plain: { fontWeight: "400" },
-  brief: { gap: 4 },
-  workers: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "baseline",
-    columnGap: 14,
-    rowGap: 4,
-  },
-  number: { fontWeight: "600", fontVariant: ["tabular-nums"] },
+const useStyles = themed(() => ({
   name: { flexShrink: 1, fontWeight: "600" },
   job: {
     flexDirection: "row",
@@ -214,7 +141,8 @@ const useStyles = themed((c) => ({
     justifyContent: "space-between",
     gap: 10,
   },
-  actions: { flexDirection: "row", paddingTop: 4 },
-  buttons: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  decide: { paddingTop: 4, paddingBottom: 4 },
+  foot: { flex: 1 },
   apart: { marginLeft: "auto" },
 }));

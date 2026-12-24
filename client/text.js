@@ -41,3 +41,14 @@ export function date(ms, full = false) {
 export function number(n) {
   return n.toLocaleString(locale, { maximumFractionDigits: 6 });
 }
+/**
+ * The start of a text on one line. A snapshot may come without the text.
+ * @param {string} [text]
+ */
+export function excerpt(text = "") {
+  const prefix = Array.from(text.slice(0, 400)).slice(0, 180).join("");
+  return (
+    prefix.replace(/\s+/g, " ").trim() +
+    (text.length > prefix.length ? "…" : "")
+  );
+}
