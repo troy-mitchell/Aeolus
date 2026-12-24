@@ -137,7 +137,7 @@ async function open(name, options = {}) {
       });
   });
   Object.assign(app, { writes, snapshots: 0, unreachable: false });
-  // No request for usage reaches the daemon.
+  // The console asks for usage by itself. No request reaches the daemon.
   await page.route("**/v1/quota*", async (route) => {
     const path = route.request().url().split("/v1/")[1];
     await route.fulfill(await usage(page, path));
@@ -888,38 +888,256 @@ const sample = async (page) => ({
   json: quota(await page.evaluate(() => Date.now())),
 });
 
+/** Where each part of the header is in every frame while `change` runs. */
+async function places(page, change) {
+  await page.evaluate(() => {
+    const at = (id) => document.querySelector(`[data-testid="${id}"]`);
+    const strip = at("usage-strip");
+    let header = strip;
+    while (!header.contains(at("title"))) header = header.parentElement;
+    const spot = (node) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return [node.dataset.testid, x, y, width, height].join(" ");
+    };
+    const seen = (window.seen_ = []);
+    (function next() {
+      if (window.seen_ !== seen) return;
+      const parts = [
+        header,
+        ...header.querySelectorAll("[data-testid], [data-testid^=usage-] > *"),
+        at("entries"),
+        at("draft"),
+      ];
+      seen.push([parts.map(spot).join("\n"), strip.ariaLabel]);
+      requestAnimationFrame(next);
+    })();
+  });
+  await change();
+  await page.waitForTimeout(400);
+  return page.evaluate(() => {
+    const seen = window.seen_;
+    window.seen_ = undefined;
+    return seen;
+  });
+}
+
+/** The bars in the header have their room before the first answer. */
+async function strip() {
+  for (const [name, width, dark] of [
+    ["strip-narrow", 320],
+    ["strip", 390],
+    ["strip-dark", 390, true],
+    ["strip-wide", 1360],
+  ]) {
+    let release;
+    const first = new Promise((resolve) => (release = resolve));
+    const app = await open(name, {
+      width,
+      dark,
+      change: (state) => join(state, []),
+      usage: async (page) => (await first, sample(page)),
+    });
+    const { page, item, t } = app;
+    const strip = item("usage-strip");
+    await strip.waitFor();
+    const words = () => strip.getAttribute("aria-label");
+    const nothing = t("no current data");
+    assert.equal((await words()).split(nothing).length, 3, await words());
+    await app.capture("before");
+    const seen = await places(page, async () => {
+      release();
+      const answered = (id) =>
+        item(id)
+          .locator(`xpath=..`)
+          .and(page.getByLabel(/23%[^]*72%/));
+      await answered("usage-architects").waitFor();
+    });
+    assert(new Set(seen.map(([, label]) => label)).size > 1, "one answer");
+    assert.deepEqual([...new Set(seen.map(([at]) => at))], [seen[0][0]]);
+    if (!dark)
+      assert.match(
+        await words(),
+        /^Usage\. Architects 23% left: Claude 0% · 5h · resets in 2h \d+m; Codex 52% · 5h; AGY · Claude \/ GPT 18% · 5h · resets in 2h \d+m\. Executors 72% left: Copilot 62% · Daily budget; GLM Refresh failed; Neon 82% · Daily budget\.$/,
+      );
+    else assert.match(await words(), /^用量。.*23%.*。.*72%.*。$/);
+    assert.equal(await strip.getAttribute("title"), await words());
+    // Numbers only where there is room for them, and a reset only if one of
+    // the sources is low.
+    const shown = (await strip.innerText()).match(/\S+/g) ?? [];
+    const numbers = width < 360 ? [] : ["23%", "72%"];
+    if (width > 800) numbers.splice(1, 0, "reset");
+    assert.deepEqual(
+      shown.map((text) => text.replace(/^[23]h$/, "reset")),
+      numbers,
+    );
+    // The name beside it is complete, and a finger finds the strip.
+    for (const id of ["title", "status"])
+      assert(
+        await item(id).evaluate((node) =>
+          [node, ...node.querySelectorAll("*")].every(
+            (n) => n.scrollWidth <= n.clientWidth || !n.clientWidth,
+          ),
+        ),
+        `${width}: ${id} is cut`,
+      );
+    const box = await strip.boundingBox();
+    assert(box.height >= 44 && box.width >= 44, JSON.stringify(box));
+    await app.capture("after");
+
+    const place = () => page.evaluate(() => location.href);
+    const before = await place();
+    await strip.click();
+    await item("usage").waitFor();
+    assert.equal(await place(), before);
+    await page.goBack();
+    await page.getByTestId("usage").waitFor({ state: "detached" });
+    assert.equal(await place(), before);
+    await strip.waitFor();
+
+    // It costs the header no height, and only the console has it.
+    const height = () =>
+      page.evaluate(() => {
+        const at = (id) => document.querySelector(`[data-testid="${id}"]`);
+        const button = at("search-projects");
+        let header = at("title");
+        while (!header.contains(button)) header = header.parentElement;
+        return header.getBoundingClientRect().height;
+      });
+    const high = await height();
+    if (width < 800) await item("projects").click();
+    await item("subject-atlas").click();
+    await page.getByTestId("usage-strip").waitFor({ state: "detached" });
+    assert.equal(await height(), high);
+    await page.close();
+  }
+  step("the bars of the header move nothing and open the usage");
+}
+
+/** The check that the app makes by itself. */
+const check = "quota?poll=1";
+/** Which requests the next while brings. */
+const during = (app, asked) => async (seconds) => {
+  await app.pass(seconds);
+  await app.page.waitForTimeout(100);
+  return asked.splice(0);
+};
+
+/**
+ * A role without a source has no bar. The checks go on without any bar, but
+ * not if the daemon reads no usage.
+ */
+async function bars() {
+  for (const [name, change, usage] of [
+    ["architects", (state) => (state.delegationAvailable = false), sample],
+    ["nothing", () => {}, () => ({ json: {} })],
+    ["disabled", (state) => (state.quotaEnabled = false), sample],
+  ]) {
+    const asked = [];
+    let answer = usage;
+    const app = await open("bars-" + name, {
+      clock: true,
+      change: (state) => (join(state, []), change(state)),
+      usage: (page, path) => (asked.push(path), answer(page)),
+    });
+    const { page, item } = app;
+    const strip = page.getByTestId("usage-strip");
+    const share = page.getByLabel(/Architects 23% left/);
+    const requests = during(app, asked);
+    if (name === "architects") await share.waitFor();
+    if (name === "nothing") await eventually(() => asked.length, "a check");
+    await page.getByTestId("usage-executors").waitFor({ state: "detached" });
+    await app.capture("header");
+    if (name === "architects") {
+      assert.equal(await page.getByTestId("usage-architects").count(), 1);
+    } else {
+      await strip.waitFor({ state: "detached" });
+      const first = name === "nothing" ? [check] : [];
+      assert.deepEqual(asked.splice(0), first);
+      assert.deepEqual(await requests(300), [...first, ...first]);
+      await item("status").getByText("Connected").waitFor();
+      assert.equal(await strip.count(), 0);
+    }
+    if (name === "nothing") {
+      // An architect is back. Nobody has to press anything for its bar.
+      answer = sample;
+      assert.deepEqual(await requests(100), [check]);
+      await share.waitFor();
+    }
+    if (name === "disabled") {
+      await item("projects").click();
+      await item("settings-link").waitFor();
+      assert.equal(await item("usage-link").count(), 0);
+    }
+    await page.close();
+  }
+  step("a role without a source has no bar and gets one with its next source");
+}
+
 /** When usage is asked for without a press. */
 async function polls() {
   const asked = [];
+  let answer = sample;
   const app = await open("polls", {
     clock: true,
     change: (state) => join(state, []),
-    usage: (page, path) => (asked.push(path), sample(page)),
+    usage: (page, path) => (asked.push(path), answer(page)),
   });
   const { page, item } = app;
-  /** Which requests the next while brings. */
-  const during = async (seconds) => {
-    await app.pass(seconds);
-    await page.waitForTimeout(100);
-    return asked.splice(0);
-  };
-  const check = "quota?poll=1";
+  const requests = during(app, asked);
 
-  assert.deepEqual(await during(300), []);
-  await openUsage(app);
-  await item("source-codex").getByText("52%").waitFor();
-  assert.deepEqual(await during(20), [check]);
-  assert.deepEqual(await during(15), [check]);
+  await page.getByLabel(/Architects 23% left/).waitFor();
+  assert.deepEqual(asked.splice(0), [check]);
+  assert.deepEqual(await requests(100), []);
+  assert.deepEqual(await requests(30), [check]);
+  assert.deepEqual(await requests(240), [check, check]);
+
+  // Nobody sees the bars from another page or in the background.
+  for (const [leave, enter] of [
+    [
+      async () => {
+        await item("projects").click();
+        await item("settings-link").click();
+        await item("settings").waitFor();
+      },
+      () => item("back").click(),
+    ],
+    [() => app.visible(false), () => app.visible(true)],
+  ]) {
+    await leave();
+    assert.deepEqual(await requests(300), []);
+    await enter();
+    assert.deepEqual(await requests(5), [check]);
+    await leave();
+    await enter();
+    assert.deepEqual(await requests(5), [], "the last answer is recent");
+  }
+
+  // A check that failed by itself keeps the numbers and says nothing.
+  app.broken(check);
+  answer = () => ({ status: 503, json: { error: "unavailable" } });
+  assert.deepEqual(await requests(130), [check]);
+  assert.equal(await app.text("Refresh failed").count(), 0);
+  await page.getByLabel(/Architects 23% left/).waitFor();
+  answer = sample;
+  assert.deepEqual(await requests(160), [check]);
+
+  // The sheet asks more often, with the same timer. The last answer is older
+  // than its pause, so it starts with a check.
+  await item("usage-strip").click();
+  await item("usage").waitFor();
+  assert.deepEqual(await requests(20), [check]);
+  assert.deepEqual(await requests(15), [check]);
+  assert.deepEqual(await requests(20), []);
   await app.visible(false);
-  assert.deepEqual(await during(300), []);
+  assert.deepEqual(await requests(300), []);
   await app.visible(true);
-  assert.deepEqual(await during(5), [check]);
+  assert.deepEqual(await requests(5), [check]);
 
   await app.sever();
   await item("usage-age").getByText("Offline").waitFor();
   await item("refresh-all").click();
   await app.text("Offline. Try again after reconnecting.").waitFor();
-  assert.deepEqual(await during(300), []);
+  assert.deepEqual(await requests(300), []);
   await page.close();
   step("usage is only asked for while somebody can see it");
 }
@@ -938,6 +1156,7 @@ async function usage() {
   const refresh = (target) => app.item("refresh-" + target);
   const card = (id) => app.item(id);
 
+  // The sheet waits for the request of the header.
   await openUsage(app);
   assert(await refresh("all").isDisabled());
   await app.item("source-claude").getByText("no current data").waitFor();
@@ -1193,6 +1412,8 @@ try {
   await batch(subjects[0]);
   await synthetic();
   await movement();
+  await strip();
+  await bars();
   await polls();
   await usage();
   await looks("dark", { dark: true });

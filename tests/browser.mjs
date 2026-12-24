@@ -48,6 +48,8 @@ async function consoleProgress(browser) {
     service = await setup({
       models: fast.models,
       web: { enabled: true, listen },
+      // The console asks for usage. Only the fixture's client may answer.
+      architect: { adapter: "claude", enabled: ["claude"] },
     });
     const token = readFileSync(service.dir + "/state/web.token", "utf8").trim();
     for (const width of [1360, 390]) {

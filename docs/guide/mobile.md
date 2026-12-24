@@ -274,14 +274,18 @@ A message to a job stays on the phone until the daemon has accepted it,
 even if you close the sheet. If a job has changed in the meantime, the
 daemon refuses the message. Open the action again and send it once more.
 
-**Usage** in the panel on the left shows
-[what is left](web.md#see-what-is-left), with one row for each architect and
-executor account. Press a row for all its periods and budgets. The time in it
-reads this one again, and **Refresh all** reads everything. The app checks by
-itself while the usage is open and the app is in front. If such a check
-fails, the last numbers stay.
+The two bars in the header of the console show
+[what is left](web.md#see-what-is-left): the upper one for the architects, the
+lower one for the executor accounts, each with its average. A phone narrower
+than 360 points shows the bars without numbers.
+
+Press them, or **Usage** in the panel on the left, for the details: one row for
+each architect and account. Press a row for all its periods and budgets. The
+time in it reads this one again, and **Refresh all** reads everything. The app
+checks by itself while the console or the details are visible and the app is in
+front. If such a check fails, the last numbers stay.
 [Inspect architect quota](cli.md#inspect-architect-quota) explains the
-numbers. The entry is missing if the daemon reads no usage.
+numbers. The bars and the entry are missing if the daemon reads no usage.
 
 ## Settings
 

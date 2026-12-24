@@ -545,7 +545,10 @@ async function withoutToken(host) {
   assert.deepEqual(others, [], "Not a private network namespace");
   const listen = host + ":8769";
   const f = await setup(
-    { web: { enabled: true, listen } },
+    {
+      web: { enabled: true, listen },
+      architect: { adapter: "claude", enabled: ["claude"] },
+    },
     { ...process.env, AEOLUS_TRUST_TAILSCALE: listen },
   );
   const served = await serveExport(dir, listen);
@@ -571,7 +574,11 @@ async function withoutToken(host) {
 }
 
 const listen = await freeAddress();
-const f = await setup({ web: { enabled: true, listen } });
+// The console asks for usage. Only the fixture's client may answer.
+const f = await setup({
+  web: { enabled: true, listen },
+  architect: { adapter: "claude", enabled: ["claude"] },
+});
 const served = await serveExport(dir, listen);
 try {
   const token = readFileSync(f.dir + "/state/web.token", "utf8").trim();

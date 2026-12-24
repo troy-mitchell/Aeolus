@@ -27,6 +27,7 @@ import { NewProject } from "./screens/NewProject";
 import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { Usage } from "./screens/Usage";
+import { UsageStrip } from "./screens/UsageStrip";
 import {
   useActions,
   useSession,
@@ -301,6 +302,7 @@ function Header() {
           </Text>
         </View>
       </View>
+      {page === "chat" && subject === "main" && <UsageStrip />}
       {/* The panel has it while it is a drawer, and always in the app. */}
       {fold && panels.left.docked && <SearchButton />}
       <MenuPlace>

@@ -566,6 +566,11 @@ try {
       .first()
       .evaluate((node) => node.scrollIntoView());
     await capture("markdown");
+    // The strip of the header in every state and form.
+    await page
+      .getByText("Before the first answer")
+      .evaluate((node) => node.scrollIntoView());
+    await capture("usage");
     await choices(page, item, phone, capture);
     if (!phone) {
       await mouse(page, item);

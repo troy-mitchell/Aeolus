@@ -68,7 +68,7 @@ Check the build with `tests/build.mjs`.
 | `src/ui/` | Components, sizes and motion. No Aeolus state. |
 | `src/session.tsx` | The connection, its state, sending, drafts, preferences and what is open |
 | `src/access.ts`, `src/access.web.ts` | Signing in, staying signed in and signing out, on a phone and in a browser |
-| `src/usage.ts` | The one reader of the usage |
+| `src/usage.ts` | The one reader of the usage for the bars in the header and the sheet |
 | `src/Shell.tsx` | Header, side panels, the page and the open sheets |
 | `src/screens/` | One file for each screen and sheet |
 | `src/Gallery.tsx` | Every component in every state, for development |
