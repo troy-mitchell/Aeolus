@@ -23,21 +23,36 @@ const focused = (page, read) =>
     read,
   );
 
-const box = (locator) =>
-  locator.evaluate((node) => {
-    const { x, y, width, height } = node.getBoundingClientRect();
-    return { x, y, width, height };
-  });
+// Wrapping a track replaces its segments. Resolve and measure the whole
+// set in one browser call. A handle from before the wrap can read all zeros.
+const boxes = (page, ...selectors) =>
+  page.evaluate(
+    (selectors) =>
+      selectors.map((selector) => {
+        const nodes = document.querySelectorAll(selector);
+        if (nodes.length !== 1)
+          throw Error(`${selector} matched ${nodes.length} elements`);
+        return nodes[0].getBoundingClientRect().toJSON();
+      }),
+    selectors,
+  );
+const choice = (id) => `[data-testid="${id}"]`;
 const near = (a, b) => Math.abs(a - b) < 0.6;
 /** The segment that the thumb of a group lies in. Nothing may stick out. */
-async function behind(item, group, value) {
-  const [thumb, segment] = await Promise.all(
-    ["thumb", value].map((part) => box(item(group + "-" + part))),
+async function behind(page, group, value) {
+  const [thumb, segment] = await boxes(
+    page,
+    choice(group + "-thumb"),
+    choice(group + "-" + value),
   );
-  for (const side of ["x", "y"])
-    assert(near(thumb[side], segment[side] + 3), `${group} ${side}`);
-  for (const side of ["width", "height"])
-    assert(near(thumb[side], segment[side] - 6), `${group} ${side}`);
+  for (const side of ["x", "y", "width", "height"]) {
+    const inset = side === "x" || side === "y" ? 3 : -6;
+    const expected = segment[side] + inset;
+    assert(
+      near(thumb[side], expected),
+      `${group} ${value} ${side} expected ${expected}, got ${thumb[side]}`,
+    );
+  }
 }
 
 /** A track notices its new width or font after the window did. */
@@ -46,7 +61,8 @@ async function soon(check) {
     try {
       return await check();
     } catch (error) {
-      if (Date.now() > end) throw error;
+      if (!(error instanceof assert.AssertionError) || Date.now() > end)
+        throw error;
     }
 }
 
@@ -55,11 +71,10 @@ async function choices(page, item, phone, capture) {
   const levels = ["Default · high", "low", "medium", "high", "xhigh", "max"];
   /** How many segments are in each line of their track. */
   const lines = async () => {
-    const found = await Promise.all(
-      levels.map((level) => box(item("level-" + level))),
-    );
-    const track = await box(
-      page.getByRole("radiogroup", { name: "Reasoning" }),
+    const [track, ...found] = await boxes(
+      page,
+      '[role=radiogroup][aria-label="Reasoning"]',
+      ...levels.map((level) => choice("level-" + level)),
     );
     const rows = Map.groupBy(found, (place) => Math.round(place.y));
     for (const row of rows.values()) {
@@ -76,26 +91,35 @@ async function choices(page, item, phone, capture) {
     ["tab", "checks"],
   ]) {
     await item(group + "-" + value).click();
-    await behind(item, group, value);
+    await behind(page, group, value);
   }
-  assert.deepEqual(await lines(), phone ? [3, 3] : [6]);
-  await item("level-max").scrollIntoViewIfNeeded();
+  const original = phone ? [3, 3] : [6];
+  assert.deepEqual(await lines(), original);
+  // The group stays mounted even when its individual choices move to new rows.
+  const reasoning = page.getByRole("radiogroup", { name: "Reasoning" });
+  await reasoning.scrollIntoViewIfNeeded();
   await capture("choices");
 
   const size = page.viewportSize();
-  await page.setViewportSize({ ...size, width: phone ? 1360 : 390 });
-  await page.waitForFunction(
-    (width) => document.documentElement.clientWidth === width,
-    phone ? 1360 : 390,
-  );
-  await soon(async () => assert.deepEqual(await lines(), phone ? [6] : [3, 3]));
-  for (const [group, value] of [
-    ["size", "large"],
-    ["level", "max"],
-    ["tab", "checks"],
-  ])
-    await behind(item, group, value);
-  await page.setViewportSize(size);
+  // The window can already be wide again while the control still has two
+  // rows. Check both directions before changing another layout input.
+  for (const [width, rows] of [
+    [phone ? 1360 : 390, phone ? [6] : [3, 3]],
+    [size.width, original],
+  ]) {
+    await page.setViewportSize({ ...size, width });
+    await page.waitForFunction(
+      (width) => document.documentElement.clientWidth === width,
+      width,
+    );
+    await soon(async () => assert.deepEqual(await lines(), rows));
+    for (const [group, value] of [
+      ["size", "large"],
+      ["level", "max"],
+      ["tab", "checks"],
+    ])
+      await behind(page, group, value);
+  }
 
   // The system font at twice its size, also for segments on a new line.
   const font = (scale) =>
@@ -111,10 +135,11 @@ async function choices(page, item, phone, capture) {
     }, scale);
   await font(2);
   await soon(async () => {
-    await lines();
+    const rows = await lines();
+    if (phone) assert.deepEqual(rows, [2, 2, 2]);
     assert.deepEqual(
-      await page.getByRole("radio").evaluateAll((all) =>
-        all.flatMap((node) => {
+      await page.evaluate(() =>
+        [...document.querySelectorAll("[role=radio]")].flatMap((node) => {
           const outer = node.getBoundingClientRect();
           const inner = node
             .querySelector("[dir=auto]")
@@ -126,11 +151,13 @@ async function choices(page, item, phone, capture) {
       [],
     );
   });
-  await behind(item, "level", "max");
-  if (phone) assert.deepEqual(await lines(), [2, 2, 2]);
-  await item("level-max").scrollIntoViewIfNeeded();
+  await behind(page, "level", "max");
+  await reasoning.scrollIntoViewIfNeeded();
   await capture("choices-large");
   await font(0);
+  // The last choice stays selected when the larger rows merge again.
+  await soon(async () => assert.deepEqual(await lines(), original));
+  await behind(page, "level", "max");
 }
 
 /** What a change shows on its way, with a clock that only this test moves. */
@@ -177,8 +204,8 @@ async function motion(address) {
   const bar = item("meter").locator("> div > :nth-child(2) > div");
   // Time stands since before the page was drawn, so a mark that moves then
   // would still be at its start.
-  await behind(item, "size", "medium");
-  await behind(item, "tab", "general");
+  await behind(page, "size", "medium");
+  await behind(page, "tab", "general");
   const marks = [knob, inside("one-0"), bar, item("page")];
   marks.push(item("opened-content").locator(".."));
   const drawn = await Promise.all(marks.map(look));
@@ -195,13 +222,13 @@ async function motion(address) {
     await item("size-" + from[1]).click();
     await wait(400);
     await moves("size-" + from[0], item("size-thumb"), x, allowed);
-    await behind(item, "size", from[0]);
+    await behind(page, "size", from[0]);
     // From one line of the track to the other, and to a wider segment
     await item("level-low").click();
     await wait(400);
     await moves("level-max", item("level-thumb"), y, allowed);
     await moves("level-Default · high", item("level-thumb"), width, allowed);
-    await behind(item, "level", "Default · high");
+    await behind(page, "level", "Default · high");
     await moves("tab-about", item("tab-thumb"), x, allowed);
     await moves("tab-general", item("tab-thumb"), x, allowed);
     await moves("switch", knob, x, allowed);
@@ -341,7 +368,7 @@ async function keyboard(page, item, language) {
     await press(key);
     assert.equal(await focused(page, "id"), id);
     assert.equal(await item(id).getAttribute("aria-checked"), "true");
-    await behind(item, "size", id.slice(5));
+    await behind(page, "size", id.slice(5));
   }
   await press("Tab");
   assert.match(await focused(page, "id"), /^level-/);
