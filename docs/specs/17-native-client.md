@@ -395,7 +395,9 @@ panel fade out. In a browser the focus then goes to the next row.
 The device stores the appearance (system, light or dark) and the language.
 The language follows the daemon until the user chooses one. Text follows the
 system font size and movement the reduced motion setting. Both platforms use
-their own fonts.
+their own fonts. For another font size Android draws the app anew in the same
+process. It begins at the console then, and nothing that the former screen had
+open shows above it.
 
 A browser adds a mouse and a keyboard. The shared components answer both, so
 no screen has to.

@@ -953,6 +953,23 @@ const cases = {
     await byText(`Reply ${late} ends here.`);
     assert.equal(process(), before);
     ok("the app survives screens that are created again while it draws");
+
+    // What was open went with the former screen, whose connection has ended.
+    back();
+    for (let i = 0; i < 12; i++) {
+      await draft("Ask anything across your projects…");
+      await choose("reads");
+      await until("a floating project", () => floating().length);
+      if (i % 3 === 2) {
+        await tap("float-title");
+        await find("its settings", (n) => n.id === "delete");
+      }
+      setting("system", "font_scale", i % 2 ? "1.0" : "1.3");
+      await wait(1000);
+      assert.equal(process(), before, `Round ${i + 1} ended the app`);
+      await gone("a floating project", (n) => n.id === "float");
+    }
+    ok("the app survives a new screen while a project floats");
   },
 };
 

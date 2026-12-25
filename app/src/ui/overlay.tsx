@@ -82,7 +82,17 @@ type Layer = Look & {
 
 /** A menu keeps this distance from the edges of the window. */
 const margin = 8;
-const layers = store<Layer[]>([]);
+/**
+ * What is open above one drawing of the app. Android can draw the app anew in
+ * the same process, for example for another text size, and begin with that
+ * before the former drawing ends. The sheets of that one belong to a session
+ * that is over, so each drawing has a list of its own.
+ */
+const drawing = () => store<Layer[]>([]);
+type Layers = ReturnType<typeof drawing>;
+/** The newest one, for a question that no component asks. */
+let latest = drawing();
+const Above = createContext(latest);
 /** What a toast offers beside its text, for example "Undo". */
 type Offer = { label: string; run: () => void };
 type Message = { text: string; offer?: Offer };
@@ -93,7 +103,7 @@ let corner: Corner | undefined;
 /** The layer that something is in. Undefined on the screen. */
 const Within = createContext<string | undefined>(undefined);
 
-function put(layer: Layer) {
+function put(layers: Layers, layer: Layer) {
   const list = layers.get();
   if (list.some((l) => l.id === layer.id))
     layers.set(list.map((l) => (l.id === layer.id ? layer : l)));
@@ -103,7 +113,7 @@ function put(layer: Layer) {
     layers.set([...list, layer]);
   }
 }
-function leave(id: string) {
+function leave(layers: Layers, id: string) {
   const yielded = layers
     .get()
     .find((l) => l.id === id)
@@ -117,7 +127,7 @@ function leave(id: string) {
       .map((l) => (l.id === id ? { ...l, leaving: true, yielded } : l)),
   );
 }
-const remove = (id: string) =>
+const remove = (layers: Layers, id: string) =>
   layers.set(layers.get().filter((l) => l.id !== id));
 
 /**
@@ -129,8 +139,9 @@ const remove = (id: string) =>
  */
 export function Sheet(props: Look) {
   const id = useId();
-  useLayoutEffect(() => put({ id, ...props }));
-  useLayoutEffect(() => () => leave(id), [id]);
+  const layers = useContext(Above);
+  useLayoutEffect(() => put(layers, { id, ...props }));
+  useLayoutEffect(() => () => leave(layers, id), [layers, id]);
   return null;
 }
 
@@ -153,11 +164,12 @@ export function confirm(question: {
 }): Promise<boolean> {
   return new Promise((resolve) => {
     const id = "question-" + questions++;
+    const layers = latest;
     const answer = (value: boolean) => {
-      leave(id);
+      leave(layers, id);
       resolve(value);
     };
-    put({
+    put(layers, {
       id,
       title: question.title,
       question: true,
@@ -215,7 +227,7 @@ export const toast = (text: string, offer?: Offer) =>
   messages.set({ text, offer });
 
 /** `above` everything of a sheet, or `under` the heading of a floating one. */
-function clear(): { above: boolean; under?: Corner } {
+function clear(layers: Layers): { above: boolean; under?: Corner } {
   const front = layers
     .get()
     .filter((l) => !l.leaving)
@@ -225,7 +237,7 @@ function clear(): { above: boolean; under?: Corner } {
 
 /** Take back every question and message, for example after signing out. */
 export function withdraw() {
-  for (const layer of layers.get())
+  for (const layer of latest.get())
     if (layer.question && !layer.leaving) layer.onClose();
   messages.set(undefined);
 }
@@ -236,6 +248,7 @@ export function withdraw() {
  */
 export function useCovered() {
   const id = useContext(Within);
+  const layers = useContext(Above);
   const covered = () => {
     const list = layers.get();
     if (id === undefined) return list.some((l) => !l.leaving);
@@ -245,34 +258,42 @@ export function useCovered() {
   return useSyncExternalStore(layers.subscribe, covered, covered);
 }
 
-const floats = () => layers.get().some((l) => l.float && !l.yielded);
 /** Whether a floating sheet is drawn, also while it closes. */
-export const useFloating = () =>
-  useSyncExternalStore(layers.subscribe, floats, floats);
+export function useFloating() {
+  const layers = useContext(Above);
+  const floats = () => layers.get().some((l) => l.float && !l.yielded);
+  return useSyncExternalStore(layers.subscribe, floats, floats);
+}
 
 /** Draws the screens and everything above them. Mount it once. */
 export function Overlays({ children }: { children: ReactNode }) {
+  const [layers] = useState(drawing);
+  useLayoutEffect(() => {
+    latest = layers;
+  }, [layers]);
   const list = useSyncExternalStore(layers.subscribe, layers.get, layers.get);
   const hidden = list.some((l) => !l.leaving);
   const wide = useWide();
   return (
-    <View style={StyleSheet.absoluteFill}>
-      <View style={styles.fill} {...useSurface(hidden)}>
-        {children}
+    <Above.Provider value={layers}>
+      <View style={StyleSheet.absoluteFill}>
+        <View style={styles.fill} {...useSurface(hidden)}>
+          {children}
+        </View>
+        {list.map((layer, i) => (
+          <Within.Provider key={layer.id} value={layer.id}>
+            <LayerView
+              layer={layer}
+              hidden={list.slice(i + 1).some((l) => !l.leaving)}
+              relieves={list
+                .slice(0, i)
+                .some((l) => !!l.leaving && !(l.menu && wide))}
+            />
+          </Within.Provider>
+        ))}
+        <Toast />
       </View>
-      {list.map((layer, i) => (
-        <Within.Provider key={layer.id} value={layer.id}>
-          <LayerView
-            layer={layer}
-            hidden={list.slice(i + 1).some((l) => !l.leaving)}
-            relieves={list
-              .slice(0, i)
-              .some((l) => !!l.leaving && !(l.menu && wide))}
-          />
-        </Within.Provider>
-      ))}
-      <Toast />
-    </View>
+    </Above.Provider>
   );
 }
 
@@ -314,6 +335,7 @@ const LayerView = memo(function LayerView(props: {
   relieves: boolean;
 }) {
   const { layer } = props;
+  const layers = useContext(Above);
   const { children, float, footer, leaving, question } = layer;
   const fixed = layer.fixed || !!float;
   const themedStyles = useStyles();
@@ -393,9 +415,9 @@ const LayerView = memo(function LayerView(props: {
   ).current;
   const lift = useRef(new Animated.Value(0)).current;
   const dim = useRef(new Animated.Value(float ? 0 : 1)).current;
-  const latest = useRef({ layer, range });
-  latest.current = { layer, range };
-  useBack(!leaving, () => latest.current.layer.onClose());
+  const now = useRef({ layer, range });
+  now.current = { layer, range };
+  useBack(!leaving, () => now.current.layer.onClose());
   // Until then it is in its place but not visible, so that a field in it can
   // take the focus without scrolling the page.
   const [shown, setShown] = useState(!!float);
@@ -417,7 +439,7 @@ const LayerView = memo(function LayerView(props: {
   const fade = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     if (!leaving) return;
-    const done = () => remove(layer.id);
+    const done = () => remove(layers, layer.id);
     if (!layer.yielded) move(y, range, menu ? "appear" : "close", done);
     else void layer.yielded.then(() => move(fade, 0, "appear", done));
   }, [leaving]);
@@ -425,7 +447,7 @@ const LayerView = memo(function LayerView(props: {
 
   const pan = useMemo(() => {
     const settle = (dy: number, vy: number) => {
-      const { layer, range } = latest.current;
+      const { layer, range } = now.current;
       if (dy > Math.min(110, range / 3) || (vy > 0.6 && dy > 12))
         layer.onClose();
       // The owner may keep it open, and unmounting it takes a moment.
@@ -638,6 +660,7 @@ const LayerView = memo(function LayerView(props: {
 
 function Toast() {
   const themedStyles = useStyles();
+  const layers = useContext(Above);
   const { top } = useSafeAreaInsets();
   const bottom = useBottom();
   const message = useSyncExternalStore(
@@ -650,7 +673,7 @@ function Toast() {
   useEffect(() => {
     if (!message) return move(at, 0, "leave", () => setShown(undefined));
     // What closes with the same change is no longer in the way by now.
-    setShown({ ...message, ...clear() });
+    setShown({ ...message, ...clear(layers) });
     move(at, 1, "enter");
     AccessibilityInfo.announceForAccessibility(message.text);
     const timer = setTimeout(
