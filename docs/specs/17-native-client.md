@@ -41,7 +41,8 @@ and asks for one only after a 401. The storage format is a versioned object
 with a list of connections, although this version uses exactly one.
 
 - Accept the addresses the listener accepts: IPv4 loopback and
-  100.64.0.0/10. Explain a rejected address before sending the token.
+  100.64.0.0/10. Explain a rejected address before sending the token. Take
+  the full-width digits and signs of a Chinese keyboard for the same address.
 - Keep the token in the Android Keystore or iOS Keychain. Never put it in
   a URL, log, crash text, backup or ordinary preferences.
 - Send `Origin: http://host:port` on writes and on the event socket. It is

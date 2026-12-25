@@ -107,6 +107,47 @@ test("a pasted address is taken apart, and nothing else becomes one", () => {
   }
 });
 
+test("the signs of a Chinese keyboard stand for the same address", () => {
+  const address = {
+    host: "100.64.0.1",
+    port: 8769,
+    origin: "http://100.64.0.1:8769",
+  };
+  for (const host of ["100。64。0。1", "100．64｡0.1", "１００．６４．０．１"]) {
+    assert.deepEqual(
+      splitAddress(host),
+      { host: address.host, port: undefined },
+      host,
+    );
+    assert.deepEqual(parseAddress(host, "８７６９"), { address }, host);
+  }
+  for (const text of [
+    "100。64。0。1：8769",
+    "http：／／100。64。0。1：8769／",
+    "地址是100.64.0.1：8769。",
+  ])
+    assert.deepEqual(
+      splitAddress(text),
+      { host: address.host, port: "8769" },
+      text,
+    );
+  // They join the parts of a longer name as well, and nothing else is a digit.
+  for (const text of [
+    "1。127.0.0.1",
+    "127.0.0.1。evil。example",
+    "http://name：127.0.0.1@evil.example/",
+    "127、0、0、1",
+    "127.0.0.¹",
+  ]) {
+    assert.deepEqual(splitAddress(text), { host: text }, text);
+    assert.deepEqual(parseAddress(text, "8769"), { problem: "address" }, text);
+  }
+  // Setup sends the token to private addresses only, however they are written.
+  assert.deepEqual(parseAddress("192。168。1。5", "8769"), {
+    problem: "address",
+  });
+});
+
 test("a saved connection keeps its format and refuses an unknown one", () => {
   const saved = { host: "100.64.0.1", port: 8769, token: "secret" };
   const text = encodeSaved({ ...saved, extra: 1 });
