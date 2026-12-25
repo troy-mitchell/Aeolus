@@ -149,7 +149,8 @@ names the places and keeps the way:
 - A browser uses its own history with one step for each place. Its address is
   empty for the console, `#inbox`, `#settings` or `#project/` with the ID. The
   listener never receives it. What covers the screen is one more step, which
-  disappears when it closes.
+  disappears when it closes. A press on back that arrives while the page takes
+  this step back counts for the place below it.
 - The usage had the address `#usage` while it was a page. The page still opens
   the console with the usage above it for this address and replaces it at once,
   before a form or a sheet adds a step to it.

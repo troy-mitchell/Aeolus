@@ -484,6 +484,17 @@ async function scenario(options) {
       return height > 0 && node.contains(at);
     });
   }, first.text);
+  // The browser may scroll the page to a field while the window shrinks. The
+  // moment is rare, so ask for it: there must be nowhere to go.
+  const scrolled = await page.evaluate(() => {
+    const pages = [document.documentElement, document.body];
+    pages.push(document.querySelector("#root"));
+    document.querySelector("[data-testid=answer]").scrollIntoView();
+    const own = pages.map((node) => node.scrollTop);
+    for (const node of pages) node.scrollTop = 1000;
+    return [...own, ...pages.map((node) => node.scrollTop)];
+  });
+  assert.deepEqual(scrolled, [0, 0, 0, 0, 0, 0], "the page scrolls");
   const field = await item("answer").boundingBox();
   assert(field.y + field.height < 420, "the answer is in sight");
   await capture("keyboard");
@@ -690,6 +701,10 @@ async function scenario(options) {
   release = hold();
   await toggle.click();
   await delegates(true, "Saving…");
+  // The switch says so before its request has arrived.
+  await f.until(
+    (s) => s.subjects.find((s) => s.id === reader).delegation === "off",
+  );
   await f.api(`subjects/${reader}/configure`, { delegation: "inherit" });
   release();
   await note("Delegation changed again. Showing the latest value.");
