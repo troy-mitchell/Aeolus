@@ -1,6 +1,8 @@
 import {
+  createContext,
   createRef,
   memo,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -52,6 +54,21 @@ type Look = {
   fixed?: boolean;
   /** On a wide window it is as wide as a page, for two columns. */
   wide?: boolean;
+  /**
+   * A whole screen above the one it was opened from. On a wide window it
+   * stands at the right edge below the header, so the screen beside it stays
+   * readable. It has one height, and what is in it scrolls itself and keeps
+   * clear of the lower edge.
+   */
+  float?: {
+    /** In place of the title, which then only names the dialog. */
+    heading: ReactNode;
+    /**
+     * Asked as it goes. Once this settles, the screen behind shows the same,
+     * and the sheet only fades. Undefined lets it close as usual.
+     */
+    yields?: () => Promise<void> | undefined;
+  };
 };
 type Layer = Look & {
   id: string;
@@ -59,6 +76,8 @@ type Layer = Look & {
   question?: boolean;
   /** Its owner is gone. It only finishes its animation. */
   leaving?: boolean;
+  /** What a floating sheet waits for before it fades in place. */
+  yielded?: Promise<void>;
 };
 
 /** A menu keeps this distance from the edges of the window. */
@@ -66,9 +85,13 @@ const margin = 8;
 const layers = store<Layer[]>([]);
 /** What a toast offers beside its text, for example "Undo". */
 type Offer = { label: string; run: () => void };
-const messages = store<
-  { text: string; above: boolean; offer?: Offer } | undefined
->(undefined);
+type Message = { text: string; offer?: Offer };
+const messages = store<Message | undefined>(undefined);
+/** Where the content of the floating sheet begins. */
+type Corner = { top: number; left: number };
+let corner: Corner | undefined;
+/** The layer that something is in. Undefined on the screen. */
+const Within = createContext<string | undefined>(undefined);
 
 function put(layer: Layer) {
   const list = layers.get();
@@ -81,10 +104,17 @@ function put(layer: Layer) {
   }
 }
 function leave(id: string) {
-  // At once, so that what appears instead can take the focus.
-  Keyboard.dismiss();
+  const yielded = layers
+    .get()
+    .find((l) => l.id === id)
+    ?.float?.yields?.();
+  // At once, so that what appears instead can take the focus. The same field
+  // on the screen behind keeps the keyboard.
+  if (!yielded) Keyboard.dismiss();
   layers.set(
-    layers.get().map((l) => (l.id === id ? { ...l, leaving: true } : l)),
+    layers
+      .get()
+      .map((l) => (l.id === id ? { ...l, leaving: true, yielded } : l)),
   );
 }
 const remove = (id: string) =>
@@ -177,11 +207,21 @@ export function Answers(props: {
 
 /**
  * A short message that disappears by itself. A newer one replaces it. It
- * keeps clear of the composer, or of the fields of an open sheet. With an
- * `offer` it stays longer. The same must be possible elsewhere.
+ * keeps clear of the composer, of the fields of an open sheet and of the
+ * heading and the composer of a floating one. With an `offer` it stays
+ * longer. The same must be possible elsewhere.
  */
 export const toast = (text: string, offer?: Offer) =>
-  messages.set({ text, above: covered(), offer });
+  messages.set({ text, offer });
+
+/** `above` everything of a sheet, or `under` the heading of a floating one. */
+function clear(): { above: boolean; under?: Corner } {
+  const front = layers
+    .get()
+    .filter((l) => !l.leaving)
+    .at(-1);
+  return { above: !!front, under: front?.float && corner };
+}
 
 /** Take back every question and message, for example after signing out. */
 export function withdraw() {
@@ -190,10 +230,25 @@ export function withdraw() {
   messages.set(undefined);
 }
 
-/** True while something covers the screen, for example to pause read receipts. */
-export const useCovered = () =>
-  useSyncExternalStore(layers.subscribe, covered, covered);
-const covered = () => layers.get().some((l) => !l.leaving);
+/**
+ * True while something covers the screen or the sheet that asks, for example
+ * to pause read receipts. A sheet that closes counts as covered.
+ */
+export function useCovered() {
+  const id = useContext(Within);
+  const covered = () => {
+    const list = layers.get();
+    if (id === undefined) return list.some((l) => !l.leaving);
+    const at = list.findIndex((l) => l.id === id && !l.leaving);
+    return at < 0 || list.slice(at + 1).some((l) => !l.leaving);
+  };
+  return useSyncExternalStore(layers.subscribe, covered, covered);
+}
+
+const floats = () => layers.get().some((l) => l.float && !l.yielded);
+/** Whether a floating sheet is drawn, also while it closes. */
+export const useFloating = () =>
+  useSyncExternalStore(layers.subscribe, floats, floats);
 
 /** Draws the screens and everything above them. Mount it once. */
 export function Overlays({ children }: { children: ReactNode }) {
@@ -206,14 +261,15 @@ export function Overlays({ children }: { children: ReactNode }) {
         {children}
       </View>
       {list.map((layer, i) => (
-        <LayerView
-          key={layer.id}
-          layer={layer}
-          hidden={list.slice(i + 1).some((l) => !l.leaving)}
-          relieves={list
-            .slice(0, i)
-            .some((l) => !!l.leaving && !(l.menu && wide))}
-        />
+        <Within.Provider key={layer.id} value={layer.id}>
+          <LayerView
+            layer={layer}
+            hidden={list.slice(i + 1).some((l) => !l.leaving)}
+            relieves={list
+              .slice(0, i)
+              .some((l) => !!l.leaving && !(l.menu && wide))}
+          />
+        </Within.Provider>
       ))}
       <Toast />
     </View>
@@ -221,6 +277,10 @@ export function Overlays({ children }: { children: ReactNode }) {
 }
 
 const useWide = () => useWindowDimensions().width >= docked.left;
+/** How far below its place a floating sheet begins on a narrow window. */
+const NEAR = 96;
+/** How much of the veil lies beside a floating sheet. */
+const PALE = 0.4;
 
 /** Where a menu opens: below its button and aligned with its right edge. */
 function useMenuPlace(wanted: boolean, layer: RefObject<ViewInstance | null>) {
@@ -254,14 +314,18 @@ const LayerView = memo(function LayerView(props: {
   relieves: boolean;
 }) {
   const { layer } = props;
-  const { children, fixed, footer, leaving, question } = layer;
+  const { children, float, footer, leaving, question } = layer;
+  const fixed = layer.fixed || !!float;
   const themedStyles = useStyles();
   const insets = useSafeAreaInsets();
-  const bottom = useBottom();
+  const lower = useBottom();
+  // A composer keeps clear of it by itself.
+  const bottom = float ? 0 : lower;
   const window = useWindowDimensions();
   const wide = useWide();
   const menu = !!layer.menu && wide && !!place.current;
   const drawer = !wide && !question;
+  const aside = wide && !!float;
   const area = useRef<ViewInstance>(null);
   const heading = useRef<ViewInstance>(null);
   const spot = useMenuPlace(menu, area);
@@ -275,6 +339,12 @@ const LayerView = memo(function LayerView(props: {
     paddingRight: around.right,
     paddingBottom: around.bottom,
     ...(menu && { paddingTop: spot?.top, paddingRight: spot?.right }),
+    ...(aside && {
+      paddingTop: insets.top + bar,
+      paddingLeft: 0,
+      paddingRight: 0,
+      paddingBottom: 0,
+    }),
   };
 
   const [size, setSize] = useState({ area: 0, head: 0, content: 0, foot: 0 });
@@ -286,8 +356,19 @@ const LayerView = memo(function LayerView(props: {
     size.area -
     (free.paddingTop ?? 0) -
     free.paddingBottom -
-    (drawer ? bottom : 2);
+    (drawer ? bottom : aside ? 0 : 2);
   const opened = useRef(0);
+  const { top: over } = insets;
+  // A message of the floating sheet appears below its heading.
+  useLayoutEffect(() => {
+    if (!float || leaving) return;
+    const top = (aside ? over + bar : Math.max(over + 10, above)) + size.head;
+    const own = { top, left: aside ? window.width - column.float : 0 };
+    corner = own;
+    return () => {
+      if (corner === own) corner = undefined;
+    };
+  }, [!float, leaving, aside, over, above, size.head, window.width]);
   // A part that is added later does not hide the others again.
   const ready =
     !!opened.current ||
@@ -303,32 +384,42 @@ const LayerView = memo(function LayerView(props: {
     drawer && !fixed && opened.current && Math.min(opened.current, room);
   const grown = frame ? frame - height : 0;
 
-  // Distance from the open position, and of a sheet from its first height.
-  const y = useRef(new Animated.Value(0)).current;
+  // Distance from the open position, and of a sheet from its first height. One
+  // that floats has its size at once. It is seen in the first frame and comes
+  // only a part of the way, since drawing its content can hold up the rest.
+  const range = float ? window.height : Math.max(1, height + bottom);
+  const y = useRef(
+    new Animated.Value(!float ? 0 : aside ? range / 2 : NEAR),
+  ).current;
   const lift = useRef(new Animated.Value(0)).current;
-  const range = Math.max(1, height + bottom);
+  const dim = useRef(new Animated.Value(float ? 0 : 1)).current;
   const latest = useRef({ layer, range });
   latest.current = { layer, range };
   useBack(!leaving, () => latest.current.layer.onClose());
   // Until then it is in its place but not visible, so that a field in it can
   // take the focus without scrolling the page.
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState(!!float);
   useLayoutEffect(() => {
     // It can be closed before it was laid out.
-    if (!ready || leaving) return;
+    if (!ready || leaving || float) return;
     y.setValue(range);
     setShown(true);
   }, [ready]);
   useEffect(() => {
     if (!shown || leaving) return;
     move(y, 0, menu ? "appear" : "enter");
+    move(dim, 1, "appear");
     // Moves a screen reader into the sheet.
     if (heading.current)
       AccessibilityInfo.sendAccessibilityEvent?.(heading.current, "focus");
   }, [shown]);
+  // What is behind a floating sheet shows the same by then.
+  const fade = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     if (!leaving) return;
-    move(y, range, menu ? "appear" : "close", () => remove(layer.id));
+    const done = () => remove(layer.id);
+    if (!layer.yielded) move(y, range, menu ? "appear" : "close", done);
+    else void layer.yielded.then(() => move(fade, 0, "appear", done));
   }, [leaving]);
   useEffect(() => move(lift, grown, "settle"), [lift, grown]);
 
@@ -351,10 +442,10 @@ const LayerView = memo(function LayerView(props: {
       onPanResponderTerminate: () => settle(0, 0),
     });
   }, [y]);
-  /** From closed to open */
-  const between = (closed: number, open: number) =>
+  /** From closed to open, which begins `from` this distance. */
+  const between = (closed: number, open: number, from = 0) =>
     y.interpolate({
-      inputRange: [0, range],
+      inputRange: [from, range],
       outputRange: [open, closed],
       extrapolate: "clamp",
     });
@@ -370,10 +461,12 @@ const LayerView = memo(function LayerView(props: {
   const replaces = useRef(false);
   if (props.relieves) replaces.current = true;
   const veiled = !(leaving && props.hidden && !covered);
-  const dimmed = replaces.current && !leaving ? 1 : shown ? between(0, 1) : 0;
+  const shade = aside ? PALE : 1;
+  const dimmed =
+    replaces.current && !leaving ? shade : shown ? between(0, shade) : 0;
   return (
-    <View
-      style={StyleSheet.absoluteFill}
+    <Animated.View
+      style={[StyleSheet.absoluteFill, !!float && { opacity: fade }]}
       pointerEvents={leaving ? "none" : "box-none"}
       {...useSurface(props.hidden || !!leaving, true)}
     >
@@ -382,7 +475,7 @@ const LayerView = memo(function LayerView(props: {
           style={[
             StyleSheet.absoluteFill,
             !menu && themedStyles.veil,
-            { opacity: dimmed },
+            { opacity: Animated.multiply(dimmed, dim) },
           ]}
         >
           <Pressable
@@ -403,11 +496,12 @@ const LayerView = memo(function LayerView(props: {
           styles.area,
           question && styles.middle,
           drawer && styles.lower,
-          menu && styles.corner,
+          (menu || aside) && styles.corner,
           free,
         ]}
       >
         <Animated.View
+          testID={float && "float"}
           accessibilityViewIsModal
           accessibilityRole={question ? "alert" : undefined}
           onAccessibilityEscape={layer.onClose}
@@ -417,18 +511,33 @@ const LayerView = memo(function LayerView(props: {
           {...(drawer && !scrolls && pan.panHandlers)}
           style={[
             styles.frame,
-            !drawer && [themedStyles.sheet, themedStyles.dialog],
+            !drawer && [
+              themedStyles.sheet,
+              aside ? themedStyles.aside : themedStyles.dialog,
+            ],
+            aside && {
+              maxWidth: column.float + insets.right,
+              paddingRight: insets.right,
+            },
             layer.wide && !drawer && styles.wide,
             question && styles.question,
             menu && styles.menu,
-            fixed && (drawer ? styles.whole : styles.fixed),
+            fixed && (drawer || aside ? styles.whole : styles.fixed),
             !!frame && { height: frame + bottom },
-            { opacity: !shown ? 0 : drawer ? 1 : between(0, 1) },
+            {
+              opacity: !shown
+                ? 0
+                : drawer
+                  ? 1
+                  : between(0, 1, aside ? range / 2 : 0),
+            },
             {
               transform: [
                 menu
                   ? { scale: between(0.94, 1) }
-                  : { translateY: drawer ? y : between(14, 0) },
+                  : aside
+                    ? { translateX: between(28, 0) }
+                    : { translateY: drawer ? y : between(14, 0) },
               ],
             },
           ]}
@@ -449,16 +558,24 @@ const LayerView = memo(function LayerView(props: {
                     measure("head", event.nativeEvent.layout.height)
                   }
                   {...(drawer && scrolls && pan.panHandlers)}
-                  style={[styles.head, question && styles.asked]}
+                  style={[
+                    styles.head,
+                    question && styles.asked,
+                    !!float && [styles.name, drawer && styles.held],
+                  ]}
                 >
                   {drawer && <View style={themedStyles.grabber} />}
-                  <Text
-                    kind={question ? "heading" : "title"}
-                    lines={question ? undefined : 2}
-                    style={styles.title}
-                  >
-                    {layer.title}
-                  </Text>
+                  {float ? (
+                    <View style={styles.title}>{float.heading}</View>
+                  ) : (
+                    <Text
+                      kind={question ? "heading" : "title"}
+                      lines={question ? undefined : 2}
+                      style={styles.title}
+                    >
+                      {layer.title}
+                    </Text>
+                  )}
                   {!question && (
                     <IconButton
                       id="close"
@@ -515,7 +632,7 @@ const LayerView = memo(function LayerView(props: {
           </View>
         </Animated.View>
       </View>
-    </View>
+    </Animated.View>
   );
 });
 
@@ -528,11 +645,12 @@ function Toast() {
     messages.get,
     messages.get,
   );
-  const [shown, setShown] = useState(message);
+  const [shown, setShown] = useState<Message & ReturnType<typeof clear>>();
   const at = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!message) return move(at, 0, "leave", () => setShown(undefined));
-    setShown(message);
+    // What closes with the same change is no longer in the way by now.
+    setShown({ ...message, ...clear() });
     move(at, 1, "enter");
     AccessibilityInfo.announceForAccessibility(message.text);
     const timer = setTimeout(
@@ -548,7 +666,11 @@ function Toast() {
       pointerEvents="box-none"
       style={[
         styles.message,
-        shown.above ? { top: top + 10 } : { bottom: bottom + 128 },
+        shown.under
+          ? { top: shown.under.top + 6, left: shown.under.left + side }
+          : shown.above
+            ? { top: top + 10 }
+            : { bottom: bottom + 128 },
       ]}
     >
       <Animated.View
@@ -620,6 +742,9 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   asked: { paddingRight: side + 2, paddingBottom: 6 },
+  // As in the header of the screen.
+  name: { minHeight: bar, paddingTop: 0, paddingBottom: 0, paddingLeft: 12 },
+  held: { paddingTop: 8 },
   title: { flex: 1 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   content: { gap: 12, paddingHorizontal: side + 2, paddingBottom: 18 },
@@ -656,6 +781,13 @@ const useStyles = themed((c) => ({
     borderWidth: 1,
     borderColor: c.line,
     borderRadius: 18,
+    boxShadow: `0 10px 46px ${c.shade}`,
+  },
+  aside: {
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderColor: c.line,
+    borderTopLeftRadius: 18,
     boxShadow: `0 10px 46px ${c.shade}`,
   },
   // Below the sheet while it moves to a smaller height.

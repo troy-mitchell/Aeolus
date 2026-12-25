@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   connect,
+  enter,
   navigate,
   opened,
   overflowing,
@@ -505,6 +506,7 @@ async function desktop(open) {
   await shot("search");
   await item("search").fill("race in");
   await page.locator('[data-testid^="result-payment-"]').click();
+  await enter(page, "Checkout retries");
   const heading = (name) =>
     page.waitForFunction(
       (name) =>

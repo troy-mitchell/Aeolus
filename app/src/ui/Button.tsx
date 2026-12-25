@@ -1,6 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { Icon, type IconId } from "./Icon";
-import { controls } from "./platform";
+import { controls, unfocusing } from "./platform";
 import { Press, useFeedback } from "./Press";
 import { radius, touch, type Side } from "./sizes";
 import { Spinner } from "./Status";
@@ -74,6 +74,8 @@ export function IconButton(
     small?: boolean;
     /** The side panel that it opens or closes */
     panel?: { side: Side; open: boolean };
+    /** A press leaves the focus in the field that has it. */
+    keepsFocus?: boolean;
   },
 ) {
   const { kind = "quiet", busy = false, small = false } = props;
@@ -91,6 +93,7 @@ export function IconButton(
       aria-disabled={disabled}
       aria-busy={busy}
       {...(props.panel && controls(props.panel.side, props.panel.open))}
+      {...(props.keepsFocus && unfocusing)}
       disabled={disabled}
       onPress={props.onPress}
       style={styles.target}

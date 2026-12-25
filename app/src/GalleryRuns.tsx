@@ -191,7 +191,13 @@ export function Runs() {
       {runs.map((run) => {
         const view = show(card(state, run, now));
         return (
-          <RunCardView key={run.id} id={run.id} card={view} onOpen={open}>
+          <RunCardView
+            key={run.id}
+            id={run.id}
+            card={view}
+            onOpen={open}
+            onDetails={open}
+          >
             {view.actions.map(({ key, label }) => (
               <Button key={key} label={label} onPress={open} />
             ))}

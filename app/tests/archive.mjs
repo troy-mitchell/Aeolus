@@ -16,7 +16,7 @@ import { language, tr, translations } from "../../client/text.js";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { database, long as conversation } from "./conversation-data.mjs";
-import { device, faults, red } from "./device.mjs";
+import { actions, device, faults, red } from "./device.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots, ...wanted] = process.argv.slice(2);
@@ -41,6 +41,8 @@ const titles = { en: long, "zh-CN": chinese.repeat(5).slice(0, 60) };
 // The console chooses the conversation of the present view. Nobody else is
 // asked, so every conversation keeps its title.
 let target;
+/** Holds its choice back. */
+let gate;
 const models = createServer(async (req, res) => {
   let raw = "";
   for await (const chunk of req) raw += chunk;
@@ -48,6 +50,7 @@ const models = createServer(async (req, res) => {
   const [exchangeId] =
     /(?<=exchangeId=)[\w-]+/.exec(data.messages[0].content) ?? [];
   if (!exchangeId) return res.writeHead(500).end();
+  await gate;
   res.writeHead(200, { "content-type": "text/event-stream" });
   const call = {
     index: 0,
@@ -101,6 +104,14 @@ try {
   await browser.close();
   models.close();
   models.closeAllConnections();
+}
+
+async function until(check, label) {
+  for (let i = 0; i < 160; i++) {
+    if (await check()) return;
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  throw Error("Timeout: " + label);
 }
 
 async function scenario(options) {
@@ -289,7 +300,219 @@ async function scenario(options) {
     d.sent();
     await d.visit(cache, "Offline cache");
   }
-  /** What the title of the window and the button of the drawer say. */
+  /** The same above the console, where a conversation floats. */
+  async function floating() {
+    const id = "notes";
+    const list = "project-list";
+    const float = item("float");
+    const of = (id) => float.getByTestId(id);
+    const elsewhere = tr("This conversation is archived. Its draft is kept.");
+    const said = tr("Archived") + " · Field notes";
+    /** This one floats, nothing covers it, and the console is below it. */
+    async function floats(title) {
+      await page.waitForFunction((title) => {
+        const at = (id) => document.querySelector(`[data-testid="${id}"]`);
+        const list = at("float")?.querySelector("[data-testid=entries]");
+        if (!list || at("float-title").textContent !== title) return false;
+        for (let node = list; node; node = node.parentElement)
+          if (getComputedStyle(node).opacity !== "1") return false;
+        const sheets = "[role=dialog]:not([id^=panel-])";
+        return document.querySelectorAll(sheets).length === 1;
+      }, title);
+      assert.equal(await item("title").textContent(), tr("Console"));
+      assert.equal(await page.evaluate(() => location.hash), "");
+    }
+    const landed = async () => {
+      await d.gone("float");
+      assert.equal(await item("title").textContent(), tr("Console"));
+    };
+    const place = () =>
+      of("entries").evaluate((list) => {
+        const { top } = list.getBoundingClientRect();
+        const row = [...list.querySelectorAll('[data-testid^="entry-"]')].find(
+          (n) => n.getBoundingClientRect().bottom > top,
+        );
+        const at = row.getBoundingClientRect().top - top;
+        return [row.dataset.testid, Math.round(at)];
+      });
+    const same = async ([row, top]) => {
+      await page.waitForTimeout(400);
+      const [again, now] = await place();
+      assert.equal(again, row);
+      assert(Math.abs(now - top) <= 3, `${top} became ${now}`);
+      assert.equal(await of("draft").inputValue(), "Above the console");
+    };
+    /** In the list, also beside what waits there. */
+    const press = async (title) => {
+      await d.drawer();
+      await item(list)
+        .getByTestId(/^(subject|notice)-/)
+        .filter({ hasText: title })
+        .first()
+        .click();
+    };
+    const box = (node) => node.boundingBox();
+    /** A message stands above the composer of the console, not where the
+     * floating one was. */
+    async function below(text) {
+      const node = page.getByText(text, { exact: true });
+      await node.waitFor();
+      await page.waitForTimeout(300);
+      const { y, height } = await box(node);
+      const field = await box(item("draft"));
+      assert(y > field.y - 200 && y + height < field.y, `${text} at ${y}`);
+    }
+
+    await d.drawer();
+    await item("main-link").click();
+    await d.heading(tr("Console"));
+    await press("Field notes");
+    await floats("Field notes");
+    await of("draft").fill("Above the console");
+    const { x, y, width: wide } = await box(of("entries"));
+    await page.mouse.move(x + wide / 2, y + 60);
+    const before = await place();
+    await page.mouse.wheel(0, -1700);
+    await page.waitForTimeout(300);
+    const there = await place();
+    assert.notDeepEqual(there, before);
+
+    // By the name in its heading, which says it on the console. Undoing it
+    // brings back all of it.
+    await of("float-conversation").click();
+    await item("archive").click();
+    await landed();
+    await below(said);
+    await capture("float-undo");
+    assert.equal(await item("draft").inputValue(), "");
+    await item("toast-action").click();
+    await floats("Field notes");
+    await same(there);
+
+    // Someone else does it, also below a sheet of its own.
+    for (const covered of [false, true]) {
+      if (covered) {
+        await of("float-conversation").click();
+        await item("archive").waitFor();
+      }
+      await f.api(`subjects/${id}/archive`, {});
+      await landed();
+      await below(elsewhere);
+      assert.equal(await page.getByRole("dialog").count(), 0);
+      assert.equal(await item("toast-action").count(), 0);
+      await look(d, id);
+      await item("restore").click();
+      await floats("Field notes");
+      await same(there);
+    }
+
+    // The answer arrives after the next one floats. The message is below its
+    // heading, and undoing it leaves one of them.
+    let answer;
+    const late = new Promise((done) => (answer = done));
+    d.answer = async (route) => {
+      await late;
+      await route.continue();
+    };
+    await of("float-conversation").click();
+    await item("archive").click();
+    await d.gone("archive");
+    await item("close").click();
+    await landed();
+    await press("Reader");
+    await floats("Reader");
+    answer();
+    const message = page.getByText(said, { exact: true });
+    await message.waitFor();
+    await page.waitForTimeout(300);
+    const head = await box(item("close"));
+    const [text, undo, all] = [
+      await box(message),
+      await box(item("toast-action")),
+      await box(float),
+    ];
+    assert(undo.y >= head.y + head.height, "it covers the heading");
+    assert(undo.y < head.y + head.height + 40, "it is too far below");
+    assert(undo.height >= 44 && text.x >= all.x, "it is beside the float");
+    assert(undo.x + undo.width <= all.x + all.width, "it is cut off");
+    await capture("float-message");
+    await item("toast-action").click();
+    await floats("Field notes");
+    await same(there);
+    await page.keyboard.press("Escape");
+    await landed();
+
+    // The list below goes on, and its group stays as the user left it.
+    await unfold(d);
+    const had = await rows(d);
+    await press("Reader");
+    await floats("Reader");
+    await f.api(`subjects/${id}/archive`, {});
+    const session = await actions(page);
+    await until(
+      () =>
+        session.evaluate(
+          (actions, id) => actions.state().archived.some((s) => s.id === id),
+          id,
+        ),
+      "it is in the archive",
+    );
+    if (!phone) {
+      const { x, y } = await box(item("archived-" + id));
+      const hit = await page.evaluate(
+        ([x, y]) =>
+          !!document.elementFromPoint(x, y).closest("[data-testid^=archived-]"),
+        [x + 20, y + 20],
+      );
+      assert.equal(hit, false, "the list can be pressed below the float");
+    }
+    await floats("Reader");
+    // The search opens above it. One step back closes one sheet.
+    await page.keyboard.press("Control+k");
+    await item("search").fill("Field notes");
+    await item("result-archived-" + id).click();
+    await item("archive-facts").waitFor();
+    await capture("float-sheet");
+    for (const sheet of ["archive-facts", "search"]) {
+      await page.keyboard.press("Escape");
+      await d.gone(sheet);
+      assert.equal(await item("float-title").textContent(), "Reader");
+    }
+    await page.keyboard.press("Escape");
+    await landed();
+    await d.drawer();
+    assert.equal(await rows(d), had + 1);
+    const group = item("group-archived");
+    assert.equal(await group.getAttribute("aria-expanded"), "true");
+
+    // Restored from there, it takes the place of the one that floats.
+    await press("Reader");
+    await floats("Reader");
+    await page.keyboard.press("Control+k");
+    await item("search").fill("Field notes");
+    await item("result-archived-" + id).click();
+    await item("restore").click();
+    await floats("Field notes");
+    await same(there);
+    await page.keyboard.press("Escape");
+    await landed();
+
+    // Inside a project it changes the project.
+    await f.api(`subjects/${id}/archive`, {});
+    await d.visit(reader, "Reader");
+    await look(d, id);
+    await item("restore").click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("[data-testid=title]").textContent ===
+        "Field notes",
+    );
+    assert.equal(await float.count(), 0);
+    assert.equal(await item("draft").inputValue(), "Above the console");
+    d.sent();
+    await d.visit(cache, "Offline cache");
+  }
+  /** What the title of the window and the button in its header say. */
   async function counts(client, unread) {
     await client.page.waitForFunction(
       (start) => document.title.startsWith(start),
@@ -297,10 +520,11 @@ async function scenario(options) {
     );
     // Beside the panel there is no button.
     if (!phone) return;
-    const label = await client.item("projects").getAttribute("aria-label");
+    const back = await client.item("back").count();
+    const button = client.item(back ? "back" : "projects");
     assert.equal(
-      label,
-      tr("Projects") +
+      await button.getAttribute("aria-label"),
+      tr(back ? "Back" : "Projects") +
         (locale === "en" ? ", " : "，") +
         tr("{count} unread").replace("{count}", unread),
     );
@@ -437,6 +661,7 @@ async function scenario(options) {
   await other.heading(tr("Console"));
 
   await reading();
+  await floating();
 
   // The settings have both below everything else. A lost answer changes
   // nothing here, and the next press is a new request.
@@ -550,11 +775,52 @@ async function scenario(options) {
   await item("main-link").click();
   await d.heading(tr("Console"));
   await item("draft").fill(title + ": check the retry path as well");
+  let choose;
+  gate = new Promise((done) => (choose = done));
+  let live = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/v1/live")) live++;
+  });
   await item("send").click();
+  // The console thinks about it below a project, where nobody sees that.
+  const block = item("entries").first().getByTestId(/^work-/);
+  await block.waitFor();
+  while (!live) await page.waitForTimeout(50);
+  await d.drawer();
+  await item("project-list").getByText("Reader").first().click();
+  await item("float").getByTestId("draft").waitFor();
+  await page.waitForTimeout(700);
+  const seen = live;
+  await page.waitForTimeout(1200);
+  assert.equal(live, seen, "nobody sees what the console does");
+  choose();
   const asked = await f.until((s) =>
     s.inbox.some((i) => i.subject === "main" && i.questionId),
   );
   const first = asked.inbox.find((i) => i.subject === "main" && i.questionId);
+  // Its question opens above the project and closes before it.
+  const session = await actions(page);
+  await until(
+    () =>
+      session.evaluate(
+        (actions, id) => actions.state().inbox.some((i) => i.id === id),
+        first.id,
+      ),
+    "the question arrives",
+  );
+  assert.equal(await block.count(), 1, "the console stands still");
+  await session.evaluate(
+    (actions, id) => actions.show("Decision", { id }),
+    first.id,
+  );
+  await item("answer-send").waitFor();
+  await capture("float-question");
+  await page.keyboard.press("Escape");
+  await d.gone("answer-send");
+  assert.equal(await item("float-title").textContent(), "Reader");
+  await page.keyboard.press("Escape");
+  await d.gone("float");
+  await block.waitFor({ state: "detached" });
   const question = asked.entries.find((e) => e.id === first.id).text;
   const { choices } = first.form;
   assert.equal(choices.length, 3);

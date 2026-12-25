@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 import {
   Animated,
   StyleSheet,
@@ -6,15 +13,13 @@ import {
   type TextInputInstance,
 } from "react-native";
 import {
+  bare,
   compose,
-  delivered,
-  draftKey,
-  edit,
-  prepare,
   shortcut,
-  type Draft,
   type Mode,
+  type Press as Ending,
 } from "../../../client/compose.js";
+import type { drafting } from "../../../client/draft.js";
 import { tr } from "../../../client/text.js";
 import { usePlace } from "../place";
 import { useActions, useSession } from "../session";
@@ -36,72 +41,83 @@ import {
   useFeedback,
 } from "../ui";
 import { move } from "../ui/motion";
-import { resume, useFrame, useKeys, useRoom } from "./ConversationDevice";
+import {
+  carry,
+  resume,
+  useFrame,
+  useKeys,
+  useRoom,
+} from "./ConversationDevice";
 import { pinned } from "./ConversationRow";
+import type { Cursor } from "./ConversationVisits";
 
 /** Height of a line of the field. */
 const LINE = 23;
 
 /**
  * Writes to the open conversation. The draft stays until the daemon has
- * confirmed it. `room` is the height of the conversation with the composer.
+ * confirmed it. It belongs to the conversation, not to this composer, because
+ * the floating and the full one can both be there for a moment. `room` is the
+ * height of the conversation with the composer.
  */
-export function Composer(props: { room: number; onSent: () => void }) {
+export function Composer(props: {
+  room: number;
+  draft: ReturnType<typeof drafting>;
+  /** Where the user writes, kept for a composer that takes the place. */
+  cursor: RefObject<Cursor>;
+  onSent: () => void;
+}) {
   const styles = useStyles();
   const bottom = useBottom();
-  const { below } = useRoom();
   const frame = useFrame();
-  const { subject } = usePlace();
+  const { subject, floating } = usePlace();
+  const { below } = useRoom(floating);
   const now = useSession((s) => compose(s.state, subject, s.online));
-  const { state, perform, show, drafts, toast } = useActions();
-  const key = draftKey(subject);
-  const stored = (): Draft | null => JSON.parse(drafts.get(key) ?? "null");
-  const [text, setText] = useState(() => stored()?.text ?? "");
+  const online = useSession((s) => s.online);
+  const { state, perform, show, toast } = useActions();
+  const { draft, cursor } = props;
+  const { text, sending } = useSyncExternalStore(
+    draft.subscribe,
+    draft.get,
+    draft.get,
+  );
   const [focused, setFocused] = useState(false);
   const field = useRef<TextInputInstance>(null);
-  const [sending, setSending] = useState<string>();
-  const busy = useRef(false);
+  useLayoutEffect(() => carry(field.current, cursor.current), [cursor]);
 
-  // Another tab can have stored a text that this field does not show.
-  const shown = useRef(text);
-  function display(text: string) {
-    shown.current = text;
-    setText(text);
-  }
-  useEffect(
-    () => drafts.watch(key, () => display(stored()?.text ?? "")),
-    [drafts, key],
-  );
-  function change(text: string) {
-    const draft = edit(state(), subject, shown.current ? stored() : null, text);
-    if (draft) drafts.set(key, JSON.stringify(draft));
-    else drafts.remove(key);
-    display(text);
-  }
   async function send(mode?: Mode) {
-    if (busy.current) return;
-    const draft = stored();
-    if (draft?.text !== shown.current) return;
-    const { request, question, note } = prepare(state(), subject, draft, mode);
-    if (note) toast(note);
-    if (question) show("Decision", { id: question.id });
-    if (!request || !draft) return;
-    busy.current = true;
-    setSending(mode?.key ?? "send");
-    const receipt = await perform(request, mode?.label, !!request.confirm);
-    busy.current = false;
-    setSending(undefined);
-    // Text typed in the meantime stays.
-    if (!receipt || !delivered(stored(), draft)) return;
-    change("");
+    const sent = await draft.send(mode, {
+      say: toast,
+      ask: ({ id }) => show("Decision", { id }),
+      submit: (request, mode) =>
+        perform(request, mode?.label, !!request.confirm),
+    });
+    if (!sent) return;
     props.onSent();
     resume(field.current);
+  }
+  // From the press until the snapshot shows that the turn stops.
+  const [ending, setEnding] = useState(false);
+  async function end({ request, label, danger }: Ending) {
+    setEnding(true);
+    await perform(request, label, danger);
+    setEnding(false);
+  }
+  function focus(focused: boolean) {
+    cursor.current = { ...cursor.current, focused };
+    setFocused(focused);
   }
   const keys = useKeys(
     {
       send: () => void send(),
       enabled: now.enabled,
       shortcut(key) {
+        if (!text) {
+          const now = key === "x" && online && !sending && !ending;
+          const press = now ? bare(state(), subject) : undefined;
+          if (press) void end(press);
+          return !!press;
+        }
         if (!text.trim()) return false;
         const { mode, note } = shortcut(state(), subject, key);
         if (mode) void send(mode);
@@ -132,9 +148,12 @@ export function Composer(props: { room: number; onSent: () => void }) {
         // A third of the screen, also above a keyboard.
         maxLines={Math.max(2, Math.min(9, Math.floor(props.room / 3 / LINE)))}
         value={text}
-        onChangeText={change}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onChangeText={draft.change}
+        onFocus={() => focus(true)}
+        onBlur={() => focus(false)}
+        onSelectionChange={({ nativeEvent: { selection } }) => {
+          cursor.current = { ...cursor.current, selection };
+        }}
         {...keys}
       />
       <View style={styles.line}>
@@ -153,9 +172,13 @@ export function Composer(props: { room: number; onSent: () => void }) {
         </Presence>
         {!!now.note && <Text kind="small">{now.note}</Text>}
         <Send
-          busy={!!sending}
+          busy={!!sending || ending}
           ready={now.enabled && !!text.trim()}
-          onPress={() => void send()}
+          stop={text || sending ? undefined : now.stop?.label}
+          onPress={() => {
+            if (text || !now.stop) void send();
+            else void end(now.stop);
+          }}
         />
       </View>
     </View>
@@ -186,22 +209,33 @@ function Modes(props: {
   );
 }
 
-/** Grows once there is something to send, and shows that it is on its way. */
-function Send(props: { ready: boolean; busy: boolean; onPress: () => void }) {
+/**
+ * Grows once there is something to send, and shows that it is on its way.
+ * Without a draft it can `stop` the turn. It stays the same button, so the
+ * focus stays on it.
+ */
+function Send(props: {
+  ready: boolean;
+  busy: boolean;
+  /** What it is called then. */
+  stop?: string;
+  onPress: () => void;
+}) {
   const styles = useStyles();
   const feedback = useFeedback("solid");
-  const { busy } = props;
-  const ready = props.ready && !busy;
+  const { busy, stop } = props;
+  const ready = (props.ready || !!stop) && !busy;
+  const label = stop ?? tr("Send");
   const at = useRef(new Animated.Value(ready ? 1 : 0)).current;
   useEffect(() => move(at, ready ? 1 : 0, "settle"), [at, ready]);
   const between = (from: number) =>
     at.interpolate({ inputRange: [0, 1], outputRange: [from, 1] });
   return (
     <Press
-      id="send"
-      tip={tr("Send")}
+      id={stop ? "stop" : "send"}
+      tip={label}
       accessibilityRole="button"
-      accessibilityLabel={tr("Send")}
+      accessibilityLabel={label}
       aria-disabled={!ready}
       aria-busy={busy}
       disabled={!ready}
@@ -216,8 +250,11 @@ function Send(props: { ready: boolean; busy: boolean; onPress: () => void }) {
           }}
         >
           <View style={[styles.send, feedback(state)]}>
-            <Presence shown={!busy} style={styles.sign}>
+            <Presence shown={!busy && !stop} style={styles.sign}>
               <Icon name="send" size={19} tone="bg" />
+            </Presence>
+            <Presence shown={!busy && !!stop} style={styles.sign}>
+              <Icon name="stop" size={15} tone="bg" />
             </Presence>
             <Presence shown={busy} style={styles.sign}>
               <Spinner tone="bg" />

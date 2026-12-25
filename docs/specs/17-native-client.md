@@ -113,7 +113,7 @@ has used before. Keep them, or a user is signed out or loses a draft.
 
 A header holds the project drawer on the left and activity on the right. The
 name of a project between them opens its settings. While the left panel is a
-drawer, the inbox and the settings have an arrow back in its place.
+drawer, a project, the inbox and the settings have an arrow back in its place.
 Dialogs are sheets, and the composer stays above the keyboard. A swipe from
 the edge opens a drawer and a swipe back closes it. A swipe down closes a
 sheet. From 800 points of width a sheet is a dialog, and the actions open below
@@ -130,7 +130,8 @@ panel and the title of a browser window all show this number.
 - The button shows it on its corner, up to `99+`, while the panel is closed. It
   is amber if a decision is among them and gray for replies alone. The name of
   the button says both numbers in words. The mark takes no press and moves
-  neither the button nor the title beside it.
+  neither the button nor the title beside it. In a project the arrow back has
+  the same mark and says the same.
 - The title begins with the number, as in `(3) Field notes · Aeolus`, and the
   icon changes to `mark-waiting.svg`. That is a file of its own, because the
   content security policy refuses a `data:` address.
@@ -138,8 +139,9 @@ panel and the title of a browser window all show this number.
   client keeps the last number. Nothing shows one before the first snapshot
   or after signing out.
 
-The way back closes the topmost question or sheet first, then a drawer, then
-leads through the places the user came from. [One module](../../client/trail.js)
+The way back closes the topmost question or sheet first, then a
+[floating project](#a-project-above-the-console) or a drawer, then leads
+through the places the user came from. [One module](../../client/trail.js)
 names the places and keeps the way:
 
 - The system back action of a phone and the arrow of a page follow it. Each
@@ -159,6 +161,43 @@ names the places and keeps the way:
   so does an address whose project is gone.
 - A page to which the user returns continues where they left it. A conversation
   does so [however it is opened](#reading-position).
+
+### A project above the console
+
+The console is where the user works. Looking at a project does not leave it: the
+project floats above the console, which stays where it is. `floats` in
+[one module](../../client/trail.js) decides this for every press that leads to a
+project. Those are the card of a turn, the result of a folded one, the name at a
+request, the activity panel, the list on the left, the inbox, the search, a new
+project, **Open conversation**, **Restore and open** and the **Undo** of an
+archived one.
+
+- A project floats above the console, the inbox and the settings. Inside a
+  project in full a press changes the project. A second one never floats above
+  the first. It takes its place.
+- The press opens the conversation at the place that the
+  [rules below](#reading-position) name. In that conversation the card of the
+  turn opens its details. A subagent, a job and the activity history lead to the
+  details everywhere, and a question to its sheet.
+- What floats is the same conversation as in full, with its composer and its
+  buttons. Its heading has the name, which opens the settings, the state of the
+  turn that is not over, **Open fully** and the button to close it.
+- On a phone it has the whole width and leaves a strip of the console at the
+  top. From 800 points of width it stands at the right edge below the header and
+  is 640 points wide. The console is dimmed and takes no press.
+- The button, Escape, the back action, a press beside it and a swipe down on the
+  heading close it. The console is at the same line, and in a browser the focus
+  returns to what was pressed.
+- It is no place of its own. The address stays that of the page below, and a
+  page that is loaded again shows only that one.
+- **Open fully** makes it the place. The line on the screen, the folds, the
+  draft and the cursor stay, and each frame shows one of the two completely. The
+  way back then leads to the console.
+- The console stands still until it is seen again. It follows no snapshot, asks
+  the daemon for nothing and marks nothing as read. The project above it reads
+  and marks like any conversation, and the list on the left goes on.
+- The heading appears in the first frame and the messages after it, however long
+  the conversation is.
 
 ### Reading position
 
@@ -212,7 +251,7 @@ result.
 
 The drawer or the sheet above it closes before a phone draws the next place.
 The header names that place at once. The last one takes no press and reads no
-reply meanwhile.
+reply meanwhile. A project that floats changes no place and waits for nothing.
 
 A turn that is not over has one card, on the console and in its project. The
 card has one line each for the state, for the latest public update and for the
@@ -220,7 +259,8 @@ current step. The reason of a wait takes the place of the step. The lines keep
 their height without a text, so what stands above or below a working card does
 not move. Subagents and jobs are lines of the same card, at most four and six.
 The rest is in the details, with all times, counts and limits and with the
-buttons that stop, amend or redirect. Only a button that settles an open
+buttons that stop, amend or redirect. On the console a press on the card opens
+its project, and there the details. Only a button that settles an open
 decision stays on the card. The details begin with the state and the result or
 failure. The current work, the request, the facts and the history follow, with
 the newest event first.
@@ -244,9 +284,12 @@ The console at work has a block of its own, see
 [below](#running-console-turns).
 
 A folded turn is one line for its request and one for its result or state, with
-the number of jobs. All turns fold and unfold together from the actions. The
-first row that begins on the screen and remains keeps its place. If one turn
-fills the screen, its request moves to the top. The end stays the end.
+the number of jobs. A press on the request unfolds it. On the console a press
+on the result opens the project at that reply. What the console answered itself
+has no project, so there both lines unfold the turn. All turns fold and unfold
+together from the actions. The first row that begins on the screen and remains
+keeps its place. If one turn fills the screen, its request moves to the top.
+The end stays the end.
 
 A place that shows a message on one or two lines leaves out the marks of its
 Markdown: those of headings, quotes and list items, fences, rules, and the pipes
@@ -269,6 +312,14 @@ their reason. Its number counts only the turns at work.
 
 A question before something stops names it. Its buttons are **Back** and the
 action itself.
+
+Without a single character in the draft the button to send stops the turn of a
+project instead, whatever that turn waits for. A blank draft neither sends nor
+stops. The button is not there for a turn that already stops, for one that
+needs a review, offline and on the console. In a browser Ctrl+X on the empty
+draft does what it does in the [terminal](05-tui.md#stopping-a-run): it runs
+the oldest held message next if the client offers that, and stops the turn
+otherwise. A browser has no armed key, so both ask first. Enter stops nothing.
 
 The header of the console shows [what is left](../guide/web.md#see-what-is-left)
 in at most two bars, one for the enabled architects and one for the executor
@@ -349,7 +400,8 @@ no screen has to.
   The arrow keys also move through the actions and through the results of the
   search. There Enter in the field opens the first result, and typing on a
   result continues in the field.
-- Ctrl+K or Command+K opens the search, but not above a sheet or a question.
+- Ctrl+K or Command+K opens the search, also above a floating project but not
+  above a sheet or a question.
 - Either panel can be hidden while it stays open beside the content. The
   browser keeps the choice for its next visit. The content follows the panel,
   and the focus moves to the button that brings it back. The app has no such
@@ -359,11 +411,11 @@ no screen has to.
 - A resting mouse shows the name of an icon and the whole of a cut text, and
   nothing for a text that is complete.
 - Text of messages can be selected.
-- Escape closes the topmost question, sheet or drawer and nothing else. An
-  input method keeps its own Escape.
-- What a sheet, a question or a drawer covers cannot take the focus. Closing it
-  returns the focus to where it was, also to a button that was busy meanwhile.
-  A project that moves to another group takes the focus along.
+- Escape closes the topmost question, sheet, floating project or drawer and
+  nothing else. An input method keeps its own Escape.
+- What one of them covers cannot take the focus. Closing it returns the focus
+  to where it was, also to a button that was busy meanwhile. A project that
+  moves to another group takes the focus along.
 
 ## Running console turns
 
@@ -387,10 +439,10 @@ terminal has the same rules, and both read their cases from
   than 4000 characters. Without a text show the count of `tokens`, rounded.
 - The text is untrusted and plain. Remove terminal sequences and control
   characters again. Never draw it as Markdown or a link.
-- Read `/v1/live` only while a block is on the screen, the client is connected
-  and in the foreground, and the daemon offers it. Ask one request at a time,
-  500 ms after the last answer. After failures wait up to five seconds and show
-  nothing of them.
+- Read `/v1/live` only while a block is on the screen with no project above it,
+  the client is connected and in the foreground, and the daemon offers it. Ask
+  one request at a time, 500 ms after the last answer. After failures wait up
+  to five seconds and show nothing of them.
 - Ignore a record whose `seq` is not higher than the one on the screen, and one
   for a message that the snapshot no longer reports as unanswered.
 - Drop all records when the newest entry of the snapshot's `deleted` list
@@ -421,7 +473,9 @@ what each part says, by the same rules as the
   actions and in the settings of a conversation. It asks nothing, because a
   restore takes it back. The message about it offers **Undo** for ten seconds.
   A client that had the conversation open shows the console, and undoing it
-  there opens the conversation again.
+  there opens the conversation again. One that
+  [floated](#a-project-above-the-console) closes and floats again at the same
+  line with the same draft.
 - A press on an archived conversation opens a sheet with its title, directory,
   last activity, reason and unread results. It says that the messages are kept
   and need a restore, and offers **Restore and open** and **Delete
@@ -475,16 +529,17 @@ It appears only if there are any and is off at first.
 - Closing the sheet does not stop a request. Its result appears as a message.
 
 A conversation leaves the screen with the snapshot, whoever deleted it. A
-client that had it open shows the console and removes it from the way back. The
-snapshot's `deleted` list also ends what the client has stored for the
-conversation: drafts, answers, messages to jobs, unconfirmed requests and the
-reading position. [One module](../../client/stored.js) finds them. Some name
-only a run or an inbox item, so it records their conversation when it writes
-them. Compare the list on the first snapshot of a connection and whenever its
-newest entry changes, in every tab of a browser. Write nothing for a
-conversation in the list. A detached conversation is not in it and keeps all of
-this. The list holds the newest 200, so a client that missed more keeps the text
-of the older ones until it signs out in a browser or the app is removed.
+client that had it open shows the console and removes it from the way back. A
+project that floats closes. The snapshot's `deleted` list also ends what the
+client has stored for the conversation: drafts, answers, messages to jobs,
+unconfirmed requests and the reading position.
+[One module](../../client/stored.js) finds them. Some name only a run or an
+inbox item, so it records their conversation when it writes them. Compare the list on
+the first snapshot of a connection and whenever its newest entry changes, in
+every tab of a browser. Write nothing for a conversation in the list. A
+detached conversation is not in it and keeps all of this. The list holds the
+newest 200, so a client that missed more keeps the text of the older ones until
+it signs out in a browser or the app is removed.
 
 ## Builds
 

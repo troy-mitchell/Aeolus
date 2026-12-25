@@ -18,6 +18,7 @@ export {
   Sheet,
   toast,
   useCovered,
+  useFloating,
   withdraw,
 } from "./overlay";
 export { Empty, Page, Resumed } from "./Page";

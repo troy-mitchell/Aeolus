@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { chromium } from "playwright-core";
 import { encodeSaved } from "../../client/saved.js";
+import { enter } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { serveExport } from "./serve.mjs";
@@ -205,6 +206,11 @@ async function open(name, options = {}) {
     await page.clock.resume();
   };
   app.disconnect = () => stream.close();
+  app.close = async () => {
+    // A snapshot can still be on its way through the route above.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.close();
+  };
   const reads = new Set();
   page.on("request", (request) => {
     if (request.url().includes("/v1/snapshot")) reads.add(request);
@@ -397,6 +403,8 @@ async function followed(project) {
   await app.capture("panel");
   await work.getByRole("button").first().click();
   await app.item("panel-right").waitFor({ state: "hidden" });
+  // The panel leads to the conversation, and its card there to the details.
+  await app.item("open-" + runId).click();
   await app.state("Claude · Running");
   await app
     .labelled(/^#1 · Reading · Explore · Tools 3 · 11,085 tokens$/)
@@ -416,6 +424,7 @@ async function followed(project) {
   assert.equal(await app.labelled(/Subagent call · Started$/).count(), 0);
   await app.text("Verified").waitFor();
   await app.closeSheet();
+  await app.closeSheet();
   await app.item("activity").click();
   await app.item("panel-right").getByText("No active work").waitFor();
   await app.capture("no-work");
@@ -424,8 +433,12 @@ async function followed(project) {
     .item("run-" + runId)
     .getByRole("button", { name: "Claude · Completed" })
     .waitFor();
-  assert.deepEqual(app.writes, []);
-  await app.page.close();
+  // Its reply can be read where it floats. Nothing else was sent.
+  assert.deepEqual(
+    app.writes.filter(({ path }) => !/^inbox\/.+\/read$/.test(path)),
+    [],
+  );
+  await app.close();
   step("the panel and the details follow one attempt to its result");
 }
 
@@ -562,7 +575,7 @@ async function batch(project) {
   );
   await app.closeSheet();
   await parent.getByRole("button", { name: "Claude · Cancelled" }).waitFor();
-  await app.page.close();
+  await app.close();
   step("a job and its task are stopped after a question, and only once");
 }
 
@@ -603,6 +616,7 @@ async function synthetic() {
   assert(cancel.x - redirect.x - redirect.width > 40);
   // From the console the job leads to its conversation, and no further.
   await app.item("open-conversation").click();
+  await enter(app.page, "Queue backoff");
   await app.item("title").filter({ hasText: "Queue backoff" }).waitFor();
   await app.item("activity").click();
   await app.item("step-writer").click();
@@ -610,6 +624,7 @@ async function synthetic() {
   assert.equal(await app.item("open-conversation").count(), 0);
   await app.closeSheet();
   // A card shows what the architect has published before its turn ends.
+  await app.item("back").click();
   await app.item("projects").click();
   await app.item("subject-atlas").click();
   await app
@@ -617,8 +632,7 @@ async function synthetic() {
     .getByText("submitOrder()", { exact: true })
     .waitFor();
   await app.capture("card");
-  await app.item("projects").click();
-  await app.button("Console").click();
+  await app.closeSheet();
   // The history is one press away while something runs.
   await app.item("activity").click();
   await app.item("activity-history").click();
@@ -707,6 +721,7 @@ async function synthetic() {
   await app.item("activity").click();
   asked.length = 0;
   await app.item("work-live").getByRole("button").first().click();
+  await app.item("open-live").click();
   await app.state("Claude · Running");
   await eventually(() => release, "a request");
   const run = runs.find((r) => r.id === "live");
@@ -749,6 +764,7 @@ async function synthetic() {
   assert.equal(await app.item("attempt").count(), 0);
   assert.equal(asked.length, 3);
   await app.closeSheet();
+  await app.closeSheet();
   step("the details discard late answers and end with their attempt");
 
   // Unavailable until the connection is back.
@@ -788,7 +804,7 @@ async function synthetic() {
   // The daemon has runs of its own.
   await app.item("run-past0").waitFor();
   assert.equal(await app.item("earlier").count(), 0);
-  await app.page.close();
+  await app.close();
   step("the history opens page by page");
 }
 function join(state, runs) {
@@ -1008,9 +1024,10 @@ async function strip() {
     const high = await height();
     if (width < 800) await item("projects").click();
     await item("subject-atlas").click();
+    await enter(page);
     await page.getByTestId("usage-strip").waitFor({ state: "detached" });
     assert.equal(await height(), high);
-    await page.close();
+    await app.close();
   }
   step("the bars of the header move nothing and open the usage");
 }
@@ -1070,7 +1087,7 @@ async function bars() {
       await item("settings-link").waitFor();
       assert.equal(await item("usage-link").count(), 0);
     }
-    await page.close();
+    await app.close();
   }
   step("a role without a source has no bar and gets one with its next source");
 }
@@ -1140,7 +1157,7 @@ async function polls() {
   await item("refresh-all").click();
   await app.text("Offline. Try again after reconnecting.").waitFor();
   assert.deepEqual(await requests(300), []);
-  await page.close();
+  await app.close();
   step("usage is only asked for while somebody can see it");
 }
 
@@ -1262,7 +1279,7 @@ async function usage() {
     "quota",
     "quota?account=GLM",
   ]);
-  await app.page.close();
+  await app.close();
   step("a press reads its own target, one at a time");
 }
 
@@ -1328,7 +1345,7 @@ async function movement() {
     await app.item("work-live").waitFor({ state: "detached" });
   });
   assert(!fades(kept), "it stays: " + kept);
-  await app.page.close();
+  await app.close();
   step("work fades in and out of the panel");
 }
 
@@ -1373,12 +1390,14 @@ async function looks(name, options) {
   assert.equal(await app.item("status").count(), phone ? 0 : 1);
   await app.capture("panel");
   await work.getByRole("button").first().click();
-  await app.page.getByLabel(new RegExp(t("Failed") + "$")).waitFor();
+  await app.item("open-live").click();
+  await app.labelled(new RegExp(t("Failed") + "$")).waitFor();
   // The role of a subagent needs a wide row. It is always announced.
-  await app.page.getByLabel(new RegExp("#2 .*" + t("Explore"))).waitFor();
+  await app.labelled(new RegExp("#2 .*" + t("Explore"))).waitFor();
   if (phone) assert.equal(await app.text(t("Explore")).count(), 0);
   else await app.text(t("Explore")).waitFor();
   await app.capture("attempt");
+  await app.closeSheet();
   await app.closeSheet();
   await app.history();
   await app.item("run-batch").scrollIntoViewIfNeeded();
@@ -1401,7 +1420,7 @@ async function looks(name, options) {
   await app.item("source-Copilot").click();
   await app.text("6.2 / 10 USD").waitFor();
   await app.capture("usage-open");
-  await app.page.close();
+  await app.close();
   step(name + " shows every screen");
 }
 

@@ -11,36 +11,41 @@ another turn runs. **Waiting** keeps queued or blocked work reachable
 when there is no decision to answer. Select the Inbox heading for the
 full list, including ignored decisions.
 
-The right **Activity** panel follows all active projects in Console or
-only the open project. Select a run, native helper or worker to inspect
-its current attempt. Its details can also stop or redirect the work and lead
-to its conversation. The clock at the top of the panel and **Actions →
-Activity history** open older runs.
-It starts with the latest 20. **Earlier runs** shows more of them.
-Use Ctrl+K or Command+K to find a title, directory or message. The search
-begins with the projects you used last. The arrow keys move through the
-results and Enter in the field opens the first one.
+From the console a project
+[opens above it](#look-at-a-project-from-the-console). Inside a project the
+sidebar takes you straight to the next one.
 
-The browser's Back and Forward buttons move between the places you opened,
-and a conversation [continues where you left it](#continue-reading). Back
-closes an open dialog or drawer first. The address names the place, so you can
+The right **Activity** panel follows all active projects in Console or only the
+open project. Select a run to open its conversation, or its details if you are
+there already. Select a native helper or worker to inspect its current attempt.
+Its details can also stop or redirect the work and lead to its conversation.
+The clock at the top of the panel and **Actions → Activity history** open older
+runs. It starts with the latest 20. **Earlier runs** shows more of them. Use
+Ctrl+K or Command+K to find a title, directory or message. The search begins
+with the projects you used last. The arrow keys move through the results and
+Enter in the field opens the first one.
+
+The browser's Back and Forward buttons move between the places you opened, and
+a conversation [continues where you left it](#continue-reading). Back closes an
+open dialog, project or drawer first. The address names the place, so you can
 reload or bookmark it.
 
-On a wide screen, hide either panel with the button in its upper corner to
-give the conversation more space. The browser remembers it. The same button
-in the header brings the panel back.
-On a phone, use the left and right header buttons. Swipe the panel toward
-its edge, tap outside it or press Esc to close it. The inbox and the settings
-have an arrow back in place of the left button. A sheet, a drawer or a text
-selection pauses automatic reading. The interface respects reduced motion.
+On a wide screen, hide either panel with the button in its upper corner to give
+the conversation more space. The browser remembers it. The same button in the
+header brings the panel back. On a phone, use the left and right header
+buttons. Swipe the panel toward its edge, tap outside it or press Esc to close
+it. A project, the inbox and the settings have an arrow back in place of the
+left button. Swipe from the left edge there to open the panel. A sheet, a
+drawer or a text selection pauses automatic reading. The interface respects
+reduced motion.
 
 While the left panel is closed, its button shows how much waits for you: the
-open decisions and the unread replies in one number. It is amber while a
-decision is among them and gray for replies alone. Above 99 it reads `99+`.
-Ignored decisions do not count. The browser tab shows the same number before
-its title, such as `(3) Aeolus`, and an amber dot on its icon. Both go when
-nothing waits and when you sign out. While the connection is lost, they keep
-the last number.
+open decisions and the unread replies in one number. In a project the arrow
+back shows it. It is amber while a decision is among them and gray for replies
+alone. Above 99 it reads `99+`. Ignored decisions do not count. The browser tab
+shows the same number before its title, such as `(3) Aeolus`, and an amber dot
+on its icon. Both go when nothing waits and when you sign out. While the
+connection is lost, they keep the last number.
 
 Open **Settings → Environment** to see the running daemon's local checks
 for Fast, architects and optional executors. A check that failed names its
@@ -228,10 +233,11 @@ settings.
   the request and one for the result or the current state, with the number
   of jobs. A table, a list or a heading appears there as plain words. Use
   **Expand turn** or **Fold turn** to change one turn in this tab, or press
-  its text. The pressed row stays in place. **Actions → Fold all** and
+  the request. The pressed row stays in place. Press the result to read the
+  whole reply in its project. **Actions → Fold all** and
   **Unfold all** change every turn on the page and keep your place. Select
-  the project name beside the request to open the original message. Reading a
-  folded excerpt leaves its reply unread.
+  the project name beside the request to open the original message. Reading
+  a folded excerpt leaves its reply unread.
   If you're reading at the bottom, the last message stays visible when
   the window resizes or text arrives. A new reply that is longer than the
   window shows its beginning. Scroll up to stay where you are. In a wide
@@ -255,9 +261,14 @@ settings.
   inserts a newline and Ctrl+Enter or Command+Enter of an attached
   keyboard sends. Queue and Interrupt appear only for
   eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
-  focused draft and no selection. A delegated interruption asks the
-  architect to decide whether to stop the child. If the client has closed
-  input and **Stop and send** appears, that action or Ctrl+X authorizes
+  focused draft and no selection. While a project works and the draft is
+  empty, the send button stops the turn. It asks first and names the task.
+  Ctrl+X in the empty draft does the same, or runs your oldest queued message
+  next if the client offers that. Text of any kind, even a space, keeps both
+  from stopping, and Enter never does. The console has no such button. A
+  delegated interruption asks the architect to decide whether to stop the
+  child. If the client has closed input and **Stop and send** appears, that
+  action or Ctrl+X authorizes
   stopping the client and its process group. The correction runs first
   after a confirmed exit. If a question arrives during shutdown, answer
   it separately. The correction stays queued. **End turn and send** appears
@@ -276,7 +287,8 @@ settings.
   number in the heading counts only turns at work. The **Background
   commands** count can stay visible after a launch tool returns. Read the
   [timing breakdown](terminal.md#diagnose-a-delay).
-  Open a card for the assignment, result and bounded tool history.
+  Open a card inside its project for the assignment, result and bounded tool
+  history.
   The interface displays snapshots and published previews. It cannot
   manufacture token-by-token output from a client that only returns a
   final answer.
@@ -311,6 +323,25 @@ After a lost connection, review the latest state before sending again.
 Reconnecting fetches state without replaying writes. Keep an uncertain
 draft unchanged to reuse its request identity. A different question
 requires an explicit new answer. Signing out erases unsent drafts.
+
+### Look at a project from the console
+
+Press a card, the result of a folded turn, a project name or a project in the
+sidebar, the inbox, the activity or the search. The project opens above the
+console, at the right edge of a wide window. You read and write there as in
+the full view, and the console stays where it is.
+
+- Press **Close**, the area beside it, Escape or Back to return to the console.
+  On a touch screen you can also swipe down on the heading.
+- **Open fully**, the arrow in the heading, gives the project the whole window.
+  You stay at the same line, and your draft comes along. Go back for the
+  console.
+- The name in the heading opens the settings of the conversation. The mark
+  beside it shows the state of the running task.
+- Press the card inside the project for its details.
+
+A project that is open above the console does not change the address. If you
+reload the page, the console opens.
 
 ### Continue reading
 
@@ -413,7 +444,9 @@ that has no such setting, the button and the menu entry are hidden.
 Aeolus [archives](configuration.md#archive-old-conversations) a conversation
 after 30 days without activity. To archive one yourself, open it and select
 **Actions → Archive conversation**, or the button in its settings. It happens
-at once. Select **Undo** in the message to take it back.
+at once. Select **Undo** in the message to take it back. While a project
+[floats above the console](#look-at-a-project-from-the-console), press its name
+for the settings.
 
 The conversation leaves the list in all clients. Its messages, its native
 session and your draft stay. If it has work, an open question or a worktree
@@ -489,12 +522,13 @@ the turn works. The card grows only when a subagent or a job joins, or when
 the turn publishes a reply. A decision such as **Review interrupted run**
 has its button on the card.
 
-Press the card to open its details. They begin with the state and the result
-or the reason of a failure. The current work, the subagents and the jobs
-follow, then the request. **Show all** unfolds a long one. Below it are the
-model and tool time, counts, limits and the next check. The history of the
-attempt comes last, with the newest event first. The buttons to stop,
-redirect or amend are at the lower edge.
+Press the card on the console to open the project, and press it there to open
+the details. A subagent or a job opens its own details from both. Details begin
+with the state and the result or the reason of a failure. The current work, the
+subagents and the jobs follow, then the request. **Show all** unfolds a long
+one. Below it are the model and tool time, counts, limits and the next check.
+The history of the attempt comes last, with the newest event first. The buttons
+to stop, redirect or amend are at the lower edge.
 
 The sidebar gives the reason of a waiting project below its name. A wait for
 a workspace names the conversation that uses it. A wait for quota, a worker
@@ -518,17 +552,17 @@ back by short job ID. Compare the observed output and
 reasoning counts for the attempt and its last response there. Counts can
 overlap. A gap hides the latest response counters.
 
-Tap the head of the card to follow public progress updates, plan steps,
-client-provided reasoning summaries and tool calls. Events use local time,
-and the newest one stands first. Updates show names, paths, addresses and
+Tap the head of the card in the project to follow public progress updates, plan
+steps, client-provided reasoning summaries and tool calls. Events use local
+time, and the newest one stands first. Updates show names, paths, addresses and
 commands as the client wrote them. `***` stands for a credential and `…` for
 text beyond the length limit. Aeolus masks the known shapes of credentials
 only. One without such a shape, for example a password as a plain word in a
-sentence, can appear. The dialog follows this attempt until
-it closes. If the attempt changes, open the new card. A **Subagent call**
-records a tool invocation. Numbered child events track the helper itself.
-A child can finish while others run. A later architect update or tool
-start shows when the parent acted again.
+sentence, can appear. The dialog follows this attempt until it closes. If the
+attempt changes, open the new card. A **Subagent call** records a tool
+invocation. Numbered child events track the helper itself. A child can finish
+while others run. A later architect update or tool start shows when the parent
+acted again.
 
 **Subagents** shows native helpers under the architect on the conversation
 card, in its details and in Activity. Each row gives the current operation

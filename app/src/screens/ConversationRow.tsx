@@ -176,17 +176,9 @@ function Work({ row }: { row: Progress }) {
 
 function Cards({ row }: { row: Progress }) {
   const styles = useStyles();
-  const { open } = useActions();
-  const { source } = row;
   return (
     <View style={styles.work}>
-      {source && (
-        <Button
-          kind="quiet"
-          label={source.label}
-          onPress={() => open(source.open.id, source.open.entry)}
-        />
-      )}
+      {row.source && <Source source={row.source} />}
       <RunCard run={row.run} previewAbove={row.previewAbove} />
     </View>
   );
@@ -262,13 +254,13 @@ function Source(props: {
 }) {
   const { source } = props;
   const styles = useStyles();
-  const { open } = useActions();
+  const { peek } = useActions();
   return (
     <Press
       tip={source.label}
       accessibilityRole="link"
       accessibilityLabel={source.label}
-      onPress={() => open(source.open.id, source.open.entry)}
+      onPress={() => peek(source.open.id, source.open.entry)}
       style={[styles.source, props.short && styles.short]}
     >
       <Text kind="small" tone="mid" lines={1} style={styles.shrink}>
@@ -319,17 +311,29 @@ function Folded({ row }: { row: Message }) {
   );
 }
 
-/** What came of a folded turn, or where it is. */
+/**
+ * What came of a folded turn, or where it is. A press opens its project at
+ * that reply. Without a project it unfolds the turn, as its request does.
+ */
 function Result({ row }: { row: FoldedTurn }) {
   const styles = useStyles();
   const fold = useContext(Fold);
-  const { mark, name, word, text, tone, jobs, clock, unread } = row;
+  const { peek } = useActions();
+  const { mark, name, word, text, tone, jobs, clock, unread, open } = row;
+  const press = open
+    ? {
+        id: "open-" + (row.run ?? row.key),
+        // The text of a button cannot be selected.
+        accessibilityRole: "link" as const,
+        accessibilityLabel: row.label,
+        onPress: () => peek(open.id, open.entry),
+      }
+    : { ...folded(row.label), onPress: () => fold(row) };
   return (
     <View testID={row.run ? "run-" + row.run : "entry-" + row.key}>
       <Press
         tip={[row.time, row.label].filter(Boolean).join("\n")}
-        {...folded(row.label)}
-        onPress={() => fold(row)}
+        {...press}
         style={styles.folded}
       >
         {mark && (
@@ -500,8 +504,6 @@ const useStyles = themed((c) => ({
     paddingHorizontal: 4,
     borderRadius: radius.control,
   },
-  // Below each other they are the two lines of a turn, and a press on either
-  // one does the same.
   short: { maxWidth: "38%" },
   folded: {
     minHeight: 28,

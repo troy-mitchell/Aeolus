@@ -6,7 +6,8 @@ import type { Run } from "../../../client/snapshot.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
 import { Button, Empty, Sheet, Text } from "../ui";
-import { RunOutcome } from "./RunCard";
+import { useDetails } from "./RunCard";
+import { OutcomeView } from "./RunCardView";
 import { still } from "./RunCardLines";
 
 const page = 20;
@@ -52,7 +53,7 @@ const PastRun = memo(function PastRun(props: { title: string; run: Run }) {
   return (
     <View style={{ gap: 2 }}>
       <Text lines={1}>{title}</Text>
-      <RunOutcome id={"run-" + run.id} outcome={view} />
+      <OutcomeView id={"run-" + run.id} outcome={view} onOpen={useDetails()} />
     </View>
   );
 });

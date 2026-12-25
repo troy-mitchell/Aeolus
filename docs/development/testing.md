@@ -553,8 +553,9 @@ phone's form for an address, which only an export with
 | `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, work that fades in and out of the panel, clocks without a snapshot, the usage bars in every painted frame while the first answer arrives, each usage check while they are visible, hidden or offline, and the height of the usage on a phone |
 | `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, both edges of a running card while its updates, tools, subagents and jobs change, the block of a running console turn and its requests, a pressed row while the size of the content is reported late, the reader's line and the end while a font arrives late and at every width of a series, the reader's place while all turns fold, the place, the line and the count of what is new after a reload and at another width, the beginning of a long reply that arrives, read receipts, what fades in and what does not, touch targets for short send labels, sends, lost answers and drafts. A third argument names the cases to run |
 | `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings, the actions and search: lost, late and refused answers, the keyboard, names, touch sizes and overflow at every screenshot, and every painted frame while a sheet changes its height or replaces another |
+| `float.mjs` | A project above the console at four widths: each press that opens it, each way to close it with the place and the focus of the console, the way into the full view in every painted frame, sending and stopping, read receipts, what the console below draws and asks for, a deletion, sheets above it, names and overflow. A third argument names the cases to run |
 | `deletion.mjs` | Deleting a conversation from the actions and the settings on two devices: both lists, the checkbox, blocked, changed, offline and lost, one request ID across a new process, the return to the console, what each device stores afterwards and an older daemon. A third argument names the views to run |
-| `archive.mjs` | Archiving from the actions and the settings, undoing it, the group in the panel, the sheet and the search on two devices: a draft across both, a reader who is still scrolling, what the title and the button count, refused, offline and lost, restored or deleted elsewhere while the sheet is open, both questions of the console in English and Chinese with long titles and paths, and an older daemon. A third argument names the views to run |
+| `archive.mjs` | Archiving from the actions and the settings, undoing it, the group in the panel, the sheet and the search on two devices: a draft across both, a reader who is still scrolling, what the title and the button count, refused, offline and lost, restored or deleted elsewhere while the sheet is open, the same with a conversation that floats above the console, the place of the message with **Undo**, the order in which its sheets close, both questions of the console in English and Chinese with long titles and paths, and an older daemon. A third argument names the views to run |
 | `navigation.mjs` | The header, the way back, the browser's history and addresses, also a former one, the place in a text after a return, every painted frame while a drawer closes and the next place appears, and the number of things that wait on the button, in the titles and in the icons of three tabs. A third argument names the cases to run |
 
 ```sh
@@ -587,9 +588,11 @@ screenshots. It cannot check a phone's Tailscale connection.
 `app/tests/conversation-emulator.mjs` takes the same arguments. It repeats
 the conversation scenario with the native scroll view, the keyboard, the back
 action, larger text and the dark mode. It returns to a line after the process
-has ended and stays at it when the phone turns. The `liveReading` case in both
-conversation scripts holds a native client open after its public reply.
-Check one acknowledgement before exit and the same read entry afterwards.
+has ended and stays at it when the phone turns. The `floating` case opens a
+project above the console, lets a draft grow above the keyboard, and closes it
+with the back action and a swipe. The `liveReading` case in both conversation
+scripts holds a native client open after its public reply. Check one
+acknowledgement before exit and the same read entry afterwards.
 The browser case also checks a folded turn and a second connected reader.
 
 Run `linkedReading` by itself for all three clients on one fixture daemon.
@@ -625,6 +628,7 @@ result says nothing about iOS. See the [release guide](mobile-release.md#ios).
 | When and how a checkout builds the browser client | `node --test tests/web-build.test.ts tests/web-client.test.ts` |
 | `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
 | A screen of the app | Its browser scenario above |
+| Where a press in the app leads, or what floats above the console | `node --test tests/client-trail.test.ts tests/client-card.test.ts tests/client-transcript.test.ts` and `app/tests/float.mjs` |
 | Conversation or composer in the app | Also `node --test tests/client-places.test.ts` and `app/tests/conversation-emulator.mjs` |
 | Android screens, network or storage | `app/tests/emulator.mjs` with a release build |
 | Native configuration or Expo versions | A [`test/mobile-*` build](mobile-release.md#run-a-test-build) and `app/tests/emulator.mjs` |

@@ -12,6 +12,8 @@ export type Shown = Place &
     leaving: boolean;
     /** The user came back to it, so it continues where they left it. */
     returned: boolean;
+    /** It floats above the console and is never wider than a phone's page. */
+    floating?: boolean;
   };
 export const Shown = createContext<Shown>({
   ...home,

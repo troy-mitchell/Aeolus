@@ -183,6 +183,10 @@ export const rowKeys = {
   },
 } as unknown as ViewProps;
 
+export const unfocusing = {
+  onMouseDown: (event: MouseEvent) => event.preventDefault(),
+} as unknown as PressableProps;
+
 // Escape closes too, so the tab key can pass it by.
 export const veil: PressableProps = { tabIndex: -1 };
 
@@ -197,6 +201,13 @@ export function useFirstFocus(
   return undefined;
 }
 
+// A row can have moved to another group of its list while it was covered.
+function drawn(node: HTMLElement) {
+  const { testid } = node.dataset;
+  if (node.isConnected || !testid) return node;
+  const same = `[data-testid="${CSS.escape(testid)}"]`;
+  return document.querySelector<HTMLElement>(same) ?? node;
+}
 const focusable = "input, textarea, a[href], [tabindex='0']";
 export function useSurface(covered: boolean, above = false) {
   const node = useRef<HTMLElement>(null);
@@ -215,7 +226,8 @@ export function useSurface(covered: boolean, above = false) {
     // Nothing has the focus any more, or only something covered has it.
     if (unfocused() || document.activeElement!.closest("[inert]")) {
       const first = above && surface.querySelector<HTMLElement>(focusable);
-      const next = last.current ?? (first || undefined);
+      const next =
+        (last.current && drawn(last.current)) ?? (first || undefined);
       if (next) focus(next);
     }
     return () => surface.removeEventListener("focusin", remember);

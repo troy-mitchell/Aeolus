@@ -76,7 +76,9 @@ function Details({ shown }: { shown: Run }) {
         }
       : now;
   });
-  const here = useSession((s) => s.page === "chat" && s.subject);
+  const here = useSession(
+    (s) => s.float?.subject ?? (s.page === "chat" && s.subject),
+  );
   useRepaint(view.notice === undefined ? view.children?.until : undefined);
   const { notice, tools, note, events } = useHistory(shown);
   if (view.notice !== undefined || notice !== undefined)

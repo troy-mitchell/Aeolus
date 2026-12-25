@@ -78,14 +78,14 @@ const Notice = memo(function Notice(props: {
   waits: boolean;
 }) {
   const styles = useStyles();
-  const { open, show, submit } = useActions();
+  const { peek, show, submit } = useActions();
   const wide = usePanels().left.docked;
   const [busy, setBusy] = useState<string>();
   const { key, mark, title, source, text, time, label, ...row } = props.row;
   const { decide, actions } = row;
   function press() {
     if (decide) show("Decision", { id: decide.id });
-    else open(row.open.subject, row.open.entry, true);
+    else peek(row.open.subject, row.open.entry, true);
   }
   async function send(key: string, path: string, body: object) {
     setBusy(key);

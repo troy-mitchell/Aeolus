@@ -1,6 +1,6 @@
 // Every component in every state, for development. See app/AGENTS.md.
 import { memo, useMemo, useState, type ReactNode } from "react";
-import { FlatList, StyleSheet, View } from "react-native";
+import { FlatList, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { language, tr, translations } from "../../client/text.js";
 import chinese from "../../ui/zh-CN.json";
@@ -40,6 +40,7 @@ import {
   Tabs,
   Text,
   toast,
+  useBottom,
   useReducedMotion,
   type Theme,
   type Tone,
@@ -193,7 +194,9 @@ function Side({ title }: { title: string }) {
 }
 
 function Components() {
-  const [sheet, setSheet] = useState<"short" | "long" | "form" | "menu">();
+  const [sheet, setSheet] = useState<
+    "short" | "long" | "form" | "menu" | "float"
+  >();
   const [text, setText] = useState("");
   const [note, setNote] = useState("A field that grows\nwith its text");
   const [on, setOn] = useState(true);
@@ -494,6 +497,11 @@ function Components() {
             <Button id="menu" label="Menu" onPress={() => setSheet("menu")} />
           </MenuPlace>
           <Button
+            id="open-float"
+            label="Floating screen"
+            onPress={() => setSheet("float")}
+          />
+          <Button
             id="toast"
             label="Toast"
             onPress={() => toast(tr("Offline. Draft kept."))}
@@ -542,6 +550,7 @@ function Components() {
           </Rows>
         </Sheet>
       )}
+      {sheet === "float" && <Floating text={note} onClose={close} />}
       {sheet === "menu" && (
         <Sheet menu title="Menu" onClose={close}>
           <Rows>
@@ -594,6 +603,47 @@ function Components() {
   );
 }
 
+/** Another screen above this one, with a field that is always at its end. */
+function Floating(props: { text: string; onClose: () => void }) {
+  const bottom = useBottom();
+  const [text, setText] = useState(props.text);
+  return (
+    <Sheet
+      title="Floating screen"
+      onClose={props.onClose}
+      float={{
+        heading: (
+          <View style={styles.name}>
+            <Text kind="title" lines={1} style={styles.grow}>
+              A floating screen with a title that is too long for a phone
+            </Text>
+            <IconButton
+              id="float-toast"
+              label="Toast"
+              icon="link"
+              onPress={() => toast("Below the heading")}
+            />
+          </View>
+        ),
+      }}
+    >
+      <ScrollView style={styles.grow} contentContainerStyle={styles.row}>
+        <Markdown text={reply} />
+        <Markdown text={reply} />
+      </ScrollView>
+      <View style={[styles.side, { marginBottom: bottom }]}>
+        <Field
+          id="float-field"
+          label="Message"
+          multiline
+          value={text}
+          onChangeText={setText}
+        />
+      </View>
+    </Sheet>
+  );
+}
+
 const Flow = ({ children }: { children: ReactNode }) => (
   <View style={styles.flow}>{children}</View>
 );
@@ -640,6 +690,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     gap: 6,
   },
+  name: { flexDirection: "row", alignItems: "center" },
   side: { padding: 16, gap: 4 },
   flow: {
     flexDirection: "row",

@@ -42,21 +42,24 @@ type Open = (target: Target) => void;
 export function RunCardView(props: {
   id: string;
   card: Card;
-  /** Opens the details of the turn or of a job. */
+  /** What a press on the turn itself opens. */
   onOpen: Open;
+  /** Opens the details of a job, or of the turn for what has no line. */
+  onDetails: Open;
   /** Its public reply stands above it already. */
   previewAbove?: boolean;
   /** Buttons for what the user has to decide. */
   children?: ReactNode;
 }) {
   const styles = useStyles();
-  const { card, onOpen } = props;
+  const { card, onOpen, onDetails } = props;
   const { head, lines, subagents, jobs, preview } = card;
   return (
     <View testID={"run-" + props.id} style={styles.card}>
       <View>
         {/* Behind its texts, which a screen reader finds one by one. */}
         <Press
+          id={"open-" + props.id}
           tip={[head.label, ...lines.map((l) => l.text)]
             .filter(Boolean)
             .join("\n")}
@@ -73,13 +76,13 @@ export function RunCardView(props: {
         </View>
       </View>
       {subagents && (
-        <CardRows part={subagents} onMore={() => onOpen(card.open)} />
+        <CardRows part={subagents} onMore={() => onDetails(card.open)} />
       )}
       {jobs && (
         <CardRows
           part={jobs}
-          onOpen={onOpen}
-          onMore={() => onOpen(card.open)}
+          onOpen={onDetails}
+          onMore={() => onDetails(card.open)}
         />
       )}
       {preview && !props.previewAbove && (
@@ -180,6 +183,8 @@ export function OutcomeView(props: {
   return (
     <View testID={props.id}>
       <Press
+        // The card had the same. If it ends under the focus, the line has it.
+        id={"open-" + outcome.open.run}
         accessibilityRole="button"
         accessibilityLabel={[head.label, jobs].filter(Boolean).join(" · ")}
         onPress={() => onOpen(outcome.open)}

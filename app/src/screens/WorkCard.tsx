@@ -10,6 +10,7 @@ import { AppState } from "react-native";
 import { offersLive, work } from "../../../client/live.js";
 import type { Working } from "../../../client/transcript.js";
 import { useActions, useSession } from "../session";
+import { useFloating } from "../ui";
 import type { ListHandle } from "./ConversationList";
 import type { RowModel } from "./ConversationRow";
 import { WorkView } from "./RunCardView";
@@ -34,9 +35,11 @@ const apparent = () => AppState.currentState !== "background";
 
 /**
  * Ask the daemon what it does while a WorkCard is on the screen, and never
- * otherwise. Returns what to call when anything on the screen may have moved.
+ * otherwise. Only the console has one, and a project above it stops this.
+ * Returns what to call when anything on the screen may have moved.
  */
 export function useWatching(
+  main: boolean,
   rows: RowModel[],
   list: RefObject<ListHandle | null>,
   leaving: boolean,
@@ -44,19 +47,23 @@ export function useWatching(
   const { turns } = useActions();
   const reachable = useSession((s) => s.online && offersLive(s.state));
   const foreground = useSyncExternalStore(appears, apparent, apparent);
-  const active = reachable && foreground && !leaving;
+  const below = useFloating();
+  const active = reachable && foreground && !leaving && !below;
   const latest = useRef({ rows, active });
   latest.current = { rows, active };
   const look = useCallback(() => {
     const { rows, active } = latest.current;
+    if (!main) return;
     turns.watch(
       active &&
         rows.some(
           (row) => row.kind === "work" && list.current?.exposure(row.key),
         ),
     );
-  }, [turns, list]);
+  }, [main, turns, list]);
   useEffect(look, [look, rows, active]);
-  useEffect(() => () => turns.watch(false), [turns]);
+  useEffect(() => {
+    if (main) return () => turns.watch(false);
+  }, [main, turns]);
   return look;
 }

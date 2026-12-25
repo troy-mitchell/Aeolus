@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { connect, overflowing } from "./browser-client.mjs";
+import { connect, enter, openDrawer, overflowing } from "./browser-client.mjs";
 import { setup } from "./fixture.ts";
 
 // Conversation settings against a real daemon. Only lost responses, refusals,
@@ -51,6 +51,8 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
   const page = await browser.newPage({
     viewport: { width, height: 844 },
     colorScheme: theme,
+    // Inside a project of a narrow page only a finger opens the list.
+    hasTouch: width <= 800,
   });
   page.setDefaultTimeout(8000);
   const errors = [];
@@ -148,16 +150,12 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
       )
       .waitFor();
   const drawer = async () => {
-    if (width <= 800) await item("projects").click();
+    if (width <= 800) await openDrawer(page);
   };
   const visit = async (title = name) => {
     await drawer();
     await row(title).click();
-    // The heading of the page, not the row that was pressed.
-    await page
-      .getByRole("heading", { name: title, exact: true })
-      .first()
-      .waitFor();
+    await enter(page, title);
   };
   const closed = async () => {
     await page.keyboard.press("Escape");
@@ -394,7 +392,7 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
     await mark.waitFor();
     assert.equal(await mark.textContent(), "−");
     await row().click();
-    await page.getByRole("heading", { name, exact: true }).first().waitFor();
+    await enter(page, name);
     assert.equal(await entry.count(), 0);
     await item("more").click();
     await dialog.getByRole("button", { name: "Rotate session" }).waitFor();

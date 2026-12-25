@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
+import { enter } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { database, long } from "./conversation-data.mjs";
@@ -483,7 +484,8 @@ async function devices(served, token) {
   await master.text("Signed in until this tab closes").waitFor();
   // Whoever is locked out leaves nothing on the device.
   await peer.item("draft").fill("On a lost device");
-  assert((await next.local())[mine]);
+  // Another tab sees it a moment later.
+  await next.page.waitForFunction((key) => localStorage.getItem(key), mine);
   const current = (await next.local())["aeolus.device"].split(".")[1];
   const revoke = master.item("revoke-" + current);
   await revoke.click();
@@ -684,6 +686,7 @@ async function drafts(served, token) {
   // Only the tab in front is drawn, and a list at rest needs that.
   await two.page.bringToFront();
   await two.item("subject-history").click();
+  await enter(two.page);
   await two.item("entry-reply-history59").waitFor();
   await two.item("entries").evaluate((list) => list.scrollBy(0, -2345));
   await two.page.waitForTimeout(700);
@@ -703,6 +706,7 @@ async function drafts(served, token) {
   await one.item("subject-history").waitFor({ state: "detached" });
   await f.api("subjects/history/restore", {});
   await one.item("subject-history").click();
+  await enter(one.page);
   const late = await open(address);
   for (const s of [one, late]) {
     await s.page.bringToFront();
@@ -742,6 +746,7 @@ async function drafts(served, token) {
   assert.deepEqual(await remains(), everything);
   data.detach("passing", false);
   await one.item("subject-passing").click();
+  await enter(one.page);
   await shows(one, "Of the first");
   step("a detached conversation keeps its drafts and its reading place");
 
@@ -795,6 +800,10 @@ async function drafts(served, token) {
   assert.deepEqual(await one.local(), preferences);
   await three.signIn(token, true);
   await three.item("draft").fill("Of the remembered browser");
+  // It stores its reading place once it is drawn, and nothing after that.
+  await three.page.bringToFront();
+  await three.page.waitForFunction(() => localStorage.getItem("aeolus.places"));
+  await one.page.bringToFront();
   await one.page.reload();
   await one.item("draft").waitFor();
   await shows(one, "Of a tab with the token");
@@ -846,6 +855,7 @@ async function refusing(token) {
       await page.evaluate(() => (window.full = true));
       await item("draft").fill("Typed without room");
       await item("subject-history").click();
+      await enter(page);
       await item("entry-reply-history59").waitFor();
       await item("entries").evaluate((list) => list.scrollBy(0, -900));
       await page.waitForTimeout(700);
@@ -858,6 +868,7 @@ async function refusing(token) {
       );
       if (!blocked) assert.equal((await s.local())[mine], undefined);
       await item("subject-history").click();
+      await enter(page);
       await item(left[0]).waitFor();
       await page.waitForTimeout(400);
       await stays(s, left);

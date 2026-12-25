@@ -9,16 +9,10 @@ import {
 } from "react";
 import { View } from "react-native";
 import { LINE } from "../../../client/position.js";
-import { receipts } from "../../../client/reading.js";
 import { number, tr } from "../../../client/text.js";
-import {
-  transcript,
-  type Folded,
-  type Message,
-} from "../../../client/transcript.js";
+import type { Folded, Message } from "../../../client/transcript.js";
 import { usePlace } from "../place";
 import { useActions, useSession, type View as Session } from "../session";
-import type { Store } from "../storage";
 import {
   Badge,
   Button,
@@ -34,60 +28,40 @@ import { ConversationList, type ListHandle } from "./ConversationList";
 import { useOpening, usePosition } from "./ConversationPosition";
 import { useReading } from "./ConversationReading";
 import { Fold } from "./ConversationRow";
+import { useVisit, type Cursor } from "./ConversationVisits";
 import { useWatching } from "./WorkCard";
-
-/** What outlives a visit to another conversation, for one connection. */
-type Memory = {
-  pages: Map<string, ReturnType<typeof transcript>>;
-  reads: ReturnType<typeof receipts>;
-  /** The last request of open() that was shown. */
-  seq?: number;
-};
-const memories = new WeakMap<Store, Memory>();
-function remember(store: Store) {
-  let memory = memories.get(store);
-  if (!memory) {
-    memory = { pages: new Map(), reads: receipts() };
-    memories.set(store, memory);
-  }
-  return memory;
-}
 
 /** The console or a project: its messages and work, and the composer. */
 export function Conversation() {
   const styles = useStyles();
   const actions = useActions();
   const still = useReducedMotion();
-  const { above } = useRoom();
-  const { subject, entry, leaving } = usePlace();
-  const [memory] = useState(() => remember(actions.drafts));
-  const [pages] = useState(() => {
-    const pages = memory.pages.get(subject) ?? transcript();
-    memory.pages.set(subject, pages);
-    return pages;
-  });
-  const { reads } = memory;
+  const { subject, entry, leaving, floating } = usePlace();
+  const { above } = useRoom(floating);
+  const { memory, shared, own, handed } = useVisit(subject);
+  const { pages, reads, draft } = shared;
+  const cursor = useRef<Cursor>(handed?.cursor ?? { focused: false });
   const list = useRef<ListHandle>(null);
   // Folding and paging change the rows without a snapshot.
   const all = useSession((s) => s.fold);
   const [changes, changed] = useReducer((n: number) => n + 1, 0);
   const [room, setRoom] = useState(0);
   // It opens where the reader left it, unless something else was asked for.
-  const opened = useOpening(subject, pages);
+  const opened = useOpening(subject, pages, handed);
   const [reader, setReader] = useState(opened.reader);
   // Whether the list has left its end.
   const [left, setLeft] = useState(!!opened.start);
 
   // Page back to an entry before the rows are drawn.
   const shown = useMemo(() => {
-    if (!entry || entry.seq === memory.seq) return;
+    if (!entry || entry.seq <= memory.seq) return;
     memory.seq = entry.seq;
     const key = pages.show(actions.state(), subject, entry.id);
     if (key) return { key, seq: entry.seq };
   }, [entry]);
 
   // The rows on display stay while the reader is not at the end.
-  const display = useRef<Set<string>>(undefined);
+  const display = useRef(handed?.display);
   const select = useCallback(
     (s: Session) => pages.view(s.state, subject, display.current, reader),
     [pages, subject, changes, shown, reader],
@@ -99,6 +73,7 @@ export function Conversation() {
   const follow = useCallback((follows: boolean) => setLeft(!follows), []);
   const { seen, moved } = usePosition(
     subject,
+    own,
     list,
     { rows, news, last, end: !left },
     useCallback(
@@ -112,22 +87,18 @@ export function Conversation() {
   );
 
   const observe = useReading(reads, rows, list, leaving, seen);
-  const look = useWatching(rows, list, leaving);
+  const look = useWatching(subject === "main", rows, list, leaving);
   const move = useCallback(() => {
     observe();
     moved();
     look();
-  }, [observe, moved, look]);
+    // What still covers the place can go now.
+    if (!own.replaced && list.current?.steady())
+      for (const shown of [...shared.waiting]) shown();
+  }, [observe, moved, look, own, shared]);
   useLayoutEffect(() => {
     if (shown) reads.visit(entry?.visit ? shown.key : undefined);
   }, [shown]);
-  useLayoutEffect(
-    () => () => {
-      reads.leave();
-      pages.leave();
-    },
-    [reads, pages],
-  );
 
   const fold = useCallback(
     (row: Message | Folded) =>
@@ -151,6 +122,21 @@ export function Conversation() {
   const first = useRef(opened.first);
   if (!news.length) first.current = undefined;
   else first.current ??= news[0].id;
+  // For the full conversation that takes the place of this floating one.
+  useLayoutEffect(() => {
+    own.hand = () => {
+      const spot = list.current?.spot(() => true);
+      if (!spot) return;
+      const { id: key, end, ...place } = spot;
+      return {
+        start: end ? undefined : { key, ...place },
+        reader,
+        first: opened.first,
+        display: display.current,
+        cursor: cursor.current,
+      };
+    };
+  });
   const next = news.find(({ id }) => id === first.current);
   const pressed = useRef<string>(undefined);
   function jump() {
@@ -178,6 +164,7 @@ export function Conversation() {
             rows={rows}
             shown={shown}
             start={opened.start}
+            instant={!!handed}
             unseen={news}
             onFollow={follow}
             onMove={move}
@@ -216,7 +203,12 @@ export function Conversation() {
           </Presence>
         </View>
       </Fold.Provider>
-      <Composer room={room} onSent={() => list.current?.end()} />
+      <Composer
+        room={room}
+        draft={draft}
+        cursor={cursor}
+        onSent={() => list.current?.end()}
+      />
     </View>
   );
 }

@@ -7,7 +7,11 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { settled as shown } from "../../tests/browser-client.mjs";
+import {
+  enter,
+  openDrawer,
+  settled as shown,
+} from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { database, liveReply, long, turn } from "./conversation-data.mjs";
@@ -102,9 +106,16 @@ async function client(
     },
     gone: (id) => item(id).waitFor({ state: "detached" }),
     hash: () => page.evaluate(() => location.hash),
+    async drawer() {
+      if (!phone) return;
+      await openDrawer(page);
+      await item("hide-projects").waitFor();
+    },
+    /** Show a page or a project in full, from wherever this is. */
     async choose(id) {
-      if (phone) await item("projects").click();
+      await ui.drawer();
       await item("panel-left").getByTestId(id).click();
+      await enter(page);
       await item("leaving").waitFor({ state: "detached" });
     },
     /** The first row on the screen and where it is. */
@@ -418,8 +429,7 @@ const cases = {
     const { page, item } = ui;
     await ui.choose("subject-notes");
     const panel = item("panel-left");
-    await item("projects").click();
-    await panel.waitFor();
+    await ui.drawer();
     await ui.back();
     await panel.waitFor({ state: "hidden" });
     await ui.title("Field notes");
@@ -462,7 +472,7 @@ const cases = {
     await ui.settled();
     await ui.scroll(-900);
     const place = await ui.place();
-    await item("projects").click();
+    await ui.drawer();
     await item("usage-link").click();
     await item("usage").waitFor();
     assert.equal(await ui.hash(), "#project/notes");
@@ -526,8 +536,12 @@ const cases = {
     await page.touchscreen.tap(open[0] + 22, open[1] + 22);
     await item("panel-left").waitFor({ state: "hidden" });
 
-    // The name opens the settings, with room for a finger.
+    // Inside a project the way back has its place.
     await ui.choose("subject-notes");
+    assert.equal(await item("projects").count(), 0);
+    assert.deepEqual(await spot("back"), open);
+
+    // The name opens the settings, with room for a finger.
     const name = await item("conversation").boundingBox();
     assert(name.height >= 44 && name.width >= 80);
     await page.touchscreen.tap(name.x + 20, name.y + name.height / 2);
@@ -595,7 +609,9 @@ const cases = {
         return window.painted;
       });
     };
-    await item("projects").click();
+    // From one project to another. From the console one would float.
+    await ui.choose("subject-other");
+    await ui.drawer();
     await page.waitForTimeout(500);
     const chosen = await frames(() => item("subject-notes").click());
     const named = chosen.findIndex((p) => p.title === "Field notes");
@@ -625,7 +641,7 @@ const cases = {
     assert(Math.max(...rising.map((p) => p.x)) > 2);
 
     // The same for a press beside it.
-    await item("projects").click();
+    await ui.drawer();
     await page.waitForTimeout(500);
     const closed = await frames(() => page.touchscreen.tap(370, 500));
     assert(new Set(closed.map((p) => Math.round(p.drawer))).size >= 5);
@@ -650,7 +666,8 @@ const cases = {
 
     // Reduced motion shows the next place at once.
     const still = await client("motion");
-    await still.item("projects").click();
+    await still.choose("subject-other");
+    await still.drawer();
     await still.item("subject-notes").click();
     assert.equal(await still.item("leaving").count(), 0);
     await still.close();
@@ -682,14 +699,16 @@ const cases = {
           const { x, y, width, height } = node.getBoundingClientRect();
           return [x, y, width, height];
         };
-        const badge = at("projects-badge");
+        const [button, badge] = ["", "-badge"].map(
+          (part) => at("projects" + part) ?? at("back" + part),
+        );
         return {
-          label: at("projects").ariaLabel,
+          label: button.ariaLabel,
           badge: badge?.textContent,
           color: badge ? getComputedStyle(badge).backgroundColor : undefined,
           title: document.title,
           icon: document.querySelector("link[rel=icon]").getAttribute("href"),
-          places: [box(at("projects")), box(at("title"))],
+          places: [box(button), box(at("title"))],
         };
       });
     const before = new Map();
@@ -697,14 +716,17 @@ const cases = {
     const amber = "rgb(162, 91, 7)";
     const gray = "rgb(104, 104, 110)";
     /** Every tab says this and nothing in its header has moved. */
-    async function all(label, badge, color) {
+    async function all(text, badge, color) {
       for (const [ui, name] of names) {
+        // Inside a project the way back counts what waits elsewhere.
+        const label =
+          name === "Aeolus" ? text : text.replace("Projects", "Back");
         const title = badge ? `(${badge}) ${name}` : name;
         await ui.page.waitForFunction((t) => document.title === t, title);
         await ui.page.waitForFunction(
           (label) =>
-            document.querySelector("[data-testid=projects]").ariaLabel ===
-            label,
+            document.querySelector("[data-testid=projects], [data-testid=back]")
+              .ariaLabel === label,
           label,
         );
         assert.deepEqual(await look(ui), {
@@ -755,11 +777,17 @@ const cases = {
     await page.screenshot({ path: screenshots + "/navigation-waiting.png" });
 
     // The badge is a part of the button and answers like it.
-    const { x, y, width, height } = await item("projects-badge").boundingBox();
+    const { x, y, width, height } = await item("back-badge").boundingBox();
     const [bx, by, bw, bh] = before.get(phone).places[0];
     assert(x >= bx && y >= by && x + width <= bx + bw && y + height <= by + bh);
     await page.touchscreen.tap(x + width / 2, y + height / 2);
-    await item("panel-left").waitFor();
+    const stands = async (ui, name) => {
+      names.set(ui, name);
+      before.set(ui, await look(ui));
+    };
+    await phone.title("Console");
+    await stands(phone, "Aeolus");
+    await phone.drawer();
     assert.equal(
       await item("group-inbox").getAttribute("aria-label"),
       "Inbox 2",
@@ -784,10 +812,10 @@ const cases = {
 
     // Reading one leaves the other, and reading both leaves nothing.
     await phone.choose("notice-reply-seen");
+    await stands(phone, "Field notes · Aeolus");
     await all("Projects, 1 unread", "1", gray);
     await phone.choose("notice-" + answered.id);
-    names.set(phone, "Reader · Aeolus");
-    before.set(phone, await look(phone));
+    await stands(phone, "Reader · Aeolus");
     await all("Projects");
 
     // A long list has a short number, and the panel the whole one.

@@ -126,6 +126,8 @@ export function ConversationList(props: {
   shown?: { key: string; seq: number };
   /** Where to open it instead of at the end, if the row is there. */
   start?: Place;
+  /** It takes the place of a list with the same rows, which fades itself. */
+  instant?: boolean;
   /** The rows of new messages that the reader has not seen. */
   unseen: { row: string }[];
   /** Whether the list follows the end, whenever it changes. */
@@ -377,7 +379,8 @@ export function ConversationList(props: {
       }
       if (!settled) {
         settled = true;
-        move(visible, 1, "appear");
+        if (latest.current.instant) visible.setValue(1);
+        else move(visible, 1, "appear");
       }
       check();
       latest.current.onMove();

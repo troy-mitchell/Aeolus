@@ -324,6 +324,9 @@ test("a folded turn shows a short excerpt and hides what must be read first", ()
     open[1].actions.map((a: any) => a.key),
     ["read"],
   );
+  // A press on the line opens the project at this reply. Its request unfolds.
+  assert.deepEqual(reply.open, { id: "p", entry: "reply" });
+  assert.equal(ask.open, undefined);
   // A project shows its own text without folds or links.
   assert.equal(talk.view(state, "p").rows[1].folded, false);
   assert.equal(talk.view(state, "p").rows[1].source, undefined);

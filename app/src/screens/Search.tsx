@@ -97,7 +97,7 @@ export function Search({ close }: { close: () => void }) {
 }
 
 const ResultRow = memo(function ResultRow({ result }: { result: Result }) {
-  const { open, show } = useActions();
+  const { peek, show } = useActions();
   const { key, kind, title, text, open: place } = result;
   return (
     <Row
@@ -115,7 +115,7 @@ const ResultRow = memo(function ResultRow({ result }: { result: Result }) {
       onPress={() =>
         kind === "archived"
           ? show("ArchivedConversation", { subject: place.id })
-          : open(place.id, place.entry)
+          : peek(place.id, place.entry)
       }
     />
   );

@@ -97,11 +97,19 @@ closes it. A tablet or a phone on its side can show the panels permanently.
 The left button also shows how many decisions and unread replies wait for you.
 The number is amber while a decision is among them and gray for replies alone.
 
-The inbox and the settings have an arrow in place of the left button. It
-leads back to where you were, and so does the back action of the phone. That
-one closes what is open first and passes the places you came from. On the
-console it leaves the app. A page to which you return continues where you left
-it, and so does [a conversation](#read-and-write-in-a-conversation).
+A project that you select on the console opens above it. A strip of the console
+stays visible at the top. You read and write there as in the full view. Tap the
+strip or **Close**, swipe down on the heading or use the back action of the
+phone to return. The console is where you left it. **Open fully**, the arrow in
+the heading, gives the project the whole screen at the same line and with your
+draft.
+
+A project in the full view, the inbox and the settings have an arrow in place
+of the left button. It leads back to where you were, and so does the back
+action of the phone. Swipe from the left edge to open your projects there. The
+back action closes what is open first and passes the places you came from. On
+the console it leaves the app. A page to which you return continues where you
+left it, and so does [a conversation](#read-and-write-in-a-conversation).
 
 **Settings** also holds the appearance and the language. The app follows the
 phone's light or dark mode and the daemon's language until you choose.
@@ -137,15 +145,16 @@ new messages there. Tap it once for the first of them and again for the end.
 **Earlier messages** at the top loads more.
 
 On the console, the turns of your projects are folded to two lines: the
-request, and the result or the current state. Tap either of them or the arrow
-to unfold or fold the turn. **Fold all** and **Unfold all** in **Actions**
-change every turn and keep your place. The name beside the request opens the
-same message in its project.
+request, and the result or the current state. Tap the request or the arrow to
+unfold or fold the turn. Tap the result to read the whole reply in its project.
+**Fold all** and **Unfold all** in **Actions** change every turn and keep your
+place. The name beside the request opens the same message in its project.
 
 A running turn is a card with one line each for its state, its latest update
-and what it does now or waits for. Its subagents or jobs follow, one line
-each. Tap the card or a job to open the details. A turn that is over leaves
-one line with its state. [Follow a turn](web.md#follow-a-turn) explains them.
+and what it does now or waits for. Its subagents or jobs follow, one line each.
+Tap the card to open the project, and tap it there to open the details. A
+subagent or a job opens its details everywhere. A turn that is over leaves one
+line with its state. [Follow a turn](web.md#follow-a-turn) explains them.
 
 A reply counts as read once you have scrolled from its beginning to its
 end and paused there for 300 ms, with nothing covering the conversation.
@@ -176,6 +185,9 @@ While a project works, more buttons can stand beside the send button:
 | **Interrupt** | The current step stops and the client reads your message. |
 | **Stop and send** | The client no longer accepts input. It stops, then your message runs next. |
 | **End turn and send** | The same, but unfinished background work of the client also stops. The app asks first. |
+
+As long as you have written nothing, the send button shows a square instead and
+stops the task. The app asks first. The console has no such button.
 
 A waiting message can offer **End turn and send now**. The [browser
 guide](web.md#work-with-conversations) describes these actions in detail.
@@ -257,8 +269,9 @@ starts a new native session at the next idle point and asks you first.
 ### Archive a conversation
 
 Open the project and select **Archive conversation** in **Actions** or in its
-settings. It leaves the list at once. Select **Undo** in the message to take it
-back. Aeolus does the same by itself
+settings. While the project floats above the console, press its name for the
+settings. The conversation leaves the list at once. Select **Undo** in the
+message to take it back. Aeolus does the same by itself
 [after 30 days without activity](configuration.md#archive-old-conversations).
 **Settings → General** shows the number of days.
 
@@ -283,13 +296,14 @@ deleted the conversation on another device.
 ## Activity and usage
 
 The panel on the right shows the current work of all projects, or of the
-project that is open. Each card shows the latest progress with the
-subagents and workers below it. Turns that wait follow with their reason.
-Press a card or a row to open its details:
-the task, times, tool calls and the result as far as they are known. The
-details follow the attempt while it runs. If another attempt replaces it,
-a note says so. Close the details and open the current card.
-**Open conversation** leads to the request that the attempt works on.
+project that is open. Each card shows the latest progress with the subagents
+and workers below it. Turns that wait follow with their reason. Press a card to
+open the project, or its details if you are in that project already. A row for
+a subagent or a job always opens the details: the task, times, tool calls and
+the result as far as they are known. The details follow the attempt while it
+runs. If another attempt replaces it, a note says so. Close the details and
+open the current card. **Open conversation** leads to the request that the
+attempt works on.
 
 **Activity history**, the clock at the top of the panel, lists the latest 20
 runs. **Earlier runs** at its end adds more. The same list is in the menu of

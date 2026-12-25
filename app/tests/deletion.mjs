@@ -316,7 +316,11 @@ async function scenario(options) {
   }
   await capture("deleted");
   assert.equal(await texts(), "Private draft,Kept draft");
-  assert(!JSON.stringify(await other.stored()).includes(question.id));
+  // The console writes its own place down again once it stands still.
+  await other.page.waitForFunction(
+    (id) => !JSON.stringify(Object.entries(sessionStorage)).includes(id),
+    question.id,
+  );
   if (phone) await page.keyboard.press("Escape");
   await page.goBack().catch(() => {});
   await page.waitForTimeout(100);

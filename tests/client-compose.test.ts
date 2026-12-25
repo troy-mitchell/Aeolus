@@ -315,3 +315,68 @@ test("labels follow the interface language and names stay as they are", (t) => {
   assert.match(web.compose(project(), "p", true).placeholder, / Parser…$/);
   assert.match(web.compose(project(), "main", true).placeholder, /项目/);
 });
+
+test("without a draft the button stops a turn that runs, and names it", () => {
+  const stop = (run: object, id = "p", online = true) =>
+    JSON.parse(
+      JSON.stringify(
+        web.compose(project(run), id, online).stop ?? "nothing to stop",
+      ),
+    );
+  assert.deepEqual(stop({ text: "Fix\nthe parser" }), {
+    label: "Stop task",
+    danger: true,
+    request: {
+      path: "runs/r/cancel",
+      body: { expectedAttempt: "a", expectedStatus: "running" },
+      confirm: { title: "Stop task “Parser”?", text: "Fix the parser" },
+    },
+  });
+  // A turn that waits, also for its executor, ends in the same way.
+  for (const status of ["queued", "waiting", "waiting_quota", "delegated"])
+    assert.deepEqual(stop({ status, attempt: null }).request.body, {
+      expectedAttempt: null,
+      expectedStatus: status,
+    });
+  for (const [run, id, online] of [
+    [{ status: "done" }],
+    // It stops already.
+    [{ cancel: { at: 1 } }],
+    // Nobody knows whether its processes still work.
+    [{ status: "uncertain" }],
+    [{}, "p", false],
+    // The console has no such button.
+    [{ subject: "main" }, "main"],
+  ] as [object, string?, boolean?][])
+    assert.equal(stop(run, id, online), "nothing to stop");
+});
+
+test("Ctrl+X without a draft runs a held message next and else stops the turn", () => {
+  const held = {
+    inputs: [{ id: "one", status: "held" }],
+    entries: [{ id: "one", inputId: "one", subject: "p", run: "r" }],
+  };
+  const press = (state: any, id = "p") => web.bare(state, id);
+  assert.equal(press(project()).request.path, "runs/r/cancel");
+  const next = press(project(closed, held));
+  assert.deepEqual(JSON.parse(JSON.stringify(next)), {
+    label: "End turn and send now",
+    danger: true,
+    request: {
+      path: "subjects/p/send",
+      body: { mode: "endAndSend", expectedRun: "r", expectedAttempt: "a" },
+      confirm: ENDING,
+    },
+  });
+  // The button still stops the run then, like X in the terminal.
+  const { stop } = web.compose(project(closed, held), "p", true);
+  assert.equal(stop.label, "Stop task");
+  // Nothing waits, or the client offers no end of the turn.
+  for (const [run, state] of [
+    [closed, {}],
+    [{}, held],
+  ])
+    assert.equal(press(project(run, state)).label, "Stop task");
+  assert.equal(press(project({ status: "uncertain" })), undefined);
+  assert.equal(press(project({ subject: "main" }, held), "main"), undefined);
+});

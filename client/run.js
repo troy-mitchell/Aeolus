@@ -393,6 +393,17 @@ export function actions(state, run) {
 }
 
 /**
+ * What ends the turn that a conversation works on. Undefined for a turn that
+ * already stops and for one that needs a review instead.
+ * @param {State} state
+ * @param {Run | undefined} run
+ */
+export function stop(state, run) {
+  const action = run && runAction(state, run);
+  return action?.key === "cancel" ? action : undefined;
+}
+
+/**
  * The conversation of a run, at the last request that its turn works on.
  * @param {State} state
  * @param {Run} run

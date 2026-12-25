@@ -17,6 +17,7 @@ import {
 import { docked } from "../ui/sizes";
 import { useColors } from "../ui/theme";
 import type { Keys } from "./ConversationDevice";
+import type { Cursor } from "./ConversationVisits";
 
 // react-native-web ignores maintainVisibleContentPosition. Do the same here:
 // remember where the held child was in the content and scroll by the
@@ -181,10 +182,19 @@ export const useKeys = ({
 });
 export const resume = (field: TextInputInstance | null) =>
   (field as unknown as HTMLElement | null)?.focus({ preventScroll: true });
+export function carry(
+  field: TextInputInstance | null,
+  { focused, selection }: Cursor,
+) {
+  const node = field as unknown as HTMLTextAreaElement | null;
+  if (selection) node?.setSelectionRange(selection.start, selection.end);
+  // The other one goes in the same moment and gives the focus back first.
+  if (focused) queueMicrotask(() => resume(field));
+}
 
-export function useRoom() {
+export function useRoom(floating?: boolean) {
   const { width, height } = useWindowDimensions();
-  if (width < docked.left) return { above: 16, below: 12 };
+  if (floating || width < docked.left) return { above: 16, below: 12 };
   return { above: Math.max(16, Math.min(44, height * 0.052)), below: 28 };
 }
 export function useFrame() {

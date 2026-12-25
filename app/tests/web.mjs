@@ -160,6 +160,72 @@ async function choices(page, item, phone, capture) {
   await behind(page, "level", "max");
 }
 
+/** A screen above the one it was opened from, and every way to close it. */
+async function floating(page, item, phone, capture, swipe) {
+  const { width, height } = page.viewportSize();
+  const float = item("float");
+  const gone = () => float.waitFor({ state: "detached" });
+  async function open() {
+    await item("open-float").click();
+    await float.waitFor();
+    const [place] = await boxes(page, choice("float"));
+    assert(near(place.right, width) && near(place.bottom, height));
+    if (!phone) assert.equal(place.width, 640);
+    // The header of the screen stays, or a strip of it.
+    assert(phone ? place.y > 30 && place.y < 70 : near(place.y, 56), place.y);
+    return place;
+  }
+  const { x, y } = await open();
+  assert.equal(x, phone ? 0 : width - 640);
+  await page.getByRole("dialog", { name: "Floating screen" }).waitFor();
+  // What it shows scrolls inside and its field stays at the end.
+  const [field] = await boxes(page, choice("float-field"));
+  assert(field.bottom <= height && field.bottom > height - 40);
+  await capture("float");
+  await item("float-toast").click();
+  const message = page.getByText("Below the heading");
+  await message.waitFor();
+  const [toast, close] = [
+    await message.boundingBox(),
+    await item("close").boundingBox(),
+  ];
+  assert(toast.y > close.y + close.height, "The message covers the heading");
+  assert(toast.y + toast.height < field.y, "The message covers the field");
+  assert(toast.x >= x, "The message is not above the floating screen");
+  await message.click();
+  // Only a script can open a question while the float covers its button.
+  await item("float-field").focus();
+  await item("ask").dispatchEvent("click");
+  await item("confirm").waitFor();
+  assert.equal(
+    await float.evaluate((node) => !!node.closest("[inert]")),
+    true,
+    "The question leaves the floating screen alone",
+  );
+  await page.keyboard.press("Escape");
+  await item("confirm").waitFor({ state: "detached" });
+  assert.equal(await focused(page, "id"), "float-field");
+  await page.keyboard.press("Escape");
+  await gone();
+  assert.equal(await focused(page, "id"), "open-float");
+  await page.getByText("false", { exact: true }).click();
+  await open();
+  await item("close").click();
+  await gone();
+  await open();
+  if (phone) await page.touchscreen.tap(width / 2, y / 2);
+  else await page.mouse.click(x / 2, height / 2);
+  await gone();
+  if (!phone) return;
+  // The content keeps its own gesture. The heading drags.
+  await open();
+  await swipe(195, 600, 195, 780);
+  await page.waitForTimeout(300);
+  await float.waitFor();
+  await swipe(150, y + 24, 150, y + 260);
+  await gone();
+}
+
 /** What a change shows on its way, with a clock that only this test moves. */
 async function motion(address) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -247,6 +313,20 @@ async function motion(address) {
       await wait(400);
       assert.equal((await look(part))[opacity], 1);
     }
+    // A floating screen shows itself at once and comes the last part of the way.
+    const float = item("float");
+    await item("open-float").click();
+    const first = await look(float);
+    await wait(50);
+    const between = await look(float);
+    await wait(400);
+    const rest = await look(float);
+    assert.equal(first[opacity], 1);
+    assert(near(first[y] - rest[y], allowed ? 96 : 0), `from ${first[y]}`);
+    assert.equal(between[y] > rest[y] && between[y] < first[y], allowed);
+    await page.keyboard.press("Escape");
+    await wait(400);
+    await float.waitFor({ state: "detached" });
     await item("closed").click();
     await item("closed-content").waitFor({ state: "detached" });
     await item("tab-general").click();
@@ -255,7 +335,9 @@ async function motion(address) {
     await wait(400);
   }
   await page.close();
-  console.log("ok a choice, a fold, a tab and a meter move only if allowed");
+  console.log(
+    "ok choices, folds, tabs, meters and sheets move only if allowed",
+  );
 }
 
 /** What a mouse finds on every control and every text. */
@@ -547,6 +629,7 @@ try {
     await capture("long-sheet");
     await item("done").click();
     await gone("close");
+    await floating(page, item, phone, capture, swipe);
     // Escape in a field closes the sheet and leaves what is below it.
     await item("form").click();
     await item("sheet-first").fill("text");
