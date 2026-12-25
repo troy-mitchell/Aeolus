@@ -239,9 +239,9 @@ const cases = {
     await direct.title("Release checks");
     await direct.settled();
     // The arrow of a page works without a way that led there.
-    await direct.choose("usage-link");
+    await direct.choose("group-inbox");
     await direct.page.reload();
-    await direct.title("Usage");
+    await direct.title("Inbox");
     await direct.item("back").click();
     await direct.title("Release checks");
     await direct.close();
@@ -252,6 +252,36 @@ const cases = {
     assert.equal(await page2.hash(), "");
     await page2.close();
     ok("an address opens its place or the console");
+
+    // Usage was a page with an address. That one now opens the console with
+    // the usage above it, and is not an address that anything returns to.
+    for (const width of [390, 1360]) {
+      const usage = await client("address", { width, hash: "#usage" });
+      await usage.item("usage").waitFor();
+      await usage.title("Console");
+      assert.equal(await usage.hash(), "");
+      await usage.back();
+      await usage.gone("usage");
+      await usage.title("Console");
+      assert.equal(await usage.hash(), "");
+      await usage.back();
+      assert.equal(usage.page.url(), "about:blank");
+      await usage.page.goForward();
+      await usage.title("Console");
+      assert.equal(await usage.item("usage").count(), 0);
+      // The same address in an app that is already open.
+      await usage.choose("subject-notes");
+      await usage.page.evaluate(() => (location.hash = "#usage"));
+      await usage.item("usage").waitFor();
+      await usage.title("Console");
+      assert.equal(await usage.hash(), "");
+      await usage.item("close").click();
+      await usage.gone("usage");
+      await usage.back();
+      await usage.title("Field notes");
+      await usage.close();
+    }
+    ok("the former address of the usage opens it above the console");
   },
 
   /** What covers the screen closes first and leaves no step behind. */
@@ -299,6 +329,20 @@ const cases = {
       assert.equal(await ui.hash(), "#project/notes");
       await ui.title("Field notes");
     }
+
+    // The usage opens above any place and leaves it where it was.
+    await ui.settled();
+    await ui.scroll(-900);
+    const place = await ui.place();
+    await item("projects").click();
+    await item("usage-link").click();
+    await item("usage").waitFor();
+    assert.equal(await ui.hash(), "#project/notes");
+    await panel.waitFor({ state: "hidden" });
+    await ui.back();
+    await ui.gone("usage");
+    await ui.title("Field notes");
+    near(await ui.place(), place, "the text behind the usage");
 
     // A question above a sheet: one step for each of them.
     await item("more").click();

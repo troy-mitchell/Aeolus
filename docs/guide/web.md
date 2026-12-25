@@ -29,10 +29,9 @@ On a wide screen, hide either panel with the button in its upper corner to
 give the conversation more space. The browser remembers it. The same button
 in the header brings the panel back.
 On a phone, use the left and right header buttons. Swipe the panel toward
-its edge, tap outside it or press Esc to close it. The inbox, the usage and
-the settings have an arrow back in place of the left button. A sheet, a drawer
-or a text selection pauses automatic reading. The interface respects
-reduced motion.
+its edge, tap outside it or press Esc to close it. The inbox and the settings
+have an arrow back in place of the left button. A sheet, a drawer or a text
+selection pauses automatic reading. The interface respects reduced motion.
 
 Open **Settings → Environment** to see the running daemon's local checks
 for Fast, architects and optional executors. A check that failed names its
@@ -279,9 +278,8 @@ token again. Keep the variable out of shell profiles and service settings.
   leaves its underlying work intact. A **Quiet** reminder appears on the
   running project. Open it to inspect the step or use **Dismiss reminder**
   to clear that reminder while the project continues.
-- **Usage** displays enabled architects, model groups, executor accounts
-  and platforms. Refresh a card or use Refresh all. A provider refresh
-  can update several groups at once. Missing observations are unavailable.
+- **Usage** opens from the left panel and from the
+  [bars in the header](#see-what-is-left) of the console.
 - **Settings** stores [browser preferences](configuration.md#browser-preferences).
   Choose **General** for appearance, language and sign-out.
   About shows daemon version and commit, links to the repository and
@@ -291,6 +289,37 @@ After a lost connection, review the latest state before sending again.
 Reconnecting fetches state without replaying writes. Keep an uncertain
 draft unchanged to reuse its request identity. A different question
 requires an explicit new answer. Signing out clears unsent tab drafts.
+
+## See what is left
+
+The header of the console has one bar for the architects and one for the
+executor accounts. Each segment is one architect or account and is as full
+as its tightest limit. The number is their average.
+
+| Segment | Meaning |
+| --- | --- |
+| Gray | Enough is left |
+| Amber | 20% or less is left |
+| Empty with a red frame | Nothing is left, or the account takes no new work |
+| Empty with a dashed frame | Unknown, needs setup or the check failed. It does not count in the average |
+| Pale | Do not rely on it: the page is offline, has had no answer for five minutes, or the daemon could not check this one |
+
+A wide window also shows the time until the first limit of a low architect
+resets. An account without a limit has no segment. Without executors there is
+one bar, and without
+[usage checks](configuration.md#enable-built-in-modules) there is none.
+
+Press the bars, or **Usage** in the left panel, to open the details above the
+page you are on. They start with one line for each role: what is left, how
+many can start work and the next reset. Below is one row for each architect and
+account with its tightest limit. Press a row to see all its periods, budgets
+and balances and to refresh only this one. **Refresh all** reads everything.
+A provider refresh can update several groups at once. Executor platforms
+appear only while one of them or one of its models takes no work.
+
+The page checks by itself, every two minutes while the console is visible and
+every half minute while the details are open. It never does so in a hidden tab
+or offline. If such a check fails, the last numbers stay.
 
 ## Configure a conversation
 

@@ -904,9 +904,6 @@ async function scenario(options) {
     await gone("action-new");
   }
   await drawer();
-  await item("usage-link").click();
-  await heading(tr("Usage"));
-  await drawer();
   await item("main-link").click();
   await heading(tr("Console"));
   await drawer();
@@ -917,7 +914,12 @@ async function scenario(options) {
     scheme === "dark" ? "light" : "dark",
   );
   await item("theme").click();
-  if (phone) await back();
+  // The usage opens above the place that is open.
+  await item("usage-link").click();
+  await item("usage").waitFor();
+  await heading(tr("Console"));
+  await back();
+  await gone("usage");
 
   // Without a connection the switch waits, and a failed answer stays.
   if (name === "phone") {

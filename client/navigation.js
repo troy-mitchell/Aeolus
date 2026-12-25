@@ -1,6 +1,6 @@
 // What surrounds the open conversation: the project drawer, the header, the
-// Actions menu and the activity cards. `page` is "chat", "inbox", "usage"
-// or "settings", and `id` counts only on the chat page.
+// Actions menu and the activity cards. `page` is "chat", "inbox" or
+// "settings", and `id` counts only on the chat page.
 import { marks, supported } from "./delegation.js";
 import { deletable } from "./deletion.js";
 import {
@@ -106,9 +106,7 @@ export function header(state, page, id) {
       ? title(state, id)
       : page === "inbox"
         ? tr("Inbox")
-        : page === "usage"
-          ? tr("Usage")
-          : tr("Settings");
+        : tr("Settings");
   return {
     title: name,
     crumb: folder(subject?.cwd),
@@ -124,7 +122,13 @@ const running = (state, id) =>
     (r) => id === "main" || r.subject === id,
   );
 
-/** @param {State} state @param {string} page @param {string} id @returns {Link[]} */
+/**
+ * The usage opens above the place that is open. The others are places.
+ * @param {State} state
+ * @param {string} page
+ * @param {string} id
+ * @returns {Link[]}
+ */
 export function links(state, page, id) {
   const main = page === "chat" && id === "main";
   const all = [
@@ -133,7 +137,7 @@ export function links(state, page, id) {
       key: "usage",
       label: tr("Usage"),
       icon: "usage",
-      current: page === "usage",
+      current: false,
     },
     {
       key: "settings",

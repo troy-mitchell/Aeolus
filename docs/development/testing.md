@@ -509,11 +509,11 @@ phone's form for an address, which only an export with
 | --- | --- |
 | `access.mjs` | Browser sign-in: tabs, a remembered browser, expiry, revocation, slow and refused answers, state left by the earlier page and a listener without sign-in |
 | `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, the three appearances, a lost revocation and the daemon's checks after a reconnect |
-| `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, work that fades in and out of the panel, clocks without a snapshot and one usage check at a time |
+| `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, work that fades in and out of the panel, clocks without a snapshot, the usage bars in every painted frame while the first answer arrives, each usage check while they are visible, hidden or offline, and the height of the usage on a phone |
 | `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, both edges of a running card while its updates, tools, subagents and jobs change, the reader's place while all turns fold, read receipts, what fades in and what does not, touch targets for short send labels, sends, lost answers and drafts. A third argument names the cases to run |
 | `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings, the actions and search: lost, late and refused answers, the keyboard, names, touch sizes and overflow at every screenshot, and every painted frame while a sheet changes its height or replaces another |
 | `deletion.mjs` | Deleting a conversation from the actions and the settings on two devices: both lists, the checkbox, blocked, changed, offline and lost, one request ID across a new process, the return to the console, what each device stores afterwards and an older daemon. A third argument names the views to run |
-| `navigation.mjs` | The header, the way back, the browser's history and addresses, the place in a text after a return, and every painted frame while a drawer closes and the next place appears. A third argument names the cases to run |
+| `navigation.mjs` | The header, the way back, the browser's history and addresses, also a former one, the place in a text after a return, and every painted frame while a drawer closes and the next place appears. A third argument names the cases to run |
 
 ```sh
 (cd app && EXPO_PUBLIC_AEOLUS_ADDRESS=1 node_modules/.bin/expo export \
@@ -635,7 +635,7 @@ remembered browser until a copy of its profile is refused.
 The browser script checks native child rows at phone and desktop widths.
 It also runs [workspace scenarios](../../tests/browser-workspace.mjs) for
 both themes, the width of each panel, hiding a panel and its movement, drawers,
-the search, the settings, the quota page and attempt replacement. They follow
+the search, the settings, the usage sheet and attempt replacement. They follow
 the keyboard focus through all of it, also with a project that changes its
 group.
 The [reading scenarios](../../tests/browser-reading.mjs) scroll a reply

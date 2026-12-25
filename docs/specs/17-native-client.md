@@ -94,7 +94,7 @@ has used before. Keep them, or a user is signed out or loses a draft.
 
 A header holds the project drawer on the left and activity on the right. The
 name of a project between them opens its settings. While the left panel is a
-drawer, the inbox, the usage and the settings have an arrow back in its place.
+drawer, the inbox and the settings have an arrow back in its place.
 Dialogs are sheets, and the composer stays above the keyboard. A swipe from
 the edge opens a drawer and a swipe back closes it. A swipe down closes a
 sheet. From 800 points of width a sheet is a dialog, and the actions open below
@@ -111,9 +111,12 @@ names the places and keeps the way:
   the way, a link to one of its messages does not. The back action leaves the
   app only from the console.
 - A browser uses its own history with one step for each place. Its address is
-  empty for the console, `#inbox`, `#usage`, `#settings` or `#project/` with
-  the ID. The listener never receives it. What covers the screen is one more
-  step, which disappears when it closes.
+  empty for the console, `#inbox`, `#settings` or `#project/` with the ID. The
+  listener never receives it. What covers the screen is one more step, which
+  disappears when it closes.
+- The usage had the address `#usage` while it was a page. The page still opens
+  the console with the usage above it for this address and replaces it at once,
+  before a form or a sheet adds a step to it.
 - A page that is loaded again opens the same place, also when the daemon refused
   its token in between. Signing out or another daemon starts at the console, and
   so does an address whose project is gone.
@@ -160,6 +163,46 @@ their reason. Its number counts only the turns at work.
 
 A question before something stops names it. Its buttons are **Back** and the
 action itself.
+
+The header of the console shows [what is left](../guide/web.md#see-what-is-left)
+in at most two bars, one for the enabled architects and one for the executor
+accounts. [One module](../../client/usage.js) decides what they show:
+
+- A segment is what an architect or an account has left in its tightest limit.
+  Of several budgets of an account the best one counts, and one that takes no
+  new work counts as nothing. If a client counts model families separately, the
+  windows of the pinned model count, else the tightest family.
+- The average holds only known shares. Never put a source that is unknown,
+  failed or without a limit into it. Never add or convert currencies.
+- The next reset is the first one of a limit with 20 percent or less left.
+- A pale number is one not to rely on. That is every number while the client
+  is offline or has had no answer for five minutes, an account that the daemon
+  marks `stale`, and an architect that the daemon could not read again or whose
+  number awaits confirmation. The time of a check alone is no reason: accounts
+  are read every ten minutes by default.
+- An architect that is used up is not read before its reset. It stays empty and
+  not pale until then. A limit whose reset has passed is unknown until the next
+  answer.
+- A role has no bar without a source, and no bar appears without usage checks.
+
+The bars add no height to the header and have their room from the snapshot on,
+before the first answer. Numbers that arrive move nothing. Below 360 points of
+width the numbers go and the name of the console stays. The bars are one button
+that says everything in words, and no live region.
+
+A press opens the usage as a sheet above the place that is open. It shows one
+line for each role and one row for each source, in the order of the segments. A
+row unfolds every number of its source. List an executor platform only while
+it or one of its models takes no work, and say the reason in words. A reason of
+a later daemon has a general text.
+
+One reader for each connection serves the bars and the sheet. It asks for
+`/v1/quota?poll=1` two minutes after the last request while the console is
+visible, and after half a minute while the sheet is open. An answer without any
+bar does not end this: the bars return by themselves when a source does. Hidden,
+in the background or offline it asks for nothing. Back in front it asks at once
+if the last answer is older than two minutes. One request runs at a time. A
+failure says something only if someone pressed a button.
 
 A live reply is an ordinary row once the daemon has posted it. Its entry then
 carries the [read address](07-event-delivery.md#attention) and counts even

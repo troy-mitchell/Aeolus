@@ -110,10 +110,13 @@ test("one row at most is current, and never outside the chat", () => {
     ["usage", false],
     ["settings", false],
   ]);
-  assert.deepEqual(links("usage", "main", snapshot({ quotaEnabled: false })), [
-    ["main", false],
-    ["settings", false],
-  ]);
+  assert.deepEqual(
+    links("settings", "main", snapshot({ quotaEnabled: false })),
+    [
+      ["main", false],
+      ["settings", true],
+    ],
+  );
 });
 
 test("projects with the same title show their folder", () => {
@@ -220,7 +223,7 @@ test("the header and the menu describe the open conversation", () => {
   assert.equal(working("inbox", "one"), false);
   for (const [page, id, title] of [
     ["chat", "main", "Console"],
-    ["usage", "two", "Usage"],
+    ["inbox", "two", "Inbox"],
     ["settings", "two", "Settings"],
   ])
     assert.deepEqual(web.header(state, page, id), {
@@ -235,11 +238,10 @@ test("the header and the menu describe the open conversation", () => {
   const general = ["new", "search", "inbox", "history", "settings"];
   const without = (key: string) => general.filter((k) => k !== key);
   assert.deepEqual(keys(state, "chat", "main"), [general]);
-  assert.deepEqual(keys(state, "usage", "two"), [general]);
   // Only the console has turns to fold, and an older daemon sends none.
   const turns = snapshot({ timeline: [{ entries: [] }] });
   assert.deepEqual(keys(turns, "chat", "main"), [["fold", "unfold"], general]);
-  assert.deepEqual(keys(turns, "usage", "main"), [general]);
+  assert.deepEqual(keys(turns, "inbox", "main"), [without("inbox")]);
   assert.equal(keys(turns, "chat", "two")[0].includes("fold"), false);
   // A page does not lead to itself.
   assert.deepEqual(keys(state, "inbox", "two"), [without("inbox")]);

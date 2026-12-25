@@ -30,6 +30,17 @@ function write(how: "pushState" | "replaceState", to: Place, depth: number) {
   const { pathname, search } = location;
   history[how]({ depth }, "", pathname + search + address(to));
 }
+/**
+ * The place in the address. The usage has none of its own any more. It opens
+ * above a place, and nothing may return to its former address.
+ */
+function read() {
+  const to = place(location.hash);
+  if (to.usage) write("replaceState", home, at);
+  return to;
+}
+// Before a form to sign in covers it, which adds a step with this address.
+let first: Place | undefined = read();
 function soon(change: () => void) {
   if (returning) later = change;
   else change();
@@ -48,7 +59,7 @@ window.addEventListener("popstate", () => {
     later = undefined;
   } else if (depth !== at || !history.state) {
     at = depth;
-    show?.(place(location.hash));
+    if (show) show(read());
   } else if (covered && !cover) close();
   // The step of something that was closed before leads nowhere, and what was
   // closed now may have covered something else.
@@ -64,8 +75,9 @@ export function trail(draw: (place: Place) => boolean): Trail {
   };
   return {
     start() {
-      const first = place(location.hash);
-      return same(first, home) ? undefined : first;
+      const to = first?.usage ? first : read();
+      first = undefined;
+      return same(to, home) && !to.usage ? undefined : to;
     },
     enter: (_now, next) =>
       soon(() =>

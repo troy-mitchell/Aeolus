@@ -603,8 +603,11 @@ async function workers(browser, f, listen, width) {
   await item("inbox").waitFor();
   await check("inbox");
   await go("usage-link");
+  await item("source-claude").click();
   await item("architect=claude:0").waitFor();
   await check("usage");
+  await escape();
+  await item("usage").waitFor({ state: "detached" });
   await go("settings-link");
   await item("theme-dark").waitFor();
   await check("settings");

@@ -51,7 +51,13 @@ export function Navigator() {
       title={label}
       selected={current}
       low={docked}
-      onPress={() => (key === "main" ? open(key) : go(key as Page))}
+      onPress={() =>
+        key === "main"
+          ? open(key)
+          : key === "usage"
+            ? show("Usage")
+            : go(key as Page)
+      }
     />
   );
   const [main, ...others] = pages;

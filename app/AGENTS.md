@@ -68,6 +68,7 @@ Check the build with `tests/build.mjs`.
 | `src/ui/` | Components, sizes and motion. No Aeolus state. |
 | `src/session.tsx` | The connection, its state, sending, drafts, preferences and what is open |
 | `src/access.ts`, `src/access.web.ts` | Signing in, staying signed in and signing out, on a phone and in a browser |
+| `src/usage.ts` | The one reader of the usage for the bars in the header and the sheet |
 | `src/Shell.tsx` | Header, side panels, the page and the open sheets |
 | `src/screens/` | One file for each screen and sheet |
 | `src/Gallery.tsx` | Every component in every state, for development |
@@ -79,7 +80,8 @@ Import them from `src/ui`. The comments there describe the properties.
 - Text: `Text` with a `kind` (`reading`, `body`, `small`, `label`,
   `heading`, `title`, `hero`), a `tone` and `lines`. `Span` styles a part
   of a text. `Markdown` draws a reply and `CopyButton` copies one.
-- Marks: `Icon`, `AgentMark`, `Badge`, `Dot`, `Spinner`, `Elapsed`, `Meter`.
+- Marks: `Icon`, `AgentMark`, `Badge`, `Dot`, `Spinner`, `Elapsed`, `Meter` and
+  `Shares`, which draws several limits as segments of one bar.
 - Actions: `Button` and `IconButton` with a `kind` (`default`, `primary`,
   `danger`, `quiet`), `busy` and `disabled`. `CompactButton` is lower and
   stands in a row or beside a text. Put what stops or refuses something last
@@ -91,7 +93,7 @@ Import them from `src/ui`. The comments there describe the properties.
 - Above the screen: `Sheet`, `confirm()`, `toast()`, `useCovered()`. A `Sheet`
   follows the height of its content. One that is `fixed` does not, and its
   content scrolls itself. With `menu` it opens on a wide window below the button
-  inside `MenuPlace`.
+  inside `MenuPlace`, and with `wide` it has room for two columns there.
 - Layout: `themed()` creates a `useStyles` hook from the theme's colors.
   `side`, `touch`, `bar`, `column` and `radius` are the shared sizes.
   `useBottom()` is the free room below, with or without the keyboard.

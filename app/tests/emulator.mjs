@@ -134,7 +134,12 @@ proxy.listen(0, "127.0.0.1");
 await once(proxy, "listening");
 
 const fast = await router();
-const f = await setup({ models: fast.models, web: { enabled: true, listen } });
+// The console asks for usage. Only the fixture's client may answer.
+const f = await setup({
+  models: fast.models,
+  web: { enabled: true, listen },
+  architect: { adapter: "claude", enabled: ["claude"] },
+});
 try {
   token = readFileSync(f.dir + "/state/web.token", "utf8").trim();
   const exchanges = async (value) =>

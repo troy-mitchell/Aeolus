@@ -49,6 +49,8 @@ type Look = {
   menu?: boolean;
   /** One height whatever it shows. The content fills it and scrolls itself. */
   fixed?: boolean;
+  /** On a wide window it is as wide as a page, for two columns. */
+  wide?: boolean;
 };
 type Layer = Look & {
   id: string;
@@ -409,6 +411,7 @@ const LayerView = memo(function LayerView(props: {
           style={[
             styles.frame,
             !drawer && [themedStyles.sheet, themedStyles.dialog],
+            layer.wide && !drawer && styles.wide,
             question && styles.question,
             menu && styles.menu,
             fixed && (drawer ? styles.whole : styles.fixed),
@@ -574,6 +577,7 @@ const styles = StyleSheet.create({
   // `flex: 1` does not shrink.
   slot: { flexGrow: 1, flexShrink: 1 },
   question: { maxWidth: 380 },
+  wide: { maxWidth: column.page },
   menu: { maxWidth: 280, borderRadius: 14, transformOrigin: "top right" },
   fixed: { height: 600 },
   whole: { height: "100%" },

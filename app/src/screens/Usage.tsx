@@ -1,141 +1,288 @@
-import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, View } from "react-native";
-import { tr } from "../../../client/text.js";
+import { memo, useState } from "react";
+import { useWindowDimensions, View } from "react-native";
+import { date, tr } from "../../../client/text.js";
 import {
-  quotaReader,
+  described,
+  share,
+  starts,
+  until,
   usage,
+  type Free,
   type Refresh,
+  type Role,
+  type Source,
   type UsageCard,
 } from "../../../client/usage.js";
-import { useActions, useSession } from "../session";
+import { useSession } from "../session";
 import {
   AgentMark,
+  Appear,
   Button,
   Card,
+  Chevron,
   Fact,
   Icon,
   Meter,
-  Page,
   Press,
   radius,
+  Shares,
+  Sheet,
   Spinner,
-  store,
   Text,
   themed,
   touch,
+  usePanels,
 } from "../ui";
+import { segments, useUsage } from "../usage";
 
-// One reader for each connection. It outlives the page, which can close
-// during a request, and shows the last answer when the page opens again.
-function createReader() {
-  const reader = quotaReader();
-  return { reader, shown: store(reader.view()) };
-}
-const readers = new WeakMap<object, ReturnType<typeof createReader>>();
-function readerOf(connection: object) {
-  const current = readers.get(connection) ?? createReader();
-  readers.set(connection, current);
-  return current;
-}
-
-function useQuota() {
-  const { api, toast } = useActions();
-  const online = useSession((s) => s.online);
-  const connection = useSession((s) => s.connection)!;
-  const [{ reader, shown }] = useState(() => readerOf(connection));
-  const latest = useRef({ online, open: true });
-  latest.current.online = online;
-  // It stays the same, so that a card is only drawn for its own changes.
-  const [refresh] = useState(() => async (target: string) => {
-    if (!latest.current.online)
-      return toast(tr("Offline. Try again after reconnecting."));
-    const path = reader.begin(target);
-    if (!path) return;
-    shown.set(reader.view());
-    const answer = await api(path).catch(() => undefined);
-    reader.settle(answer);
-    shown.set(reader.view());
-    if (!answer && latest.current.open) toast(tr("Refresh failed"));
-  });
-  useEffect(() => {
-    latest.current.open = true;
-    if (latest.current.online) void refresh("poll=1");
-    return () => void (latest.current.open = false);
-  }, []);
-  useEffect(() => {
-    if (!online) return;
-    const timer = setInterval(() => {
-      if (AppState.currentState !== "background" && reader.due())
-        void refresh("poll=1");
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [online]);
-  const view = useSyncExternalStore(shown.subscribe, shown.get, shown.get);
-  return { ...view, refresh };
-}
+type Ask = (target: string) => void;
 
 /** What the architects and the executor accounts have left. */
-export function Usage() {
+export function Usage({ close }: { close: () => void }) {
   const styles = useStyles();
-  const { quota, pending, refresh } = useQuota();
-  const sections = useSession((s) => usage(s.state, quota, pending));
-  const [width, setWidth] = useState(0);
-  const half = width >= 2 * 310 + 15 && { width: (width - 15) / 2 };
+  const { docked } = usePanels().left;
+  const { quota, pending, now, answered, roles, refresh } = useUsage("sheet");
+  const online = useSession((s) => s.online);
+  const {
+    cards,
+    platforms,
+    refresh: all,
+  } = useSession((s) => usage(s.state, quota, pending, now));
+  const columns = docked && roles.length > 1;
+  const list = (role: Role) => (
+    <Sources role={role} cards={cards} now={now} refresh={refresh} />
+  );
   return (
-    <Page id="usage">
-      {sections.map((section) => (
-        <View key={section.key} style={styles.section}>
-          {!!section.label && (
-            <View style={styles.head}>
-              <Text kind="heading" style={styles.title}>
-                {section.label}
-              </Text>
-              {section.refresh && (
-                <Button
-                  id={"refresh-" + section.refresh.target}
-                  icon="refresh"
-                  label={section.refresh.label}
-                  busy={section.refresh.busy}
-                  disabled={section.refresh.disabled}
-                  onPress={() => refresh(section.refresh!.target)}
-                />
-              )}
+    <Sheet
+      title={tr("Usage")}
+      wide={columns}
+      onClose={close}
+      footer={
+        <>
+          <Text testID="usage-age" kind="small" style={styles.age}>
+            {[
+              !online && tr("Offline"),
+              answered && tr("Updated") + " " + date(answered),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+          <Button
+            id={"refresh-" + all.target}
+            icon="refresh"
+            label={all.label}
+            busy={all.busy}
+            disabled={all.disabled}
+            onPress={() => refresh(all.target)}
+          />
+        </>
+      }
+    >
+      {columns ? (
+        <View testID="usage" style={[styles.usage, styles.columns]}>
+          {roles.map((role) => (
+            <View key={role.key} style={styles.column}>
+              <Overall role={role} now={now} />
+              {list(role)}
             </View>
-          )}
-          <View
-            style={styles.cards}
-            onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-          >
-            {section.cards.map((card) => (
-              <View key={card.key} style={half || styles.full}>
-                <QuotaCard
-                  card={card}
-                  plain={section.key === "accounts"}
-                  refresh={refresh}
-                />
-              </View>
+          ))}
+        </View>
+      ) : (
+        <View testID="usage" style={[styles.usage, styles.stack]}>
+          <View>
+            {roles.map((role) => (
+              <Overall key={role.key} role={role} now={now} />
             ))}
           </View>
+          {roles.map((role) => (
+            <View key={role.key}>{list(role)}</View>
+          ))}
+          {!roles.length && <Text tone="muted">{tr("no current data")}</Text>}
         </View>
+      )}
+      {!!platforms.length && (
+        <View testID="platforms">
+          <Text kind="label" accessibilityRole="header">
+            {tr("Executor platforms")}
+          </Text>
+          {platforms.map((line) => (
+            <Fact key={line.key} label={line.label ?? ""}>
+              {[line.text, line.detail].filter(Boolean).join(" · ")}
+            </Fact>
+          ))}
+        </View>
+      )}
+    </Sheet>
+  );
+}
+
+/** The mark that a role has here and in the header. */
+const mark = ({ key }: Pick<Role, "key">) =>
+  key === "architects" ? "architect" : "executor";
+
+/** A role in one line: what is left, how many can start, the next reset. */
+function Overall({ role, now }: { role: Role; now: number }) {
+  const styles = useStyles();
+  const { key, label, left, resetAt } = role;
+  const ready = starts(role);
+  return (
+    <View testID={"role-" + key} style={styles.role}>
+      <Icon name={mark(role)} size={16} tone="mid" />
+      <Text kind="label" style={styles.overall}>
+        {left === undefined
+          ? label
+          : tr("{role} {share} left")
+              .replace("{role}", label)
+              .replace("{share}", share(left))}
+      </Text>
+      {!!ready && <Text kind="small">{ready}</Text>}
+      {!!resetAt && (
+        <View
+          accessible
+          accessibilityLabel={
+            tr("resets in") +
+            " " +
+            until(resetAt, now) +
+            " · " +
+            date(resetAt, true)
+          }
+          style={styles.reset}
+        >
+          <Icon name="rotate" size={12} tone="muted" />
+          <Text kind="small">{until(resetAt, now)}</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function Sources(props: {
+  role: Role;
+  cards: UsageCard[];
+  now: number;
+  refresh: Ask;
+}) {
+  const styles = useStyles();
+  const { role, cards, now, refresh } = props;
+  return (
+    <View style={styles.sources}>
+      {[...role.sources, ...role.free].map((source) => (
+        <SourceRow
+          key={source.id}
+          source={source}
+          now={now}
+          cards={cards.filter((card) => card.refresh.target === source.target)}
+          refresh={refresh}
+        />
       ))}
-    </Page>
+    </View>
+  );
+}
+
+/** One source in one line. A press unfolds everything known about it. */
+function SourceRow(props: {
+  source: Source | Free;
+  cards: UsageCard[];
+  now: number;
+  refresh: Ask;
+}) {
+  const styles = useStyles();
+  const [open, setOpen] = useState(false);
+  const { fontScale } = useWindowDimensions();
+  // Larger text needs the room of the bar and may take a second line.
+  const large = fontScale > 1.2;
+  const lines = large ? 2 : 1;
+  const { source, cards } = props;
+  const measured = "state" in source ? source : undefined;
+  const { name, text, label } =
+    "state" in source
+      ? described(source, props.now)
+      : {
+          name: source.name,
+          text: undefined,
+          label: source.name + " · " + source.text,
+        };
+  return (
+    <View>
+      <Press
+        id={"source-" + source.id}
+        tip={label}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        aria-expanded={open}
+        onPress={() => setOpen(!open)}
+        style={styles.source}
+      >
+        {measured?.agent ? (
+          <AgentMark agent={measured.agent} />
+        ) : (
+          <Icon name="executor" tone="mid" />
+        )}
+        <View style={styles.names}>
+          <Text kind="label" lines={lines} style={styles.plain}>
+            {name}
+          </Text>
+          {!!text && (
+            <View style={styles.window}>
+              {measured?.state === "stale" && (
+                <Icon name="history" size={12} tone="muted" />
+              )}
+              <Text kind="small" lines={lines} style={styles.shrink}>
+                {text}
+              </Text>
+            </View>
+          )}
+        </View>
+        {measured ? (
+          <>
+            <View style={[styles.share, large && styles.narrow]}>
+              <Shares shares={segments([measured])} />
+            </View>
+            {/* Room for every number, so that all bars line up. */}
+            <Text style={[styles.number, { minWidth: 42 * fontScale }]}>
+              {share(measured.left)}
+            </Text>
+          </>
+        ) : (
+          <Text kind="small" lines={lines} style={styles.free}>
+            {"text" in source && source.text}
+          </Text>
+        )}
+        <Chevron open={open} />
+      </Press>
+      {open && (
+        <Appear style={styles.cards}>
+          {cards.map((card) => (
+            <QuotaCard
+              key={card.key}
+              card={card}
+              titled={cards.length > 1}
+              plain={!card.agent}
+              refresh={props.refresh}
+            />
+          ))}
+        </Appear>
+      )}
+    </View>
   );
 }
 
 const QuotaCard = memo(function QuotaCard(props: {
   card: UsageCard;
+  /** The row above does not name what this one is about. */
+  titled: boolean;
   /** An amount without a limit is a fact here, not an unknown share. */
   plain: boolean;
-  refresh: (target: string) => void;
+  refresh: Ask;
 }) {
   const styles = useStyles();
-  const { card, plain } = props;
+  const { card, plain, titled } = props;
+  const [first, ...notes] = titled ? [card.title, ...card.notes] : card.notes;
   return (
     <Card id={card.key} soft>
       <View style={styles.name}>
-        {!!card.agent && <AgentMark agent={card.agent} />}
-        <Text kind="heading" style={styles.title}>
-          {card.title}
+        <Text kind={titled ? "label" : "small"} style={styles.title}>
+          {first}
         </Text>
         <RefreshButton
           title={card.title}
@@ -143,7 +290,7 @@ const QuotaCard = memo(function QuotaCard(props: {
           onPress={props.refresh}
         />
       </View>
-      {card.notes.map((note) => (
+      {notes.map((note) => (
         <Text key={note} kind="small">
           {note}
         </Text>
@@ -179,7 +326,7 @@ const QuotaCard = memo(function QuotaCard(props: {
 function RefreshButton(props: {
   title: string;
   refresh: Refresh;
-  onPress: (target: string) => void;
+  onPress: Ask;
 }) {
   const styles = useStyles();
   const { target, label, busy, disabled } = props.refresh;
@@ -204,13 +351,46 @@ function RefreshButton(props: {
   );
 }
 
-const useStyles = themed((c) => ({
-  section: { gap: 12 },
-  head: { flexDirection: "row", alignItems: "center", gap: 10 },
-  title: { flex: 1 },
-  cards: { flexDirection: "row", flexWrap: "wrap", gap: 15 },
-  full: { width: "100%" },
+const useStyles = themed(() => ({
+  // Its rows reach this far beyond the text around them, as in Rows.
+  usage: { marginHorizontal: -11, paddingHorizontal: 11 },
+  stack: { gap: 6 },
+  columns: { flexDirection: "row", gap: 34 },
+  column: { flex: 1, minWidth: 0, gap: 6 },
+  role: {
+    minHeight: 28,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: 8,
+  },
+  overall: { flexGrow: 1, fontVariant: ["tabular-nums"] },
+  reset: { flexDirection: "row", alignItems: "center", gap: 4 },
+  sources: { marginHorizontal: -11 },
+  source: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: radius.control,
+  },
+  names: { flex: 1, minWidth: 0 },
+  plain: { fontWeight: "400" },
+  window: { flexDirection: "row", alignItems: "center", gap: 4 },
+  shrink: { flexShrink: 1 },
+  share: { width: "24%" },
+  narrow: { width: "13%" },
+  number: {
+    marginLeft: -3,
+    textAlign: "right",
+    fontVariant: ["tabular-nums"],
+  },
+  free: { flexShrink: 1, maxWidth: "50%", textAlign: "right" },
+  cards: { gap: 8, paddingHorizontal: 11, paddingTop: 4, paddingBottom: 10 },
   name: { flexDirection: "row", alignItems: "center", gap: 8 },
+  title: { flex: 1 },
   // The target reaches into the padding of the card.
   refresh: {
     minHeight: touch,
@@ -223,4 +403,5 @@ const useStyles = themed((c) => ({
     borderRadius: radius.control,
   },
   meter: { paddingVertical: 7 },
+  age: { flex: 1 },
 }));

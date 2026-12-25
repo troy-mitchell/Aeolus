@@ -42,6 +42,7 @@ export type Sheets = {
   DeleteConversation: { subject: string };
   NewProject: {};
   Search: {};
+  Usage: {};
   /** `run` and the attempt it showed when it was opened */
   AttemptDetail: { run: string; attempt?: string };
   History: {};
@@ -122,10 +123,19 @@ function createSession() {
     returns: false,
   });
   const way = trail((place) => {
-    if (!exists(view.get().state, place)) return false;
-    update({ ...home, ...place, returned: true });
+    const { state } = view.get();
+    if (!exists(state, place)) return false;
+    update({ ...arrive(place, state), returned: true });
     return true;
   });
+  let count = 0;
+  const sheet = <Name extends keyof Sheets>(name: Name, params: Sheets[Name]) =>
+    ({ key: ++count, name, params }) as OpenSheet;
+  /** What a place shows at first. An old address also opens the usage. */
+  function arrive({ page, subject, usage }: Place, state: State) {
+    const sheets = usage && state.quotaEnabled ? [sheet("Usage", {})] : [];
+    return { ...home, page, subject, sheets };
+  }
   function update(change: Partial<View>) {
     const next = { ...view.get(), ...change };
     // Follow the daemon until the user chooses, and the device before that.
@@ -158,7 +168,6 @@ function createSession() {
   let attempt:
     | { client: Client; end: (outcome: Outcome) => void; saving?: boolean }
     | undefined;
-  let count = 0;
 
   // Late answers of this connection count for nothing.
   function leave() {
@@ -218,8 +227,7 @@ function createSession() {
             };
             const first = way.start();
             update({
-              ...home,
-              ...(first && exists(state, first) && first),
+              ...(first && exists(state, first) ? arrive(first, state) : home),
               phase: "ready",
               connection: { host, port },
               state,
@@ -374,8 +382,8 @@ function createSession() {
         name: Name,
         ...[params]: {} extends Sheets[Name] ? [] : [Sheets[Name]]
       ) {
-        const sheet = { key: ++count, name, params: params ?? {} } as OpenSheet;
-        update({ drawer: undefined, sheets: [...view.get().sheets, sheet] });
+        const next = sheet(name, (params ?? {}) as Sheets[Name]);
+        update({ drawer: undefined, sheets: [...view.get().sheets, next] });
       },
       hide: (key: number) =>
         update({ sheets: view.get().sheets.filter((s) => s.key !== key) }),
