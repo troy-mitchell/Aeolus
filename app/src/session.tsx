@@ -13,6 +13,7 @@ import type { Request } from "../../client/compose.js";
 import { connection, ConnectionError } from "../../client/connection.js";
 import type { problems } from "../../client/labels.js";
 import { liveTurns } from "../../client/live.js";
+import { positions } from "../../client/position.js";
 import { settled } from "../../client/reading.js";
 import { reuse } from "../../client/reuse.js";
 import type { Action, Question } from "../../client/run.js";
@@ -24,7 +25,7 @@ import { exists, home as root, same, type Place } from "../../client/trail.js";
 import chinese from "../../ui/zh-CN.json";
 import { access, type Door, type Outcome } from "./access";
 import { newRequestId, platform } from "./platform";
-import { device, scoped, type Store } from "./storage";
+import { device, scoped, type Drafts } from "./storage";
 import { trail } from "./trail";
 import { confirm, store, toast, type Theme } from "./ui";
 
@@ -160,8 +161,9 @@ function createSession() {
   type Client = ReturnType<typeof connection>;
   type Live = {
     client: Client;
-    store: Store & { follow(state: State): void };
+    store: Drafts & { follow(state: State): void };
     commands: ReturnType<typeof commands>;
+    places: ReturnType<typeof positions>;
   };
   let live: Live | undefined;
   // Beside the view, so that nothing but a block of the console is drawn when
@@ -233,6 +235,7 @@ function createSession() {
                 newId: newRequestId,
                 settled: (id) => settled(view.get().state, id),
               }),
+              places: positions(store, Date.now),
             };
             const first = way.start();
             update({
@@ -361,11 +364,19 @@ function createSession() {
         if (!question || (await ask(question, action, danger)))
           return submit(path, body);
       },
-      /** Drafts of the connected daemon. They survive the end of the process. */
-      get drafts(): Store {
+      /**
+       * Drafts of the connected daemon. On a phone and in a browser that stays
+       * signed in they survive the end of the process.
+       */
+      get drafts(): Drafts {
         if (!live) throw Error("Not connected");
         return live.store;
       },
+      /**
+       * Where the user stopped reading each conversation of the connected
+       * daemon. Undefined after signing out.
+       */
+      places: () => live?.places,
 
       /**
        * Open a conversation, "main" for the console, and scroll to an entry.

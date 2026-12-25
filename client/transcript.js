@@ -14,6 +14,7 @@ import {
   replyPreview,
   title,
 } from "./model.js";
+import { LINE, own, unseen } from "./position.js";
 import { published } from "./progress.js";
 import { date, excerpt, tr } from "./text.js";
 
@@ -96,7 +97,9 @@ import { date, excerpt, tr } from "./text.js";
  * @property {string} [unread]
  * @property {Action[]} actions
  *
- * @typedef {Message | Previous | Progress | Working | Folded} Item
+ * @typedef {{ kind: "news", key: string, text: string }} News Above what is new since the last visit.
+ *
+ * @typedef {Message | Previous | Progress | Working | Folded | News} Item
  */
 
 const PAGE = 36;
@@ -157,7 +160,7 @@ function ending(state, e) {
 function message(state, id, e, key) {
   const run = ending(state, e);
   const over = run && outcome(state, run);
-  const mine = e.role === "You" && !e.architect && !e.mirror,
+  const mine = own(e),
     folded = !!e.folded,
     // The line above says already that it was cancelled.
     text = over && tr(e.text ?? "") === over.head.word ? "" : (e.text ?? ""),
@@ -397,6 +400,20 @@ export function transcript() {
   function toggle(turn = null) {
     if (!toggles.delete(turn)) toggles.add(turn);
   }
+  /**
+   * Page back to an entry, with at least `above` more in front of it.
+   * @param {State} state @param {string} id @param {string} entry
+   */
+  function find(state, id, entry, above = 0) {
+    const rows = messages(state, id, toggles);
+    const index = rows.findIndex((e) => e.id === entry);
+    if (index < 0) return;
+    limit = Math.max(limit, rows.length - index + above);
+    const { turn, folded, passed } = rows[index];
+    // What stays of the turn when it is folded.
+    const first = rows.find((e) => e.turn === turn)?.id;
+    return { turn, folded, first, key: passed ? first : entry };
+  }
   return {
     // Fold or unfold a turn. Keep the pressed row in place meanwhile.
     toggle,
@@ -426,21 +443,32 @@ export function transcript() {
      * @param {State} state @param {string} id @param {string} entry
      */
     show(state, id, entry) {
-      const rows = messages(state, id, toggles);
-      const index = rows.findIndex((e) => e.id === entry);
-      if (index < 0) return;
-      limit = Math.max(limit, rows.length - index);
-      const { turn, folded, passed } = rows[index];
-      if (folded) toggle(turn);
-      return passed ? rows.find((e) => e.turn === turn)?.id : entry;
+      const found = find(state, id, entry);
+      if (found?.folded) toggle(found.turn);
+      return found?.key;
+    },
+    /**
+     * Page back to a message that the reader left, or to the first `fresh`
+     * one, with a page above it. A turn unfolds if it hides the message that
+     * was left, which it can only do after a new start. Returns the row that
+     * stands for the message, or nothing if it is gone.
+     * @param {State} state @param {string} id @param {string} entry
+     */
+    reach(state, id, entry, fresh = false) {
+      const found = find(state, id, entry, PAGE);
+      if (!found?.folded || found.first === entry) return found?.key;
+      if (fresh) return found.first;
+      toggle(found.turn);
+      return found.key;
     },
     /**
      * @param {State} state
      * @param {string} id
      * @param {{ has(key: string): boolean }} [mounted] The rows on display,
      * for a reader who is not at the end. New entries then push none out.
+     * @param {import("./position.js").Reader} [reader] What they have seen.
      */
-    view(state, id, mounted) {
+    view(state, id, mounted, reader) {
       const all = messages(state, id, toggles);
       const first = mounted
         ? all.findIndex((e) => !!e.id && mounted.has(e.id))
@@ -454,16 +482,43 @@ export function transcript() {
         all.at(-limit - 1)?.turn === all.at(-limit)?.turn
       )
         limit++;
+      const since = reader && unseen(all, reader);
+      /** @type {{ id: string, row: string }[]} */
+      const news = [];
       /** @type {Item[]} */
       const rows = [];
-      for (const { turn, folded, items } of turns(state, id, all.slice(-limit)))
-        rows.push(...(folded ? fold(state, turn, items) : items));
+      for (const { turn, folded, items } of turns(
+        state,
+        id,
+        all.slice(-limit),
+      )) {
+        const shown = folded ? fold(state, turn, items) : items;
+        // A folded turn is one thing to look at, from its request on.
+        let line = -1;
+        items.forEach(({ kind, key }, i) => {
+          if (kind !== "message") return;
+          if (since?.news.has(key))
+            news.push({ id: key, row: folded ? shown[0].key : key });
+          if (key === reader?.line) line = folded ? 0 : i;
+        });
+        if (line < 0) rows.push(...shown);
+        else
+          rows.push(
+            ...shown.slice(0, line),
+            { kind: "news", key: LINE, text: tr("New since your last visit") },
+            ...shown.slice(line),
+          );
+      }
       return {
         // Offer earlier messages.
         more: all.length > limit,
         rows: [...rows, ...untimed(state, id)].flatMap((item) =>
           withPreview(state, id, item),
         ),
+        // The new messages on this page that the reader has not seen, each
+        // with the row to look at, and the last one before them.
+        news,
+        last: since?.last,
         // Stands before any work if there are no messages yet.
         empty: all.length
           ? undefined

@@ -15,6 +15,7 @@ import type {
   ViewProps,
   ViewStyle,
 } from "react-native";
+import { area } from "../../../client/kept.js";
 import { touch, type Side } from "./sizes";
 import { store } from "./store";
 
@@ -277,13 +278,14 @@ export const tabStop = (chosen: boolean): ViewProps => ({
 export const settings = 686;
 export const line = matchMedia("(pointer: fine)").matches ? 36 : touch;
 
-const kept = (side: Side) => localStorage.getItem("aeolus." + side);
+const stored = area(() => localStorage);
+const kept = (side: Side) => stored.get("aeolus." + side);
 export const folded = store({
   left: kept("left") === "hidden",
   right: kept("right") === "hidden",
 });
 export function fold(side: Side, hidden: boolean) {
-  localStorage.setItem("aeolus." + side, hidden ? "hidden" : "shown");
+  stored.set("aeolus." + side, hidden ? "hidden" : "shown");
   turned = "panel-" + side;
   folded.set({ ...folded.get(), [side]: hidden });
 }

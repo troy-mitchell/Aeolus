@@ -39,9 +39,6 @@ test("a known height stays with its row while others come and go", () => {
   assert.equal(at.index("c"), undefined);
   at.set(rows("c", "d"));
   assert.equal(at.height(0), 30);
-  // Another width breaks the lines elsewhere.
-  at.forget();
-  assert.equal(at.height(0), 100);
 });
 
 test("a position belongs to one row, also outside of all rows", () => {

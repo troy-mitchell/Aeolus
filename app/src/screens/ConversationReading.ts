@@ -8,7 +8,8 @@ import type { ListHandle } from "./ConversationList";
 import type { RowModel } from "./ConversationRow";
 
 /**
- * Mark replies as read once the rules of client/reading.js say so. Returns
+ * Mark replies as read once the rules of client/reading.js say so, and call
+ * `seen` whenever the list stands still in front of the user. Returns
  * what to call when anything on screen may have changed. Nothing counts
  * while the app is away or offline, below a sheet or a drawer, or once
  * another place takes over.
@@ -18,6 +19,7 @@ export function useReading(
   rows: RowModel[],
   list: RefObject<ListHandle | null>,
   leaving: boolean,
+  seen: () => void,
 ) {
   const { state, submit } = useActions();
   const inbox = useSession((s) => s.state.inbox);
@@ -46,6 +48,7 @@ export function useReading(
       const { rows, visible } = latest.current;
       // The list calls again once it is in place.
       if (!visible || !list.current?.steady()) return;
+      seen();
       const entries = new Map(
         rows.flatMap((row) =>
           row.kind === "message" ? [[row.key, row.entry]] : [],
@@ -58,7 +61,7 @@ export function useReading(
       for (const id of read) void acknowledge(id);
       if (wait !== undefined) pause.current = setTimeout(observe, wait);
     }
-  }, [reads, list, state, submit]);
+  }, [reads, list, seen, state, submit]);
 
   useEffect(() => {
     if (visible) return observe();

@@ -33,11 +33,15 @@ export async function navigate(page, id) {
   await page.getByTestId("leaving").waitFor({ state: "detached" });
 }
 
-/** A conversation stays transparent until it is in place. */
+/**
+ * A conversation stays transparent until it is in place. Letters that arrive
+ * later change the layout. The list answers before the browser paints it, but
+ * a script that asks in between would see a place that nobody sees.
+ */
 export const settled = (page) =>
   page.waitForFunction(() => {
     let node = document.querySelector('[data-testid="entries"]');
-    if (!node) return false;
+    if (!node || document.fonts.status !== "loaded") return false;
     for (; node; node = node.parentElement)
       if (getComputedStyle(node).opacity !== "1") return false;
     return true;

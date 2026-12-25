@@ -213,6 +213,23 @@ const project = async (id) => {
   await gone("drawer", (n) => n.id === "panel-left");
 };
 const atEnd = () => gone("button to the end", (n) => n.id === "latest");
+/** The button leads to the first new message and from there to the end. */
+const toEnd = async () => {
+  await wait(800);
+  for (let i = 0; i < 3 && seen((n) => n.id === "latest"); i++) {
+    await tap("latest");
+    await wait(1200);
+  }
+  await atEnd();
+};
+/** The heading of a reply is at the upper edge, below at most one line. */
+const begins = (name) =>
+  until("the heading of " + name, () => {
+    const list = nodes();
+    const row = list.find((n) => n.id === "entry-reply-" + name);
+    const { top } = list.find((n) => n.id === "entries") ?? {};
+    return row && row.top >= top && row.top - top < 40 * density;
+  });
 const setting = (...args) => shell("settings", "put", ...args);
 
 const cases = {
@@ -225,6 +242,8 @@ const cases = {
     const last = fresh("follow");
     add(last, reply(last, 3));
     await byText(`Reply ${last} ends here.`);
+    // It is no new message any more once it was seen.
+    await wait(1200);
     data.text("reply-" + last, reply(last, 9));
     await wait(1200);
     await byText(`Reply ${last} ends here.`);
@@ -240,7 +259,7 @@ const cases = {
     let line = reading();
     const below = fresh("below");
     await still("a new message", line, () => add(below, reply(below, 9)));
-    assert.match((await byId("latest")).label, /^New messages/);
+    assert.match((await byId("latest")).label, /^New messages: 1\. /);
     capture("new");
     // 14 of these replies stand above the reader, some of them mounted.
     for (const [name, blocks] of [
@@ -251,6 +270,8 @@ const cases = {
         for (const i of [990, 993, 995, 996])
           data.text("reply-notes" + i, reply("notes" + i, blocks));
       });
+    await tap("latest");
+    await begins(below);
     await tap("latest");
     await byText(`Reply ${below} ends here.`);
     await atEnd();
@@ -269,6 +290,111 @@ const cases = {
     await still("earlier messages", line, () => press(earlier));
     capture("earlier");
     ok("earlier messages appear above the text");
+  },
+
+  async remembering() {
+    await project("notes");
+    await toEnd();
+    await drag(420);
+    await drag(420);
+    const line = reading();
+    const returns = async (label) => {
+      await project("notes");
+      await still(label, line, () => {});
+    };
+    await project("reads");
+    await returns("the way back");
+    shell("am", "force-stop", app);
+    launch();
+    await returns("a new process");
+    capture("returned");
+    await project("reads");
+    const news = fresh("news");
+    add(news, reply(news, 9));
+    await returns("a new message below");
+    assert.match((await byId("latest")).label, /^New messages: 1\. /);
+    await toEnd();
+    await project("reads");
+    const next = fresh("next");
+    add(next, reply(next, 9));
+    await project("notes");
+    await byText("New since your last visit");
+    await byId("entry-reply-" + next);
+    capture("line");
+    await toEnd();
+    ok("a conversation continues where it was left, also in a new process");
+  },
+
+  async turning() {
+    const name = (i) => `Paragraph ${i} of the long reply`;
+    // Paragraphs of one length, so that the same part is the same one.
+    const text = Array.from(
+      { length: 80 },
+      (_, i) =>
+        name(100 + i) +
+        " keeps the order of the source and names each record that was left" +
+        " out, together with its line and the reason, once in a row.",
+    ).join("\n\n");
+    data.entries({
+      id: "reply-turned",
+      subject: "reads",
+      role: "Architect",
+      architect: "claude",
+      text,
+    });
+    /** The first paragraph that begins on the screen. */
+    const first = () => {
+      const list = nodes();
+      const edge = list.find((n) => n.id === "entries")?.top;
+      const found = list.find(
+        (n) => n.top > edge && / of the long/.test(n.text),
+      );
+      return Number(found?.text.match(/^Paragraph (\d+)/)?.[1]);
+    };
+    const rotate = async (rotation) => {
+      const before = seen((n) => n.id === "entries");
+      setting("system", "user_rotation", rotation);
+      await until("the other width", () => {
+        const now = seen((n) => n.id === "entries");
+        return now && Math.abs(now.x - before.x) > 100;
+      });
+      await wait(1500);
+    };
+    setting("system", "accelerometer_rotation", 0);
+    setting("system", "user_rotation", 0);
+    try {
+      await project("reads");
+      await toEnd();
+      for (const rotation of [1, 0]) {
+        await rotate(rotation);
+        await atEnd();
+        await byText(name(179));
+      }
+      ok("a reader at the end stays there when the phone turns");
+
+      for (let i = 0; i < 4; i++) {
+        await byId("entries");
+        await drag(420);
+      }
+      const start = first();
+      assert(start > 105 && start < 170, "in the middle: " + start);
+      for (const rotation of [1, 0, 3, 0]) {
+        await rotate(rotation);
+        const now = first();
+        capture(`turned-${rotation}`);
+        assert(Math.abs(now - start) <= 1, `${rotation}: ${start}, ${now}`);
+        await byId("latest");
+      }
+      assert.equal(first(), start);
+      shell("am", "force-stop", app);
+      launch();
+      await project("reads");
+      await wait(1500);
+      assert.equal(first(), start);
+      ok("a reader further up stays at the line, also in a new process");
+    } finally {
+      setting("system", "user_rotation", 0);
+    }
   },
 
   async folding() {
@@ -294,8 +420,9 @@ const cases = {
 
     await tap("projects");
     await tap("main-link");
-    await wait(1000);
-    await atEnd();
+    // The console is where it was left.
+    await byId(first);
+    await toEnd();
     const folds = () => nodes().filter((n) => n.id.startsWith("fold-"));
     const pressed = async (label, row, act = () => press(row)) => {
       act();
@@ -314,6 +441,25 @@ const cases = {
     row = folds().find((n) => n.top > list.top + (list.bottom - list.top) / 4);
     await pressed("unfolding in the middle", row);
     await pressed("folding in the middle", row);
+    // So close to the end that the list may follow what comes next.
+    const brief = fresh("brief");
+    data.entries(...turn("reads", brief, "Check it", "Done."));
+    const ended = Date.now();
+    data.run({ id: brief, subject: "reads", started: ended - 9000, ended });
+    await toEnd();
+    const folded = await byId("fold-ask-" + brief);
+    await pressed("unfolding a short turn", folded);
+    await toEnd();
+    // On a busy machine a finger loses the first part of its way.
+    let left;
+    for (let i = 0; i < 5; i++) {
+      row = await byId(folded.id);
+      left = (row.top - folded.top) / density;
+      if (left > 5 && left < 55) break;
+      await drag(30 - left);
+    }
+    assert(left > 5 && left < 55, "the end is " + left + " further down");
+    await pressed("folding close to the end", row);
     ok("the pressed row stays while its turn unfolds and folds");
   },
 
@@ -358,8 +504,11 @@ const cases = {
     const tall = fresh("tall");
     posts.length = 0;
     arrive(tall, 14);
+    await begins(tall);
+    await unread("the beginning of a long reply");
+    await tap("latest");
     await byText(`Reply ${tall} ends here.`);
-    await unread("the end of a long reply alone");
+    await unread("its end alone");
     // Its name belongs to it, so go on until the request above is there.
     while (!seen((n) => n.text.startsWith("Request " + tall))) await drag(300);
     await drag(60);
@@ -446,6 +595,7 @@ const cases = {
     ok("the composer stays above the keyboard and Enter makes a new line");
 
     await project("notes");
+    await toEnd();
     await drag(400);
     await drag(400);
     // Follow a line in the upper half, which the keyboard does not cover.
@@ -545,7 +695,7 @@ const cases = {
     await byText("ok " + text);
     capture("large-dark");
     await project("notes");
-    await atEnd();
+    await toEnd();
     capture("large-dark-notes");
     await drag(400);
     const line = reading();
@@ -583,8 +733,8 @@ const cases = {
     }
     await draft("Ask anything across your projects…");
     await project("notes");
+    await toEnd();
     await byText(`Reply ${late} ends here.`);
-    await atEnd();
     assert.equal(process(), before);
     ok("the app survives screens that are created again while it draws");
   },

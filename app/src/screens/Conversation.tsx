@@ -8,8 +8,9 @@ import {
   useState,
 } from "react";
 import { View } from "react-native";
+import { LINE } from "../../../client/position.js";
 import { receipts } from "../../../client/reading.js";
-import { tr } from "../../../client/text.js";
+import { number, tr } from "../../../client/text.js";
 import {
   transcript,
   type Folded,
@@ -19,6 +20,7 @@ import { usePlace } from "../place";
 import { useActions, useSession, type View as Session } from "../session";
 import type { Store } from "../storage";
 import {
+  Badge,
   Button,
   Empty,
   IconButton,
@@ -28,13 +30,10 @@ import {
 } from "../ui";
 import { Composer } from "./Composer";
 import { useRoom } from "./ConversationDevice";
-import {
-  ConversationList,
-  type ListHandle,
-  type Spot,
-} from "./ConversationList";
+import { ConversationList, type ListHandle } from "./ConversationList";
+import { useOpening, usePosition } from "./ConversationPosition";
 import { useReading } from "./ConversationReading";
-import { Fold, type RowModel } from "./ConversationRow";
+import { Fold } from "./ConversationRow";
 import { useWatching } from "./WorkCard";
 
 /** What outlives a visit to another conversation, for one connection. */
@@ -43,27 +42,16 @@ type Memory = {
   reads: ReturnType<typeof receipts>;
   /** The last request of open() that was shown. */
   seq?: number;
-  /** Where the reader left each conversation, unless that was its end. */
-  spots: Map<string, Left & { spot: Spot }>;
-};
-/** What the reader had on display after leaving the end of the list. */
-type Left = {
-  /** The last message then. A later one is news. */
-  last?: string;
-  rows: Set<string>;
 };
 const memories = new WeakMap<Store, Memory>();
 function remember(store: Store) {
   let memory = memories.get(store);
   if (!memory) {
-    memory = { pages: new Map(), reads: receipts(), spots: new Map() };
+    memory = { pages: new Map(), reads: receipts() };
     memories.set(store, memory);
   }
   return memory;
 }
-
-const lastMessage = (rows: RowModel[]) =>
-  rows.findLast((row) => row.kind === "message")?.key;
 
 /** The console or a project: its messages and work, and the composer. */
 export function Conversation() {
@@ -71,7 +59,7 @@ export function Conversation() {
   const actions = useActions();
   const still = useReducedMotion();
   const { above } = useRoom();
-  const { subject, entry, leaving, returned } = usePlace();
+  const { subject, entry, leaving } = usePlace();
   const [memory] = useState(() => remember(actions.drafts));
   const [pages] = useState(() => {
     const pages = memory.pages.get(subject) ?? transcript();
@@ -84,12 +72,11 @@ export function Conversation() {
   const all = useSession((s) => s.fold);
   const [changes, changed] = useReducer((n: number) => n + 1, 0);
   const [room, setRoom] = useState(0);
-  // Going back continues where the reader was. Anything else shows the end.
-  const [before] = useState(() =>
-    returned && !entry ? memory.spots.get(subject) : undefined,
-  );
-  // The last message the reader has followed, once the list leaves the end.
-  const [left, setLeft] = useState<{ last?: string } | undefined>(before);
+  // It opens where the reader left it, unless something else was asked for.
+  const opened = useOpening(subject, pages);
+  const [reader, setReader] = useState(opened.reader);
+  // Whether the list has left its end.
+  const [left, setLeft] = useState(!!opened.start);
 
   // Page back to an entry before the rows are drawn.
   const shown = useMemo(() => {
@@ -100,46 +87,37 @@ export function Conversation() {
   }, [entry]);
 
   // The rows on display stay while the reader is not at the end.
-  const display = useRef(before?.rows);
+  const display = useRef<Set<string>>(undefined);
   const select = useCallback(
-    (s: Session) => pages.view(s.state, subject, display.current),
-    [pages, subject, changes, shown],
+    (s: Session) => pages.view(s.state, subject, display.current, reader),
+    [pages, subject, changes, shown, reader],
   );
-  const { rows, more, empty } = useSession(select);
-  const latest = useRef(rows);
+  const { rows, news, last, more, empty } = useSession(select);
   useLayoutEffect(() => {
-    latest.current = rows;
-    display.current = left && new Set(rows.map((row) => row.key));
+    display.current = left ? new Set(rows.map((row) => row.key)) : undefined;
   });
-  const follow = useCallback(
-    (follows: boolean) =>
-      setLeft((left) =>
-        follows ? undefined : (left ?? { last: lastMessage(latest.current) }),
-      ),
-    [],
+  const follow = useCallback((follows: boolean) => setLeft(!follows), []);
+  const { seen, moved } = usePosition(
+    subject,
+    list,
+    { rows, news, last, end: !left },
+    useCallback(
+      (ids) =>
+        setReader(({ seen, ...reader }) => ({
+          ...reader,
+          seen: new Set([...seen, ...ids]),
+        })),
+      [],
+    ),
   );
-  const position = useRef(left);
-  position.current = left;
-  useLayoutEffect(() => {
-    const handle = list.current!;
-    return () => {
-      const spot = handle.spot();
-      if (spot && display.current)
-        memory.spots.set(subject, {
-          last: position.current?.last,
-          rows: display.current,
-          spot,
-        });
-      else memory.spots.delete(subject);
-    };
-  }, [memory, subject]);
 
-  const observe = useReading(reads, rows, list, leaving);
+  const observe = useReading(reads, rows, list, leaving, seen);
   const look = useWatching(rows, list, leaving);
-  const moved = useCallback(() => {
+  const move = useCallback(() => {
     observe();
+    moved();
     look();
-  }, [observe, look]);
+  }, [observe, moved, look]);
   useLayoutEffect(() => {
     if (shown) reads.visit(entry?.visit ? shown.key : undefined);
   }, [shown]);
@@ -169,7 +147,25 @@ export function Conversation() {
     });
   }, [all]);
 
-  const news = !!left && lastMessage(rows) !== left.last;
+  // A press leads to the first new message and from there to the end.
+  const first = useRef(opened.first);
+  if (!news.length) first.current = undefined;
+  else first.current ??= news[0].id;
+  const next = news.find(({ id }) => id === first.current);
+  const pressed = useRef<string>(undefined);
+  function jump() {
+    const now = list.current;
+    if (!now) return;
+    // The next press leads on, also on the way there or just after it.
+    const there =
+      !next ||
+      rows.findIndex((row) => row.key === next.row) <= now.reached() ||
+      (next.id === pressed.current && !now.steady());
+    pressed.current = next?.id;
+    if (there) return now.end(!still);
+    const line = next.id === opened.first && rows.some((r) => r.key === LINE);
+    now.to(line ? LINE : next.row, !still);
+  }
   return (
     <View
       style={styles.screen}
@@ -181,9 +177,10 @@ export function Conversation() {
             ref={list}
             rows={rows}
             shown={shown}
-            start={before?.spot}
+            start={opened.start}
+            unseen={news}
             onFollow={follow}
-            onMove={moved}
+            onMove={move}
             head={
               <View style={[{ paddingTop: above }, empty && styles.alone]}>
                 {more && (
@@ -214,8 +211,8 @@ export function Conversation() {
               </View>
             }
           />
-          <Presence shown={!!left} style={styles.jump}>
-            <Latest news={news} onPress={() => list.current?.end(!still)} />
+          <Presence shown={left} style={styles.jump}>
+            <Latest news={news.length} next={!!next} onPress={jump} />
           </Presence>
         </View>
       </Fold.Provider>
@@ -224,18 +221,38 @@ export function Conversation() {
   );
 }
 
-function Latest(props: { news: boolean; onPress: () => void }) {
+/** Leads to the end, or to the first of the new messages below. */
+function Latest(props: {
+  /** How many of them there are. */
+  news: number;
+  /** Whether it leads to the first one. */
+  next: boolean;
+  onPress: () => void;
+}) {
   const styles = useStyles();
-  const label = tr("Jump to the latest message");
+  const { news, next } = props;
+  const label = next
+    ? tr("Jump to the first new message")
+    : tr("Jump to the latest message");
   return (
     <View style={styles.latest}>
       <IconButton
         id="latest"
         icon="down"
-        mark={props.news ? "accent" : undefined}
-        label={props.news ? tr("New messages") + ". " + label : label}
+        label={
+          news
+            ? tr("New messages: {count}").replace("{count}", number(news)) +
+              ". " +
+              label
+            : label
+        }
         onPress={props.onPress}
       />
+      {news > 0 && (
+        <View pointerEvents="none" testID="news-count" style={styles.count}>
+          <Badge count={news} tone="accent" />
+        </View>
+      )}
     </View>
   );
 }
@@ -258,5 +275,13 @@ const useStyles = themed((c) => ({
     borderRadius: 23,
     backgroundColor: c.sheet,
     boxShadow: `0 2px 9px ${c.shade}`,
+  },
+  // On the edge of the button, in the middle of its width.
+  count: {
+    position: "absolute",
+    top: -9,
+    left: 0,
+    right: 0,
+    alignItems: "center",
   },
 }));

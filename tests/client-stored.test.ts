@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 // @ts-expect-error Shared modules run directly without a compilation step.
 import { commands } from "../client/commands.js";
 // @ts-expect-error Shared modules run directly without a compilation step.
+import { placesKey, positions } from "../client/position.js";
+// @ts-expect-error Shared modules run directly without a compilation step.
 import { stored } from "../client/stored.js";
 
 const subjects = ["one", "two", "one-b"].map((id) => ({ id }));
@@ -27,6 +29,7 @@ function device(data = new Map<string, string>()) {
     get: (key: string) => data.get(key) ?? null,
     set: (key: string, value: string) => void data.set(key, value),
     remove: (key: string) => void data.delete(key),
+    drop: (key: string) => void data.delete(key),
     keys: () => [...data.keys()],
   };
   return { data, store: stored(area) };
@@ -116,4 +119,32 @@ test("nothing is written after the end, and a sent text leaves no record", async
   answer.reject(Error("socket closed"));
   await send;
   assert.equal(data.size, 0);
+});
+
+test("a deleted conversation loses its reading position, a detached one keeps it", () => {
+  const { data, store } = device();
+  const places = positions(store, () => 1);
+  const place = { id: "b", offset: 0, part: 0, last: "c", end: true };
+  const kept = () => Object.keys(JSON.parse(data.get(placesKey)!)).sort();
+  store.follow(before);
+  for (const id of ["one", "two", "main"]) places.set(id, place);
+  const detached = { ...before, subjects: [subjects[1]] };
+  store.follow(detached);
+  places.set("main", place);
+  assert.deepEqual(kept(), ["main", "one", "two"]);
+  store.follow({ ...detached, deleted: [{ id: "one", at: 1 }] });
+  assert.deepEqual(kept(), ["main", "two"]);
+  // The list can still be on the screen and write once more.
+  places.set("one", place);
+  assert.deepEqual(kept(), ["main", "two"]);
+  // Another device was off meanwhile.
+  const late = device(new Map([[placesKey, data.get(placesKey)!]]));
+  late.store.follow(gone("two"));
+  assert.deepEqual(Object.keys(JSON.parse(late.data.get(placesKey)!)), [
+    "main",
+  ]);
+  // Whatever else stands there is left to the reader of the positions.
+  const foreign = device(new Map([[placesKey, "two {"]]));
+  foreign.store.follow(gone("two"));
+  assert.equal(foreign.data.get(placesKey), "two {");
 });

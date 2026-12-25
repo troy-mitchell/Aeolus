@@ -34,9 +34,10 @@ export function NewProject({ close }: { close: () => void }) {
   const { docked } = usePanels().left;
   const [known] = useState(() => directories(state()));
   const form = useSession((s) => projectForm(s.state));
-  const [typed, setTyped] = useState<Partial<Values> | null>(() =>
-    JSON.parse(drafts.get(kept) ?? "null"),
-  );
+  const stored = (): Partial<Values> | null =>
+    JSON.parse(drafts.get(kept) ?? "null");
+  const [typed, setTyped] = useState(stored);
+  useEffect(() => drafts.watch(kept, () => setTyped(stored())), [drafts]);
   const [refused, setRefused] = useState<ReturnType<typeof refusedProject>>();
   const [sending, setSending] = useState(false);
   const [pressed, setPressed] = useState(false);

@@ -479,7 +479,8 @@ Remove `ui` as well if it would be empty.
 Browsers start with the daemon language and system appearance. Language
 and appearance overrides in Settings are per browser origin. Choosing
 Daemon default restores the language from the next snapshot. Signing out
-clears the tab's access token, drafts and pending command identities.
+clears the access token, drafts, reading places and pending command
+identities, in a [remembered browser](web.md#remember-a-browser) for every tab.
 The language, theme and desktop panel visibility preferences survive
 sign-out. Phone drawers start closed and do not change the desktop
 layout.

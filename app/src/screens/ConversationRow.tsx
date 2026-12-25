@@ -51,8 +51,13 @@ export const Fold = createContext<(row: Message | FoldedTurn) => void>(
 export const starts = (row: RowModel | undefined) =>
   row?.kind === "message" && !!row.turn;
 
+/** The height that the line above a turn adds to its first row. */
+export const divider = 19;
 /** The room below a row, and whether a line separates it from the next one. */
 export function spacing(row: RowModel, next: RowModel | undefined) {
+  // The line above what is new stands in place of the one between two turns.
+  if (row.kind === "news") return { after: 12, divided: false };
+  if (next?.kind === "news") return { after: 14, divided: false };
   const divided = starts(next);
   const message = row.kind === "message";
   const after = divided
@@ -76,6 +81,7 @@ export function spacing(row: RowModel, next: RowModel | undefined) {
 /** About how high a row is before anyone has seen it, on a phone. */
 export function guess(row: RowModel) {
   if (row.kind === "previous") return 42;
+  if (row.kind === "news") return 30;
   if (row.kind === "progress") return row.outcome ? 46 : 150;
   if (row.kind === "work") return 101;
   if (row.kind === "folded") return 40;
@@ -89,6 +95,7 @@ export const ConversationRow = memo(function ConversationRow(props: {
 }) {
   const { row } = props;
   if (row.kind === "previous") return <Text kind="small">{row.text}</Text>;
+  if (row.kind === "news") return <News text={row.text} />;
   if (row.kind === "progress") return <Work row={row} />;
   if (row.kind === "work") return <WorkCard row={row} />;
   // A reply has the key of the line that stood for its turn.
@@ -102,6 +109,20 @@ export const ConversationRow = memo(function ConversationRow(props: {
     </Appear>
   );
 });
+
+/** Above the first message that is new since the last visit. */
+function News({ text }: { text: string }) {
+  const styles = useStyles();
+  return (
+    <View testID="news" style={styles.news}>
+      <View style={styles.rule} />
+      <Text kind="small" tone="accent" style={styles.strong}>
+        {text}
+      </Text>
+      <View style={styles.rule} />
+    </View>
+  );
+}
 
 function Written({ row, divided }: { row: Message; divided: boolean }) {
   const styles = useStyles();
@@ -430,8 +451,21 @@ function Open({ row, near }: { row: Message; near?: boolean }) {
 }
 
 const useStyles = themed((c) => ({
-  divided: { paddingTop: 18, borderTopWidth: 1, borderTopColor: c.edge },
+  divided: {
+    paddingTop: divider - 1,
+    borderTopWidth: 1,
+    borderTopColor: c.edge,
+  },
   work: { gap: 8 },
+  news: {
+    minHeight: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingTop: 10,
+  },
+  rule: { flex: 1, minWidth: 12, height: 1, backgroundColor: c.accent + "66" },
+  strong: { flexShrink: 1, fontWeight: "600", textAlign: "center" },
   shrink: { flexShrink: 1 },
   end: { justifyContent: "flex-end" },
   right: { textAlign: "right" },

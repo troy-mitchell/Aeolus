@@ -134,11 +134,23 @@ export async function readingScenarios(browser, listen) {
       page.once("load", () => page.evaluate(() => window.keepFrames()));
       await connect(page, listen, "synthetic");
 
-      // The ordinary project link shows the end of the reply, as does End.
+      // The first visit begins at the heading of the unread reply. The next
+      // one returns to the end that End has shown.
       await arrive("scrolled", { kind: "unread" });
       await navigate(page, "subject-notes");
       await row("scrolled").waitFor();
       await unread("project link");
+      const start = await place();
+      assert(Math.abs(start.heading) <= 1, width + " at " + start.heading);
+      assert(start.left > 700);
+      await main.focus();
+      await press("End");
+      assert((await place()).left < 2);
+      await unread("jump to the end of a first visit");
+      await navigate(page, "main-link");
+      await navigate(page, "subject-notes");
+      await row("scrolled").waitFor();
+      await unread("next visit");
       assert((await place()).left < 2);
       await row("scrolled").getByText("Step 70 ").click();
       await press("Home");

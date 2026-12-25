@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { withText } from "../../../client/job.js";
 import { tr } from "../../../client/text.js";
 import { useActions, type Sheets } from "../session";
@@ -9,19 +9,21 @@ export function JobMessage(
   props: Sheets["JobMessage"] & { close: () => void },
 ) {
   const { run, action, close } = props;
-  const actions = useActions();
+  const { drafts, submit } = useActions();
   const key = ["aeolus.job", run, action.key].join(".");
   // It outlives the sheet. A refusal names a newer state of the job, and
   // opening the sheet again addresses that one.
-  const [text, setText] = useState(() => actions.drafts.get(key) ?? "");
+  const stored = () => drafts.get(key) ?? "";
+  const [text, setText] = useState(stored);
+  useEffect(() => drafts.watch(key, () => setText(stored())), [drafts, key]);
   const [busy, setBusy] = useState(false);
   const request = withText(action, text);
   async function send() {
     if (!request) return;
     setBusy(true);
     try {
-      if (!(await actions.submit(request.path, request.body))) return;
-      actions.drafts.remove(key);
+      if (!(await submit(request.path, request.body))) return;
+      drafts.remove(key);
       close();
     } finally {
       setBusy(false);
@@ -54,8 +56,8 @@ export function JobMessage(
         value={text}
         onChangeText={(next) => {
           setText(next);
-          if (next) actions.drafts.set(key, next);
-          else actions.drafts.remove(key);
+          if (next) drafts.set(key, next);
+          else drafts.remove(key);
         }}
       />
     </Sheet>

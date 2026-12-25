@@ -89,6 +89,15 @@ export function database(f) {
         turns: 0,
         resume: false,
       }),
+    /** The console detaches a conversation or restores it. */
+    detach: (id, detached = true) =>
+      write((db) =>
+        db
+          .prepare(
+            "UPDATE subjects SET body=json_set(body,'$.detached',json(?)) WHERE id=?",
+          )
+          .run(String(detached), id),
+      ),
     /** A question to the console itself. Its entry says when it was asked. */
     exchange(id, text, answer) {
       put("exchanges", { id, text, answer, status: "done", kind: "status" });

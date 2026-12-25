@@ -22,8 +22,9 @@ begins with the projects you used last. The arrow keys move through the
 results and Enter in the field opens the first one.
 
 The browser's Back and Forward buttons move between the places you opened,
-and a conversation continues where you left it. Back closes an open dialog or
-drawer first. The address names the place, so you can reload or bookmark it.
+and a conversation [continues where you left it](#continue-reading). Back
+closes an open dialog or drawer first. The address names the place, so you can
+reload or bookmark it.
 
 On a wide screen, hide either panel with the button in its upper corner to
 give the conversation more space. The browser remembers it. The same button
@@ -90,7 +91,8 @@ checks the token. **Loading conversations…** means the browser has begun
 receiving the workspace. A tab with a saved credential checks it directly.
 If the daemon is unavailable during startup, **Retry** keeps that credential
 and reads the workspace again. **Use another token** clears this tab's
-session. An invalid token returns to the login form with an error.
+session, and in a remembered browser that of every tab. An invalid token
+returns to the login form with an error.
 
 The server accepts IPv4 loopback and an explicit address in 100.64.0.0/10.
 For remote use, select only a local interface on a trusted, encrypted
@@ -161,7 +163,7 @@ served client names. The command never prints the token or sends it anywhere.
 
 By default, the token stays in tab session storage. Reloading that tab or
 restarting the daemon keeps you signed in. A separate browser normally
-needs the token. Drafts and pending sends always belong to the tab.
+needs the token. Drafts and pending sends then end with the tab.
 
 On a private device, select **Remember this device for 30 days** before
 connecting. Other tabs in that browser profile can then open the same
@@ -171,6 +173,14 @@ start when you sign in and do not extend with use. Clearing site data,
 changing the address or replacing the daemon token requires a new login.
 Only use this option on a trusted, encrypted network. Sign out before
 handing a device to anyone else.
+
+A remembered browser keeps drafts, pending sends and
+[reading places](#continue-reading) after you close the tab. The next tab shows
+the newest draft of each conversation. Once you send or clear it, it's gone in
+every tab that only showed it. A text that you typed in another tab stays there.
+You can repeat an unconfirmed send in any tab, and the daemon runs it once.
+Signing out in one tab erases all of this in every tab, and so does a revoked
+or expired device. The language, the appearance and hidden panels stay.
 
 Open **Settings → General** to see how this browser is signed in under
 **Connection**, and its device ID and expiration under **Remembered devices**.
@@ -192,8 +202,10 @@ to the exact configured IPv4 address and port. The address must belong to
 `tailscale0`. An absent or mismatched value keeps token authentication.
 In this mode every reachable peer in the Tailscale IPv4 range can read and
 control projects without signing in. Host and origin checks still apply.
-Close the tab to discard drafts. Restart normally to require the existing
-token again. Keep the variable out of shell profiles and service settings.
+The browser keeps drafts on this page too, and there is nothing to sign out of.
+Clear a draft or the site data to remove it. Restart normally to require the
+existing token again. Keep the variable out of shell profiles and service
+settings.
 
 ## Work with conversations
 
@@ -212,9 +224,10 @@ token again. Keep the variable out of shell profiles and service settings.
   place. Select the project name beside the request to open the
   original message. Reading a folded excerpt leaves its reply unread.
   If you're reading at the bottom, the last message stays visible when
-  the window resizes or text arrives. Scroll up to stay where you are. The
-  round button returns to the latest message. In a wide window, rest the
-  mouse on a message to see its time. On a preview it shows the full text.
+  the window resizes or text arrives. A new reply that is longer than the
+  window shows its beginning. Scroll up to stay where you are. In a wide
+  window, rest the mouse on a message to see its time. On a preview it shows
+  the full text.
   Existing console
   management operations, such as renaming or detaching a conversation,
   still follow the daemon's confirmation rules.
@@ -288,7 +301,22 @@ token again. Keep the variable out of shell profiles and service settings.
 After a lost connection, review the latest state before sending again.
 Reconnecting fetches state without replaying writes. Keep an uncertain
 draft unchanged to reuse its request identity. A different question
-requires an explicit new answer. Signing out clears unsent tab drafts.
+requires an explicit new answer. Signing out erases unsent drafts.
+
+### Continue reading
+
+A conversation opens at the line where you stopped, also after a reload and
+at another window width. In a [remembered browser](#remember-a-browser) this
+includes a new tab. The first visit begins at the first unread reply, or
+at the end if there is none.
+
+If you had read to the end and messages have arrived since, the first of them
+is at the top, below the line **New since your last visit**. If you had stopped
+further up, you stay there. The number on the round button counts the new
+messages below. Press it once for the first of them and again for the end.
+
+A link, the inbox and the search still open the message you selected. The
+browser keeps these places itself and sends none of them to the daemon.
 
 ## Watch the console work
 

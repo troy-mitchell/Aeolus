@@ -56,6 +56,10 @@ reads at startup.
   in a URL.
 - Keep the primary token out of persistent browser storage. Remember a device
   only on request and clear only its own grant on sign-out.
+- Read and write what a page stores through `src/browser.ts`. It never throws,
+  and it knows whether drafts may outlive the tab. A value of a session needs a
+  name with `aeolus.`, which signing out erases. Only the preferences listed in
+  `client/kept.js` stay.
 - A new file that decides the export and lies directly in this directory
   belongs in the list in `src/core/web-client.ts`.
 
@@ -69,6 +73,7 @@ Check the build with `tests/build.mjs`.
 | `src/session.tsx` | The connection, its state, sending, drafts, preferences and what is open |
 | `src/access.ts`, `src/access.web.ts` | Signing in, staying signed in and signing out, on a phone and in a browser |
 | `src/usage.ts` | The one reader of the usage for the bars in the header and the sheet |
+| `src/storage.ts`, `src/storage.web.ts`, `src/browser.ts` | What stays on the device, and in a browser what its tabs share |
 | `src/Shell.tsx` | Header, side panels, the page and the open sheets |
 | `src/screens/` | One file for each screen and sheet |
 | `src/Gallery.tsx` | Every component in every state, for development |
@@ -159,8 +164,11 @@ Android differs from a browser where no scenario in Chromium shows it:
   body)` returns the whole outcome without a message, for a sheet that shows
   it, and replaces an unconfirmed request of the same path.
   `api(path)` reads and rejects with a `ConnectionError`.
-  `drafts` stores text for the connected daemon and survives the process, until
-  the daemon reports its conversation as deleted.
+  `drafts` stores text for the connected daemon and survives the process, in a
+  browser if it may outlive the tab, until the daemon reports its conversation
+  as deleted. Follow a draft with `drafts.watch`, because another tab can send or
+  clear what this one only shows. `places()` holds where the user stopped reading
+  each conversation.
 - Add a sheet to `Sheets` in `session.tsx` and to the table in `Shell.tsx`.
   It receives its parameters and `close`.
 - `tr()` is not reactive. A new language draws every screen again, so call
@@ -193,13 +201,45 @@ A row fades in if it arrives while the list follows the end, or if a press
 unfolds it. The list decides that once, when the row mounts. A row that was only
 out of reach is simply there.
 
-`keep(key, change)` holds a pressed row while its turn folds.
+`keep(key, change)` holds a pressed row while its turn folds. The scroll view
+reports the size of its content on its own, sometimes long after the change.
+Such a report never moves a held row. It only lets the list follow what comes
+next if the end is near.
 `regroup(change)` holds the reader while rows disappear: the first row that
 begins on the screen and remains, else the request of the turn that fills it.
 
-A row may change its height at any time. Never scroll from a row. Whatever
-the list does by itself ends when the reader scrolls, with a finger through
-`onScrollBeginDrag` and in a browser with the wheel, the scroll bar or a key.
+`ConversationPosition.ts` opens the list and writes the reader's place down,
+by the rules of `client/position.js`. It belongs to one mounted conversation
+and shares only the store, so several can be mounted. `spot()` names the place
+by a message, and `start` returns to it. Both measure below the line between
+two turns, which the first row of a page does not have. A position is written
+once the list rests, on leaving and when the tab or the app is hidden, never
+for each scroll event.
+
+The list leaves the end by itself for one reason: a new message whose beginning
+would leave the screen. It then goes to the upper edge once. Decide that from
+the rows that joined, in `draw()` and `commit()`, before the frame is painted.
+
+A row may change its height at any time, in a browser also without a change of
+the rows: a font that arrives after the text breaks its lines elsewhere. The
+adapter then watches every mounted child, because the content itself keeps its
+height for a while. The list measures the rows and holds its child before the
+browser paints. Never make the list wait for a font.
+
+Another width breaks all lines elsewhere, and four parties can hear of it first:
+the browser's observer, a drawing of the rows, a scroll event and the event about
+the size. Each calls `turn()`, which remembers the line at the upper edge while
+the old heights are known. Until the reader moves, the list returns to that line
+at every width and after a late font, and the line is also what is written down.
+Never drop a measured height without measuring again in the same step. The list
+would take a guess for its end and lead the reader there. A scroll event without
+a movement decides nothing. A movement counts before its event arrives: `look()`
+drops the line when the list is drawn or asked for a place, so that a reader who
+scrolls and leaves at once is remembered where they were.
+
+Never scroll from a row. Whatever the list does by itself ends when the reader
+scrolls, with a finger through `onScrollBeginDrag` and in a browser with the
+wheel, the scroll bar or a key.
 
 What only a mouse, a keyboard or a wide window needs in a conversation is in
 `ConversationDevice.web.ts`. Its native counterpart names each part and does

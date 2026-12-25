@@ -1,5 +1,7 @@
-// What a client keeps for a conversation: drafts, answers and unconfirmed
-// requests. All of it ends when the conversation is deleted, on every device.
+// What a client keeps for a conversation: drafts, answers, unconfirmed
+// requests and the reading position. All of it ends when the conversation is
+// deleted, on every device.
+import { placesKey, without } from "./position.js";
 
 /**
  * @typedef {import("./snapshot.js").State} State
@@ -8,8 +10,12 @@
  * @typedef {object} Area
  * @property {(key: string) => string | null} get
  * @property {(key: string, value: string) => void} set
- * @property {(key: string) => void} remove
+ * @property {(key: string) => void} remove What the user sent or cleared.
+ * @property {(key: string) => void} drop Remove it also where another tab of
+ * a browser wrote something else.
  * @property {() => string[]} keys
+ * @property {(key: string, change: () => void) => () => void} watch Calls back
+ * when another tab changes a value that this one only shows.
  */
 
 // Some keys name only a run or an inbox item, which a later snapshot no
@@ -41,13 +47,15 @@ export function stored(store) {
 
   /** @param {string} key */
   function record(key) {
-    if (owners.has(key) || now.subjects.some((s) => names(key, s.id))) return;
+    if (now.subjects.some((s) => names(key, s.id))) return;
     const owner =
-      now.inbox.find((i) => names(key, i.id)) ??
-      now.runs.find((r) => names(key, r.id));
+      owners.get(key) ??
+      now.inbox.find((i) => names(key, i.id))?.subject ??
+      now.runs.find((r) => names(key, r.id))?.subject;
     if (!owner) return;
-    store.set(OWNER + key, owner.subject);
-    owners.set(key, owner.subject);
+    owners.set(key, owner);
+    // Another tab can have removed the record together with its text.
+    store.set(OWNER + key, owner);
   }
   /** @param {string} key */
   function gone(key) {
@@ -55,11 +63,6 @@ export function stored(store) {
     if (owner && deleted.has(owner)) return true;
     for (const id of deleted) if (names(key, id)) return true;
     return false;
-  }
-  /** @param {string} key */
-  function remove(key) {
-    store.remove(key);
-    store.remove(OWNER + key);
   }
 
   return {
@@ -72,9 +75,16 @@ export function stored(store) {
     set(key, value) {
       if (deleted.size && gone(key)) return;
       record(key);
-      store.set(key, value);
+      // One value holds the positions of all conversations.
+      store.set(key, key === placesKey ? without(value, deleted) : value);
     },
-    remove,
+    /** @param {string} key */
+    remove(key) {
+      store.remove(key);
+      // What another tab wrote there stays and needs its record.
+      if (store.get(key) === null) store.remove(OWNER + key);
+    },
+    watch: store.watch,
     /** @param {Pick<State, "subjects" | "inbox" | "runs" | "deleted">} state */
     follow(state) {
       now = state;
@@ -86,9 +96,15 @@ export function stored(store) {
         .keys()
         .map((key) => (key.startsWith(OWNER) ? key.slice(OWNER.length) : key));
       for (const key of new Set(keys))
-        if (gone(key)) remove(key);
+        if (gone(key)) {
+          store.drop(key);
+          store.drop(OWNER + key);
+        }
         // Text of an earlier version has no record yet.
-        else if (!followed) record(key);
+        else if (!followed && store.get(OWNER + key) === null) record(key);
+      const places = store.get(placesKey) ?? "";
+      const kept = without(places, deleted);
+      if (kept !== places) store.set(placesKey, kept);
       followed = true;
     },
   };
