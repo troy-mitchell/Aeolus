@@ -81,17 +81,42 @@ async function background(t: TestContext, executor?: object) {
 
 test("interim replies leave native helpers live across restart, append and a second wave", async (t) => {
   const f = await background(t);
+  // Follow every snapshot. A shown reply stays, and one notice is enough.
+  let shown: string[] = [];
+  const conversation = (s: any) => {
+    const rows = s.entries.filter((e: any) => e.run === f.first.id);
+    const texts = rows.map((e: any) => e.text);
+    assert.deepEqual(
+      shown.filter((text) => !texts.includes(text)),
+      [],
+    );
+    shown = texts;
+    assert.deepEqual(
+      rows.map((e: any) => e.at),
+      rows.map((e: any) => e.at).toSorted((a: number, b: number) => a - b),
+    );
+    assert(s.inbox.filter((i: any) => i.kind === "unread").length < 2);
+    return texts;
+  };
+  const until = (check: (s: any) => boolean) =>
+    f.until((s) => {
+      conversation(s);
+      return check(s);
+    });
+  await until((s) => conversation(s).at(-1) === "First check finished");
   await f.restart();
   f.open();
   const next = await f.send("next");
-  const partial = await f.until(
-    (s) => s.runs[0]?.activity?.subagents?.items?.[2]?.tokens === 50,
+  const partial = await until(
+    (s) =>
+      s.runs[0]?.activity?.subagents?.items?.[2]?.tokens === 50 &&
+      conversation(s).at(-1) === "Checking the last item",
   );
   assert.equal(partial.inputs[0].status, "completed");
   assert.equal(partial.runs[0].attempt, f.first.attempt);
   f.open();
   const finish = await f.send("finish");
-  const final = await f.until((s) => s.runs[0]?.status === "completed");
+  const final = await until((s) => s.runs[0]?.status === "completed");
   assert.equal(final.runs[0].result, "Verified all three");
   assert.deepEqual(
     final.runs[0].activity.subagents.items.map((x: any) => x.status),
@@ -110,17 +135,22 @@ test("interim replies leave native helpers live across restart, append and a sec
     [[f.first.attempt], [], [next.inputId], [], [finish.inputId]],
   );
   assert.equal(done.commandIds, undefined);
-  // Every user command has a reply. Only the last unaddressed result is
-  // a final report, even if many helpers returned results of their own.
+  // Every user command has a reply and many helpers returned results of
+  // their own. The run still has one notice, for its final report.
   assert.deepEqual(
     final.inbox.filter((i: any) => i.kind === "unread").map((i: any) => i.text),
-    [
-      ...done.replies
-        .filter((v: any) => v.commandIds.length)
-        .map((v: any) => v.text),
-      done.result,
-    ],
+    [done.result],
   );
+  const texts = done.replies.map((v: any) => v.text);
+  assert.deepEqual(conversation(final), [
+    "watch",
+    ...texts.slice(0, 2),
+    "next",
+    ...texts.slice(2, 4),
+    "finish",
+    texts[4],
+    done.result,
+  ]);
   const db = new DatabaseSync(f.dir + "/state/state.sqlite", {
     readOnly: true,
   });
@@ -363,9 +393,18 @@ test("no clock stops a live helper and EOF without a final review never settles 
   const out = JSON.parse(readFileSync(base + ".done", "utf8"));
   assert.equal(out.nativeReview, true);
   assert.match(out.error, /without a final architect review/);
+  assert(Number.isSafeInteger(out.replies[0].at));
   assert.deepEqual(out.replies, [
-    { text: "Still working", commandIds: [commandId] },
+    { text: "Still working", commandIds: [commandId], at: out.replies[0].at },
   ]);
+  // The preview names the same reply, so settlement can recognize it.
+  const interim = JSON.parse(readFileSync(base + ".interim", "utf8"));
+  assert.deepEqual(interim, {
+    attempt: commandId,
+    id: commandId + ":0",
+    truncated: false,
+    ...out.replies[0],
+  });
 });
 
 function stream(t: TestContext) {
@@ -700,12 +739,19 @@ for (const shellFirst of [true, false]) {
   );
 }
 
-test("two readers can acknowledge a live preview before a restart without hiding the next reply", async (t) => {
+test("two readers can acknowledge a live reply before a restart without hiding the next reply", async (t) => {
   const f = await peer(t);
   const { runId, subjectId } = await f.follow("shell");
   const live = await f.until((s) => s.runs[0]?.interimReply);
-  const { readId, text } = live.runs[0].interimReply;
+  const { readId } = live.runs[0].interimReply;
   assert(readId);
+  assert(!("text" in live.runs[0].interimReply));
+  const { text, at } = live.entries.find((e: any) => e.id === readId);
+  assert.equal(text, "Waiting on a command");
+  assert.deepEqual(
+    live.inbox.map((i: any) => [i.id, i.source]),
+    [[readId, runId]],
+  );
   const path = "inbox/" + readId + "/read";
   const [a, b] = await Promise.all([f.api(path, {}), f.api(path, {})]);
   assert.equal(a.itemId, readId);
@@ -716,7 +762,7 @@ test("two readers can acknowledge a live preview before a restart without hiding
   assert(!("previewReads" in after.runs[0]));
   assert.equal(after.runs[0].status, "running");
   assert(!after.inbox.length);
-  assert(!after.entries.some((e: any) => e.id === readId));
+  assert.equal(after.entries.filter((e: any) => e.id === readId).length, 1);
   await f.api("subjects/" + subjectId + "/send", {
     text: "correction",
     mode: "interrupt",
@@ -724,27 +770,37 @@ test("two readers can acknowledge a live preview before a restart without hiding
     expectedAttempt: live.runs[0].attempt,
   });
   const settled = await f.until((s) => s.runs[0]?.status === "completed");
-  assert.equal(settled.entries.find((e: any) => e.id === readId).text, text);
+  assert.deepEqual(
+    settled.entries
+      .filter((e: any) => e.text === text)
+      .map((e: any) => [e.id, e.at]),
+    [[readId, at]],
+  );
   assert.deepEqual(settled.inbox.map((i: any) => i.text), ["Answer to correction"]);
   assert.deepEqual(await f.api(path, {}), a);
   assert.equal((await f.api()).inbox.length, 1);
 });
 
-test("a background command keeps input open across restart, previews its public answer and accepts one correction", async (t) => {
+test("a background command keeps input open across restart, posts its public answer and accepts one correction", async (t) => {
   const f = await peer(t);
   const { runId, subjectId } = await f.follow("shell");
   // The daemon stores activity at most once a second, so the count can
-  // follow the preview.
+  // follow the reply.
   const before = await f.until(
     (s) =>
-      s.runs[0]?.interimReply?.text === "Waiting on a command" &&
+      s.entries.some((e: any) => e.text === "Waiting on a command") &&
       s.runs[0].activity?.backgroundCommands === 1,
   );
   const run = before.runs[0];
   assert.equal(run.canInterrupt, true);
   assert(!run.inputClosed);
-  assert(!before.entries.some((e: any) => e.text === "Waiting on a command"));
-  assert(!before.inbox.some((e: any) => e.kind === "unread"));
+  assert.equal(run.status, "running");
+  assert.equal(run.result, undefined);
+  assert.equal(run.interimReply.text, undefined);
+  assert.deepEqual(
+    before.inbox.map((i: any) => i.text),
+    ["Waiting on a command"],
+  );
   await f.restart();
   const resumed = await f.until(
     (s) => s.runs[0]?.interimReply?.id === run.interimReply.id,
@@ -850,9 +906,10 @@ test("the worker vetoes a previously authorized stop after a new decision", asyn
   assert(kill.mock.calls.every((call) => call.arguments[1] === 0));
   assert.equal(done.question, "Which?");
   assert(!done.issue && !done.error);
-  assert.deepEqual(done.replies, [
-    { commandIds: [spec.commandId], text: "Report" },
-  ]);
+  assert.deepEqual(
+    done.replies.map(({ at, ...reply }: any) => reply),
+    [{ commandIds: [spec.commandId], text: "Report" }],
+  );
 });
 
 test("a decision arriving during stop keeps its choices and the held correction", async (t) => {

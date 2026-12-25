@@ -357,6 +357,27 @@ test("a full live reply has one measurable row only in an open turn", () => {
   }
 });
 
+test("a posted reply shows once, above the card of its running turn", () => {
+  const run = {
+    id: "r",
+    subject: "p",
+    status: "running",
+    attempt: "a",
+    interimReply: { attempt: "a", id: "a:0", readId: "live", truncated: false },
+  };
+  const entries = [
+    { id: "ask", role: "You", run: "r", subject: "p", text: "Look into it" },
+    { id: "live", role: "Architect", run: "r", subject: "p", text: "So far" },
+  ];
+  const visible = rows(folded({ runs: [run], entries }));
+  assert.deepEqual(
+    visible.map((r: any) => r.key),
+    ["ask", "live", "progress:r"],
+  );
+  assert(!visible[1].entry.preview);
+  assert(!visible[2].previewAbove);
+});
+
 test("only the latest correction can replace the live preview before a held request", () => {
   const state = folded({
     runs: [

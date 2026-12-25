@@ -696,8 +696,9 @@ const cases = {
       assert.deepEqual(desktop.posts, []);
       await phone.open(id);
       await phone.entry(address).waitFor();
+      // The closed drawer lists the notice of the same reply.
       assert.equal(
-        await phone.page.getByText(text, { exact: true }).count(),
+        await phone.list.getByText(text, { exact: true }).count(),
         1,
       );
       await until(

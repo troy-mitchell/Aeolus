@@ -1,6 +1,6 @@
 use super::{App, items};
 use crate::i18n::tr;
-use crate::transcript::{Message, reply_preview};
+use crate::transcript::{Message, unread_reply};
 use ratatui::crossterm::event::KeyCode::{self, *};
 use serde_json::{Value, json};
 use std::{
@@ -455,22 +455,15 @@ impl App {
     fn read_target(&self, message: Message) -> Option<(&str, &str)> {
         if let Message::Preview(index) = message {
             let run = items(&self.data["runs"]).get(index)?;
-            let p = reply_preview(run)?;
-            let id = p["readId"].as_str()?;
+            let id = unread_reply(run)?;
             let subject = self.current();
-            return (p["truncated"] == false
-                && p["read"] != true
-                && !id.is_empty()
-                && !self.read_sent.contains(id)
+            return (!self.read_sent.contains(id)
                 && (subject == "main" || run["subject"] == subject))
                 .then_some((id, subject));
         }
         let Message::Entry(index) = message else {
             return None;
         };
-        if self.inbox().is_empty() {
-            return None;
-        }
         let entries = items(&self.data["entries"]);
         let e = entries.get(index)?;
         let (id, run, subject) = (
@@ -480,6 +473,14 @@ impl App {
         );
         if self.read_sent.contains(id) || e["pendingAnswer"] == true || !e["text"].is_string() {
             return None;
+        }
+        // A background return has no notice. Remember that it was read in
+        // case it turns out to be the final report.
+        if items(&self.data["runs"])
+            .iter()
+            .any(|r| r["id"] == run && r["subject"] == subject && unread_reply(r) == Some(id))
+        {
+            return Some((id, subject));
         }
         let item = self.inbox().iter().find(|n| {
             n["id"] == id && n["kind"] == "unread" && !Self::needs(n) && n["muted"] != true

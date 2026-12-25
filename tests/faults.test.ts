@@ -1,4 +1,4 @@
-import { test, after } from "node:test";
+import { test, after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtempSync,
@@ -23,7 +23,11 @@ mkdirSync(home + "/workers", { recursive: true, mode: 0o700 });
 mkdirSync(root + "/project");
 const { Store } = await import("../src/core/db.ts");
 const { testDispatcher } = await import("./runtime.ts");
-const { workspace, config, id } = await import("../src/core/config.ts");
+const { workspace, config, id, identity } =
+  await import("../src/core/config.ts");
+const { publish } = await import("../src/core/inbox.ts");
+const { snapshot } = await import("../src/server/http.ts");
+const { precedingReply } = await import("../src/modules/mainstage/context.ts");
 const { base, append, reconcile, syncTimeline } =
   await import("../src/control/inputs.ts");
 const { rotate } = await import("../src/modules/sessions/index.ts");
@@ -1174,9 +1178,15 @@ test("preview receipts match the full reply, its attempt and its position, inclu
   const notices = () => db.pendingNotices().filter((i) => i.subject === s.id);
   assert.deepEqual(
     notices().map((i) => i.text),
-    ["Repeated", "Excerpt", "Revised"],
+    ["Revised"],
   );
-  assert.equal(notices()[0].id, second.readId);
+  assert.deepEqual(
+    db
+      .snapshot()
+      .entries.filter((e) => e.text === "Repeated")
+      .map((e) => e.id),
+    [first.readId, second.readId],
+  );
   read(second.readId);
   read(second.readId);
   db.put("subjects", { ...s, detached: true });
@@ -1185,7 +1195,7 @@ test("preview receipts match the full reply, its attempt and its position, inclu
   assert.throws(() => read(fourth.readId!));
   assert.deepEqual(
     notices().map((i) => i.text),
-    ["Excerpt", "Revised"],
+    ["Revised"],
   );
   assert(!db.run(r.id).previewReads);
 });
@@ -1264,22 +1274,483 @@ test("settling many background returns preserves history without flooding the in
   d.observe(r);
   const state = db.snapshot();
   const notices = state.inbox.filter((item) => item.subject === s.id);
-  assert.deepEqual(notices.map((item) => item.text), ["First reply", "Final"]);
-  assert.equal(notices[1].source, r.id);
-  assert.equal(notices[0].source, notices[0].id);
+  assert.deepEqual(
+    notices.map((item) => item.text),
+    ["Final"],
+  );
+  assert.equal(notices[0].source, r.id);
   assert.deepEqual(
     workHistory(db, s.id)
       .filter((w) => w.kind === "report")
       .map((w) => w.text),
     [...replies.map((reply) => reply.text), "Final"],
   );
-  for (const subject of [s.id, "main"])
-    assert.deepEqual(
-      state.entries
-        .filter((e) => e.run === r.id && e.subject === subject)
-        .map((e) => e.text),
-      [...replies.map((reply) => reply.text), "Final"],
+  const texts = (subject: string) =>
+    state.entries
+      .filter((e) => e.run === r.id && e.subject === subject)
+      .map((e) => e.text);
+  assert.deepEqual(texts(s.id), [
+    ...replies.map((reply) => reply.text),
+    "Final",
+  ]);
+  assert.deepEqual(texts("main"), ["First reply", "Final"]);
+});
+
+// An open turn whose worker files are written step by step. Each step takes
+// a second. `view` is what the project, the console and the inbox then show.
+function liveTurn(t: TestContext) {
+  const f = fixture();
+  let { db, d } = f;
+  t.after(() => {
+    if (!db.db.isOpen) return;
+    db.db.exec("DELETE FROM owner");
+    db.db.close();
+  });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const started = Date.now();
+  const { s } = f;
+  const attempt = f.r.attempt!;
+  const file = base(f.r);
+  db.put("runs", { ...f.r, started, notify: true });
+  db.put("attempts", {
+    id: attempt,
+    started,
+    pid: process.pid,
+    birth: identity(process.pid)!,
+  } as { id: string });
+  db.entry(s.id, "You", "User 1", f.r.id);
+  writeFileSync(file + ".inputs", JSON.stringify({ [attempt]: "completed" }));
+  const replies: { commandIds: string[]; text: string; at?: number }[] = [];
+  const run = () => db.run(f.r.id);
+  const later = () => t.mock.timers.tick(1000);
+  return {
+    s,
+    attempt,
+    file,
+    replies,
+    run,
+    get db() {
+      return db;
+    },
+    get d() {
+      return d;
+    },
+    ask(text: string, mode?: "interrupt") {
+      later();
+      const input = {
+        id: id(),
+        subject: s.id,
+        run: f.r.id,
+        text,
+        mode,
+        attempt,
+        at: Date.now(),
+        status: "completed" as const,
+      };
+      db.put("inputs", input);
+      db.entry(s.id, "You", text, f.r.id, input.id);
+      return input.id;
+    },
+    // Write the latest reply as the worker does. A caller ticks the daemon.
+    reply(text: string, commandIds: string[], fields: object = {}) {
+      later();
+      const at = Date.now();
+      writeFileSync(
+        file + ".interim",
+        JSON.stringify({
+          attempt,
+          id: attempt + ":" + replies.length,
+          at,
+          commandIds,
+          text: text.slice(0, 32768),
+          truncated: text.length > 32768,
+          ...fields,
+        }),
+      );
+      replies.push({ commandIds, text, at });
+    },
+    tick() {
+      d.observe(run());
+    },
+    settle(out: object) {
+      later();
+      writeFileSync(file + ".done", JSON.stringify(out));
+      d.observe(run());
+    },
+    restart() {
+      db.db.exec("DELETE FROM owner");
+      db.db.close();
+      db = new Store();
+      d = testDispatcher(db, config());
+    },
+    notices: () => db.pendingNotices().filter((i) => i.subject === s.id),
+    read: (key: string) => d.action("/v1/inbox/" + key + "/read", {}),
+    view() {
+      const state = snapshot(d);
+      const project = state.entries.filter((e) => e.subject === s.id);
+      const times = project.map((e) => e.at);
+      assert.deepEqual(
+        times,
+        times.toSorted((a, b) => a - b),
+      );
+      const unread = state.inbox.filter((i) => i.subject === s.id);
+      assert(unread.length < 2, unread.map((i) => i.text).join());
+      const texts = project.map((e) => e.text);
+      // The previous release draws the text of the live reply above the
+      // card and every row that the console timeline names.
+      const live = state.runs.find((r) => r.id === f.r.id)!.interimReply;
+      const preview = live && "text" in live ? [live.text as string] : [];
+      assert.equal(
+        new Set([...texts, ...preview]).size,
+        texts.length + preview.length,
+      );
+      const stage = state.timeline
+        .flatMap((turn) => turn.entries.map((i) => state.entries[i]))
+        .filter((e) => e.run === f.r.id && e.role !== "You");
+      const mirrors = state.entries.filter(
+        (e) => e.subject === "main" && e.run === f.r.id,
+      );
+      assert.deepEqual(
+        stage.map((e) => e.id),
+        mirrors.map((e) => e.id),
+      );
+      return {
+        project: texts,
+        console: mirrors.map((e) => e.text),
+        results: mirrors.flatMap((e) => (e.routing ? [e.routing.status] : [])),
+        unread: unread.map((i) => i.text),
+        preview,
+      };
+    },
+    id: (text: string) =>
+      db.snapshot().entries.find((e) => e.text === text && e.subject === s.id)!
+        .id!,
+  };
+}
+
+test("every reply enters the conversation when it arrives and shares one notice", (t) => {
+  const f = liveTurn(t);
+  const { attempt } = f;
+  const shown = (project: string[], console: string[], unread: string[]) =>
+    assert.deepEqual(f.view(), {
+      project,
+      console,
+      unread,
+      results: f.run().status === "completed" ? ["completed"] : [],
+      preview: [],
+    });
+  f.reply("A", [attempt]);
+  f.tick();
+  shown(["User 1", "A"], ["A"], ["A"]);
+  f.tick();
+  const second = f.ask("User 2");
+  shown(["User 1", "A", "User 2"], ["A"], ["A"]);
+  f.reply("B", []);
+  f.tick();
+  shown(["User 1", "A", "User 2", "B"], ["A"], ["A"]);
+  assert.equal(workHistory(f.db, f.s.id).length, 0);
+  f.reply("C", [second]);
+  f.tick();
+  shown(["User 1", "A", "User 2", "B", "C"], ["A", "C"], ["C"]);
+  // Nothing has settled: the run keeps its attempt, its writer and receipts.
+  assert.equal(f.run().status, "running");
+  assert.equal(f.run().result, undefined);
+  f.settle({ result: "D", replies: f.replies });
+  const all = ["User 1", "A", "User 2", "B", "C", "D"];
+  shown(all, ["A", "C", "D"], ["D"]);
+  assert.deepEqual(
+    workHistory(f.db, f.s.id)
+      .filter((e) => e.kind === "report")
+      .map((e) => e.text),
+    ["A", "B", "C", "D"],
+  );
+  f.restart();
+  shown(all, ["A", "C", "D"], ["D"]);
+});
+
+for (const addressed of [true, false])
+  for (const read of [true, false])
+    test(
+      "a final report that was already posted appears once: " +
+        (addressed ? "answer" : "background return") +
+        (read ? ", read live" : ", unread"),
+      (t) => {
+        const f = liveTurn(t);
+        f.reply("First", [f.attempt]);
+        f.tick();
+        f.read(f.id("First"));
+        const next = f.ask("User 2");
+        f.reply("Report", addressed ? [next] : []);
+        f.tick();
+        const key = f.id("Report");
+        assert.deepEqual(f.view().unread, addressed ? ["Report"] : []);
+        if (read) {
+          f.read(key);
+          f.read(key);
+          assert.deepEqual(f.view().unread, []);
+          assert.equal(f.run().interimReply?.read, true);
+        }
+        f.settle({
+          result: "Report",
+          summary: "Conclusion",
+          commandIds: addressed ? [next] : undefined,
+          replies: f.replies.slice(0, 1),
+        });
+        assert.deepEqual(f.view(), {
+          project: ["User 1", "First", "User 2", "Report"],
+          console: ["First", "Report"],
+          results: ["completed"],
+          unread: read ? [] : ["Report"],
+          preview: [],
+        });
+        const rows = f.db.snapshot().entries.filter((e) => e.id === key);
+        assert.equal(rows.length, 2);
+        assert.equal(rows[0].at, rows[1].at);
+        assert.deepEqual(
+          f.notices().map((i) => i.id),
+          read ? [] : [key],
+        );
+      },
     );
+
+test("settlement adds what a stopped daemon missed, in order and only once", (t) => {
+  const f = liveTurn(t);
+  f.reply("A", [f.attempt]);
+  f.tick();
+  f.restart();
+  f.tick();
+  assert.deepEqual(f.view().project, ["User 1", "A"]);
+  // Two replies arrive between two ticks, so the file keeps only the last.
+  f.reply("B", []);
+  const second = f.ask("User 2");
+  f.reply("C", [second]);
+  // A message can be stored before the reply that preceded it.
+  const third = f.ask("User 3");
+  f.tick();
+  assert.deepEqual(f.view().project, ["User 1", "A", "User 2", "C", "User 3"]);
+  f.reply("D", [third]);
+  f.reply("E", []);
+  f.restart();
+  f.settle({ result: "E", replies: f.replies.slice(0, -1) });
+  assert.deepEqual(f.view(), {
+    project: ["User 1", "A", "B", "User 2", "C", "User 3", "D", "E"],
+    console: ["A", "C", "D", "E"],
+    results: ["completed"],
+    unread: ["E"],
+    preview: [],
+  });
+  // The console model reads the newest reply first, whatever was stored last.
+  f.db.entry("main", "You", "What came of it?", "exchange");
+  const earlier = (n: number) =>
+    precedingReply(f.db, f.s.id, "exchange", n).text;
+  assert.deepEqual([0, 1, 2, 3, 4].map(earlier), ["E", "D", "C", "B", "A"]);
+});
+
+test("a correction keeps the posted reply it follows", (t) => {
+  const f = liveTurn(t);
+  f.reply("Old scope", [f.attempt]);
+  f.tick();
+  const key = f.id("Old scope");
+  const correction = f.ask("Smaller scope", "interrupt");
+  // The worker offers nothing more until the client has taken the correction.
+  f.tick();
+  assert.deepEqual(f.view().project, ["User 1", "Old scope", "Smaller scope"]);
+  assert.deepEqual(f.view().unread, ["Old scope"]);
+  f.reply("New scope", [correction]);
+  f.tick();
+  const { project, console, unread } = f.view();
+  assert.deepEqual(project, [
+    "User 1",
+    "Old scope",
+    "Smaller scope",
+    "New scope",
+  ]);
+  assert.deepEqual(console, ["Old scope", "New scope"]);
+  assert.deepEqual(unread, ["New scope"]);
+  // Reading the replaced reply does not touch the notice of the new one.
+  f.read(key);
+  assert.deepEqual(f.view().unread, ["New scope"]);
+  f.settle({
+    result: "New scope",
+    commandIds: [correction],
+    replies: f.replies.slice(0, 1),
+  });
+  assert.deepEqual(f.view(), {
+    project,
+    console,
+    unread,
+    results: ["completed"],
+    preview: [],
+  });
+});
+
+test("a reply that cannot be posted stays a preview until settlement", (t) => {
+  const long = "x".repeat(32769);
+  for (const kind of ["earlier worker", "too long", "discussion"]) {
+    const f = liveTurn(t);
+    const text = kind === "too long" ? long : "Answer";
+    if (kind === "discussion")
+      f.db.put("runs", {
+        ...f.run(),
+        discussion: "clarify",
+        question: "Which?",
+        form: { choices: ["A", "B"], custom: true },
+      });
+    f.reply(
+      text,
+      [f.attempt],
+      kind === "earlier worker" ? { commandIds: undefined } : {},
+    );
+    f.tick();
+    const live = f.view();
+    assert.deepEqual(live.project, ["User 1"]);
+    assert.deepEqual(live.unread, []);
+    assert.equal(live.preview[0], text.slice(0, 32768));
+    // An unchanged file is not a change for every client on each tick.
+    const last = () =>
+      f.db.db.prepare("SELECT max(seq) AS seq FROM events").get()!.seq;
+    const before = last();
+    assert(before);
+    f.tick();
+    assert.equal(last(), before);
+    if (kind === "discussion") f.settle({ result: text });
+    else
+      f.settle({
+        result: "Final",
+        replies: [{ commandIds: [f.attempt], text }],
+      });
+    const { project, console, unread } = f.view();
+    if (kind === "discussion") {
+      const combined = "Answer\n\nDecision still pending\nWhich?";
+      assert.deepEqual(project, ["User 1", combined]);
+      assert.deepEqual(unread, [combined]);
+    } else {
+      assert.deepEqual(project, ["User 1", text, "Final"]);
+      assert.deepEqual(console, [text, "Final"]);
+      assert.deepEqual(unread, ["Final"]);
+    }
+    f.db.db.exec("DELETE FROM owner");
+    f.db.db.close();
+    t.mock.timers.reset();
+  }
+});
+
+test("a turn without a report keeps the notice of its last unread reply", (t) => {
+  for (const end of ["cancelled", "read, cancelled", "missed", "ended"]) {
+    const f = liveTurn(t);
+    f.reply("Answer", [f.attempt]);
+    if (end !== "missed") f.tick();
+    if (end === "ended") {
+      // The user ends the turn. Its last background return is the report.
+      f.reply("Checked", []);
+      f.tick();
+      const { inputId } = f.db.tx(() =>
+        append(f.db, f.run(), "Next", false, undefined, "queue"),
+      );
+      f.db.put("runs", {
+        ...f.run(),
+        inputClosed: f.attempt,
+        endForInput: { attempt: f.attempt, input: inputId },
+      });
+      f.db.put("attempts", {
+        ...f.db.get<{ id: string }>("attempts", f.attempt),
+        run: f.run().id,
+        generation: "g",
+      } as { id: string });
+      f.db.put("subjects", { ...f.s, generation: "g", resume: true });
+    } else if (end !== "missed") {
+      if (end.startsWith("read")) f.read(f.id("Answer"));
+      f.db.put("runs", { ...f.run(), cancel: true });
+      f.tick();
+      assert.equal(f.run().interimReply, undefined);
+      // A late file of the cancelled attempt changes nothing.
+      f.reply("Late", []);
+      f.tick();
+      f.replies.pop();
+    } else f.db.put("runs", { ...f.run(), cancel: true });
+    f.settle({
+      result: f.replies.at(-1)!.text,
+      error: "cancelled",
+      replies: f.replies,
+      nativeSession: f.s.session,
+    });
+    assert.equal(f.run().status, "cancelled");
+    const { project, console, unread } = f.view();
+    const status =
+      end === "ended"
+        ? "Ended with its background work to send the next message."
+        : "Cancelled";
+    const texts = f.replies.map((reply) => reply.text);
+    assert.deepEqual(
+      project.filter((text) => text !== "Next"),
+      ["User 1", ...texts, status],
+    );
+    assert.deepEqual(console, [...texts, status]);
+    assert.deepEqual(unread, end.startsWith("read") ? [] : [texts.at(-1)]);
+    f.db.db.exec("DELETE FROM owner");
+    f.db.db.close();
+    t.mock.timers.reset();
+  }
+});
+
+test("a failure replaces the notice of a posted reply and keeps the reply", (t) => {
+  const f = liveTurn(t);
+  f.reply("Partial", [f.attempt]);
+  f.tick();
+  const [before] = f.notices();
+  f.settle({ result: "", error: "Client failed", replies: f.replies });
+  const { project, console, unread } = f.view();
+  assert.deepEqual(project, ["User 1", "Partial", "Client failed"]);
+  assert.deepEqual(console, ["Partial", "Client failed"]);
+  assert.deepEqual(unread, ["Client failed"]);
+  const [after] = f.notices();
+  assert.equal(before.source, after.source);
+  assert.equal(after.kind, "review");
+});
+
+test("a live reply never replaces a decision that shares its run", (t) => {
+  const f = liveTurn(t);
+  const decision = {
+    id: "decision",
+    source: f.run().id,
+    subject: f.s.id,
+    kind: "question" as const,
+    text: "Which?",
+    questionId: "question",
+  };
+  publish(f.db, decision);
+  f.reply("Answer", [f.attempt]);
+  f.tick();
+  assert.deepEqual(f.view().unread, ["Which?"]);
+  f.read(f.id("Answer"));
+  assert.throws(() => f.read("decision"), /requires a response/);
+  assert.equal(f.run().interimReply?.read, true);
+});
+
+test("an earlier daemon can settle a turn whose live reply is still unread", (t) => {
+  const f = liveTurn(t);
+  f.reply("Answer", [f.attempt]);
+  f.tick();
+  const key = f.id("Answer");
+  // A daemon from before live replies withdraws by its own source and then
+  // inserts a second notice. The duplicate ID must not abort its settlement.
+  const { db } = f.db;
+  db.prepare("DELETE FROM inbox WHERE source=?").run(key);
+  db.prepare("INSERT INTO inbox VALUES(?,?,?)").run(
+    key,
+    key,
+    JSON.stringify({ id: key, source: key, subject: f.s.id, kind: "unread" }),
+  );
+  assert.deepEqual(
+    f.notices().map((i) => [i.id, i.source]),
+    [[key, key]],
+  );
+  // Any other duplicate is still a defect.
+  const insert = () =>
+    db.prepare("INSERT INTO inbox VALUES('other',?,'{}')").run(id());
+  insert();
+  assert.throws(insert, /UNIQUE/);
+  db.exec("DELETE FROM inbox WHERE id='other'");
 });
 
 test("a pending transfer cannot replay the original attempt after disabling handoff", (t) => {

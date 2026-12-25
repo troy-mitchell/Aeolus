@@ -66,6 +66,8 @@ test("automatic naming samples one goal and result without blocking dispatch or 
   const second = f.db.enqueue(s, "New task", true);
   const r = f.db.run(second.runId);
   finish(f.db, r, "completed", "Visible result " + "b".repeat(800));
+  // Settlement can store an earlier reply after the final report.
+  f.db.entry(s.id, { role: "Architect", at: 1 }, "Late reply", r.id);
   f.stage.tick();
   f.stage.tick();
   assert.equal((await f.ask("General question")).kind, "direct");
@@ -79,7 +81,7 @@ test("automatic naming samples one goal and result without blocking dispatch or 
   assert.match(title.text, /Visible result/);
   assert.doesNotMatch(
     title.text,
-    /test-secret|failed run|child result|General question/,
+    /test-secret|failed run|child result|General question|Late reply/,
   );
   assert.match(prompt(title).system, /title as a direct answer/);
   assert.equal(f.db.subject(s.id).naming, "running");

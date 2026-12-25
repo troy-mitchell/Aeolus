@@ -233,8 +233,7 @@ impl App {
             items(&next["inbox"]).iter().any(|item| item["id"] == *key)
                 || items(&next["runs"]).iter().any(|run| {
                     run["quietReview"]["id"] == *key
-                        || crate::transcript::reply_preview(run)
-                            .is_some_and(|p| p["readId"] == *key && p["read"] != true)
+                        || crate::transcript::unread_reply(run) == Some(key.as_str())
                 })
         });
         if self.revision == 0

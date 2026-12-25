@@ -1166,10 +1166,12 @@ test("an ended turn records its intent with the held message and asks the worker
   const { entries, inbox, runs } = f.db.snapshot();
   assert(entries.some((e) => e.text === "Earlier background return"));
   assert(!inbox.some((i) => i.text === "Earlier background return"));
-  for (const text of ["First report", "Interim report"]) {
+  for (const text of ["First report", "Interim report"])
     assert.equal(entries.filter((e) => e.text === text).length, 1);
-    assert.equal(inbox.filter((i) => i.text === text).length, 1);
-  }
+  assert.deepEqual(
+    inbox.map((i) => i.text),
+    ["Interim report"],
+  );
   assert.deepEqual(held(), ["held", "released"]);
   assert.equal(runs.length, 2);
   assert.equal(runs[1].text, "goes first");

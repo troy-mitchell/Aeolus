@@ -96,6 +96,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   let incomplete = false,
     settledTool = false;
   let outcome: Outcome | undefined;
+  // Two replies can arrive within one millisecond. Keep their times apart,
+  // because the daemon may store them in another order.
+  let arrived = 0;
+  const arrive = () => (arrived = Math.max(Date.now(), arrived + 1));
   let terminal: (() => Update) | undefined;
   let background: "running" | "returned" | "unknown" | undefined;
   let drainInput: NodeJS.Timeout | undefined;
@@ -404,7 +408,8 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       publish(".interim", {
         attempt: spec.commandId,
         id: spec.commandId + ":" + replies.length,
-        at: Date.now(),
+        at: arrived,
+        commandIds: last,
         text: outcome.result.slice(0, limit).toWellFormed(),
         truncated: outcome.result.length > limit,
       });
@@ -606,7 +611,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       if (follow && outcome && (outcome.question || stagedFor)) {
         const { result, usage, totals, context } = event.outcome;
         if (outcome.question && result)
-          replies.push({ commandIds: [], text: result });
+          replies.push({ commandIds: [], text: result, at: arrive() });
         outcome.usage = usage ?? outcome.usage;
         outcome.totals = totals ?? outcome.totals;
         outcome.context = context ?? outcome.context;
@@ -618,7 +623,11 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
             outcome.result &&
             outcome.result !== outcome.error
           )
-            replies.push({ commandIds: last, text: outcome.result });
+            replies.push({
+              commandIds: last,
+              text: outcome.result,
+              at: arrived,
+            });
           if (outcome.error && event.commandIds?.length === 0)
             reportAfterError = true;
           if (
@@ -632,6 +641,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
         if (hasStage()) stagedFor ??= event.commandIds ?? [];
         proposalReply = proposed();
         outcome = event.outcome;
+        arrive();
         last = ids;
         for (const id of ids) answered.add(id);
       }
@@ -947,7 +957,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     outcome.result !== outcome.error &&
     !spec.executor
   )
-    replies.push({ commandIds: last, text: outcome.result });
+    replies.push({ commandIds: last, text: outcome.result, at: arrived });
   if (replies.length) done.replies = replies;
   if (evidenceBytes) done.evidenceBytes = evidenceBytes;
   if (missingReview && !unconfirmed && !cancelled()) done.nativeReview = true;

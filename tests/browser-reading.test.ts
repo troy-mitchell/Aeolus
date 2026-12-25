@@ -115,6 +115,46 @@ test("live reads require the same complete preview in the snapshot and the paint
   ]);
 });
 
+test("a posted reply without a notice is read through its own entry", () => {
+  const reads = receipts();
+  const posted = { attempt: "a", id: "a:1", readId: "id", truncated: false };
+  const run = {
+    id: "r",
+    subject: "s",
+    status: "running",
+    attempt: "a",
+    interimReply: posted,
+  };
+  const row = { id: "id", run: "r", subject: "s", text: "Answer" };
+  const targets = (r: object, e?: object, inbox: object[] = []) =>
+    reads.targets({ inbox, runs: [r] }, () => e);
+  assert.deepEqual(targets(run, row), ["id"]);
+  assert.equal(settled({ inbox: [], runs: [run] }, "id"), false);
+  // An answer to a command has a notice as well. One receipt covers both.
+  const notice = { id: "id", kind: "unread", subject: "s", source: "r" };
+  assert.deepEqual(targets(run, row, [notice]), ["id"]);
+  for (const delta of [
+    { id: "unrelated" },
+    { run: "old" },
+    { subject: "main" },
+    { pendingAnswer: true },
+    { folded: true },
+  ])
+    assert.deepEqual(targets(run, { ...row, ...delta }), []);
+  assert.deepEqual(targets(run), []);
+  for (const delta of [
+    { status: "completed" },
+    { parent: "another" },
+    { cancel: true },
+    { attempt: "b" },
+    { interimReply: { ...posted, read: true } },
+    { interimReply: { ...posted, readId: undefined } },
+  ])
+    assert.deepEqual(targets({ ...run, ...delta }, row), []);
+  const read = { ...run, interimReply: { ...posted, read: true } };
+  assert.equal(settled({ inbox: [], runs: [read] }, "id"), true);
+});
+
 test("a new live reply restarts the pause even for identical text and height", () => {
   const r = reader();
   r.observe(["first", 0, 100]);

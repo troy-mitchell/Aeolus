@@ -556,13 +556,14 @@ fn preview(r: &Value) -> Option<&Value> {
             .is_some_and(|s| s["id"].is_string() && s["id"] == reply["id"]))
     .then_some(reply)
 }
+// The latest reply of a turn that continues. It has a text only until the
+// daemon has given it an entry of its own.
 fn interim(r: &Value) -> Option<&Value> {
     let reply = &r["interimReply"];
     (r["status"] == "running"
         && r["cancel"] != true
         && r["attempt"].is_string()
         && r["attempt"] == reply["attempt"]
-        && reply["text"].is_string()
         && reply["id"].is_string())
     .then_some(reply)
 }
@@ -570,7 +571,14 @@ pub(crate) fn reply_preview(run: &Value) -> Option<&Value> {
     if !run["parent"].is_null() {
         return None;
     }
-    preview(run).or_else(|| interim(run))
+    preview(run).or_else(|| interim(run).filter(|reply| reply["text"].is_string()))
+}
+// The address of a live reply nobody has read, as a preview or as an entry.
+pub(crate) fn unread_reply(run: &Value) -> Option<&str> {
+    let reply = reply_preview(run)
+        .or_else(|| interim(run).filter(|_| run["parent"].is_null()))
+        .filter(|reply| reply["truncated"] == false && reply["read"] != true)?;
+    reply["readId"].as_str().filter(|id| !id.is_empty())
 }
 
 fn preview_entry(lines: &mut Lines, starts: &mut Starts, app: &App, index: usize, width: usize) {

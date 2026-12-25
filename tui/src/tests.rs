@@ -6083,6 +6083,61 @@ fn background_reply_is_visible_once_while_live_and_bound_to_the_attempt() {
 }
 
 #[test]
+fn a_posted_reply_shows_once_and_a_live_read_needs_no_notice() {
+    use crate::transcript::{Message, state, transcript};
+    for pinned in [false, true] {
+        let mut a = running_project();
+        press(&mut a, Esc);
+        if pinned {
+            keys(&mut a, "p");
+        }
+        a.data["entries"] = json!([
+            {"id":"one","run":"current","subject":"s","role":"You","text":"request"},
+            {"id":"posted","run":"current","subject":"s","role":"Architect","architect":"claude",
+             "commandIds":[],"text":"Working on it"}
+        ]);
+        a.data["runs"][0]["activity"] = json!({"backgroundCommands":1});
+        a.data["runs"][0]["interimReply"] = json!({
+            "attempt":"worker","id":"worker:0","at":1,"readId":"posted","truncated":false
+        });
+        assert_eq!(state(&a.data["runs"][0]), "Background work");
+        let (lines, starts) = transcript(&a, "s", None, 80);
+        let text = lines.iter().map(ToString::to_string).collect::<String>();
+        assert_eq!(text.matches("Working on it").count(), 1);
+        assert!(!text.contains("Reply preview"));
+        assert!(!starts.iter().any(|(_, m)| matches!(m, Message::Preview(_))));
+        for (field, value) in [
+            ("readId", json!("another")),
+            ("attempt", json!("stale")),
+            ("read", json!(true)),
+        ] {
+            let mut other = a.data.clone();
+            other["runs"][0]["interimReply"][field] = value;
+            let current = std::mem::replace(&mut a.data, other);
+            screen(&a, 90);
+            dwell(&mut a);
+            assert!(a.take_read().is_none(), "{field}");
+            a.data = current;
+        }
+        screen(&a, 90);
+        dwell(&mut a);
+        assert_eq!(a.take_read().unwrap().0, "inbox/posted/read");
+        // The receipt is sent once while the snapshot still shows it unread.
+        a.update_snapshot(a.data.clone());
+        screen(&a, 90);
+        dwell(&mut a);
+        assert!(a.take_read().is_none());
+        // A snapshot from an older daemon still carries the text.
+        a.data["entries"].as_array_mut().unwrap().pop();
+        a.data["runs"][0]["interimReply"]["text"] = json!("Working on it");
+        let (lines, starts) = transcript(&a, "s", None, 80);
+        let text = lines.iter().map(ToString::to_string).collect::<String>();
+        assert_eq!(text.matches("Working on it").count(), 1);
+        assert!(starts.iter().any(|(_, m)| matches!(m, Message::Preview(_))));
+    }
+}
+
+#[test]
 fn a_background_correction_replaces_the_live_card_in_both_readers() {
     use crate::transcript::{Message, stage, transcript};
     let a = app(json!({

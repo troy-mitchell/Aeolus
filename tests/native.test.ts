@@ -52,6 +52,12 @@ function temp(t: TestContext) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir + "/run";
 }
+function untimed(replies: { at: number }[]) {
+  return replies.map(({ at, ...reply }) => {
+    assert(Number.isSafeInteger(at));
+    return reply;
+  });
+}
 function read(path: string) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
@@ -206,7 +212,7 @@ for (const mode of [
         assert.match(out.error, /request failed and a separate result/i);
         assert.doesNotMatch(out.error, /additional input/i);
         assert.deepEqual(
-          out.replies ?? [],
+          untimed(out.replies ?? []),
           mode === "refused"
             ? [{ commandIds: [], text: "Background review" }]
             : [],
@@ -214,7 +220,7 @@ for (const mode of [
       } else if (mode === "missing reply") {
         assert(out.unconfirmed);
         assert.equal(out.commandIds, undefined);
-        assert.deepEqual(out.replies, [
+        assert.deepEqual(untimed(out.replies), [
           { commandIds: [], text: "Background review" },
         ]);
       } else {
@@ -222,7 +228,7 @@ for (const mode of [
         const early = mode === "early";
         assert.deepEqual(out.commandIds, early ? [id] : undefined);
         assert.equal(out.result, early ? "Parent reply" : "Background review");
-        assert.deepEqual(out.replies, [
+        assert.deepEqual(untimed(out.replies), [
           early
             ? { commandIds: [], text: "Background review" }
             : { commandIds: [id], text: "Parent reply" },
@@ -501,7 +507,7 @@ for (const mode of ["merge", "split", "conflict", "lost"]) {
         assert(done.unconfirmed);
         assert.match(done.error, /Check/);
         if (mode === "conflict")
-          assert.deepEqual(done.replies.at(-1), {
+          assert.deepEqual(untimed(done.replies).at(-1), {
             commandIds: [b, c],
             text: "second",
           });
@@ -514,7 +520,7 @@ for (const mode of ["merge", "split", "conflict", "lost"]) {
         assert.equal(done.result, mode === "merge" ? "shared" : "second");
         assert.equal(done.usage.output_tokens, mode === "merge" ? 3 : 6);
         if (mode === "split")
-          assert.deepEqual(done.replies, [
+          assert.deepEqual(untimed(done.replies), [
             { commandIds: [input.commandId], text: "first" },
           ]);
       }

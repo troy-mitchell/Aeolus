@@ -25,6 +25,8 @@ Console compaction has a separate lifecycle.
 - Preserve the same acceptance review for inline results and references to large reports. Keep the current user answer visible in both cases.
 - Present an interrupted job as untrusted evidence with its own review
   instruction. Offer continuation only when recovery marks it resumable.
+- Write public architect replies through `replies.ts`. A live post and the
+  settlement find the same entry by its ID, so a reply never appears twice.
 - Give each daemon-written entry its typed `kind`. Never derive provenance
   from the role label.
 

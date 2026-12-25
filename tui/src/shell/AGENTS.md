@@ -43,8 +43,9 @@ Own key transitions, focus, tab identity and per-editor draft storage.
   mirrors against their original address. Suppress automatic reads during
   selection, obstruction, focus loss, tmux copy mode or disconnection.
   Keep all decisions and reviews requiring resolution explicit.
-  Count a live preview only when the active run supplies a complete reply
-  and a read address. Keep folded and truncated excerpts out of coverage.
+  Count a live reply only when the active run supplies its read address, as
+  a complete preview or as the entry with that ID. Keep folded and truncated
+  excerpts out of coverage.
 - Guard empty-draft Ctrl+X between a held input receipt and its snapshot.
   A missing row during this interval cannot authorize a cancellation.
 

@@ -202,6 +202,15 @@ test("a full card keeps the order of its lines", () => {
   });
 });
 
+test("a posted reply leaves the card without a preview", () => {
+  const card = show({
+    activity: { backgroundCommands: 1 },
+    interimReply: { attempt: "a", id: "a:0", readId: "id", truncated: false },
+  });
+  assert.equal(card.preview, undefined);
+  assert.equal(card.head.status, "Background work");
+});
+
 test("a preview belongs to the newest command of a live attempt", () => {
   const interimReply = { attempt: "a", text: "Earlier" };
   const line = (preview: string) => ({

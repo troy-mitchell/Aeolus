@@ -1,10 +1,11 @@
 import { correction } from "../modules/sessions/work.ts";
+import { postReply } from "../modules/sessions/replies.ts";
 import { Architects } from "../modules/architects/index.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { home, id } from "../core/config.ts";
-import { offerPreview } from "../core/inbox.ts";
+import { notifyReply, offerPreview } from "../core/inbox.ts";
 import { parseQuestion } from "../contracts/question.ts";
 import type { Outcome } from "../contracts/architect.ts";
 import {
@@ -466,14 +467,17 @@ export function reconcile(db: Store, r: Run, ended: boolean, lost = false) {
 }
 
 // Do not infer a reply from a finding, a tool result or a quiet period.
-// Only the owning worker can publish an interim client result.
+// Only the owning worker can publish an interim client result. A complete
+// one enters the conversation at once. It advances nothing: work history,
+// receipts and the workspace wait for the settlement.
 function syncInterim(db: Store, r: Run, terminal: boolean) {
   const prior = r.interimReply;
   let next: Run["interimReply"];
+  let commandIds: string[] | undefined;
   if (!terminal && !r.cancel && r.attempt && r.status === "running") {
     const file = base(r) + ".interim";
     const p = existsSync(file)
-      ? read<NonNullable<Run["interimReply"]>>(file)
+      ? read<NonNullable<Run["interimReply"]> & { commandIds?: unknown }>(file)
       : undefined;
     if (
       p?.attempt === r.attempt &&
@@ -487,7 +491,7 @@ function syncInterim(db: Store, r: Run, terminal: boolean) {
       p.text.length <= 32768 &&
       p.text.trim() &&
       typeof p.truncated === "boolean"
-    )
+    ) {
       next = {
         attempt: p.attempt,
         id: p.id,
@@ -495,17 +499,41 @@ function syncInterim(db: Store, r: Run, terminal: boolean) {
         text: p.text,
         truncated: p.truncated,
       };
+      // Workers of earlier versions omit the commands, so their replies stay
+      // previews. So does the answer to a discussion: settlement repeats it
+      // together with the question it belongs to.
+      if (
+        !p.truncated &&
+        !(r.discussion && r.question) &&
+        Array.isArray(p.commandIds) &&
+        p.commandIds.every((id) => typeof id === "string")
+      )
+        commandIds = p.commandIds;
+    }
   }
   if (
     prior?.id === next?.id &&
     prior?.at === next?.at &&
     prior?.text === next?.text &&
     prior?.truncated === next?.truncated &&
-    (!next || next.truncated || prior?.readId)
+    (!next || next.truncated || prior?.readId) &&
+    (!commandIds || prior?.posted)
   )
     return;
   if (next)
     offerPreview(r, next, Number(next.id.slice(next.attempt.length + 1)));
+  if (next?.readId && commandIds) {
+    const { readId, text, at } = next;
+    const added = postReply(
+      db,
+      r,
+      { id: readId, text, at, commandIds },
+      !!r.notify && !!commandIds.length,
+    );
+    if (added && commandIds.length && !next.read)
+      notifyReply(db, r, readId, text);
+    next.posted = true;
+  }
   r.interimReply = next;
   db.put("runs", r);
   db.event("run.interim", r.id);

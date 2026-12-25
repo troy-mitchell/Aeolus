@@ -115,7 +115,8 @@ export type Outcome = {
     checkAfter?: string;
   };
   commandIds?: string[];
-  replies?: { commandIds: string[]; text: string }[];
+  // `at` is the arrival in Unix milliseconds. Older workers omit it.
+  replies?: { commandIds: string[]; text: string; at?: number }[];
 };
 
 export type Receipt =

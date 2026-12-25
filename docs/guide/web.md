@@ -260,9 +260,11 @@ token again. Keep the variable out of shell profiles and service settings.
   stops at the first that fails. A reply
   becomes read once you have scrolled from its heading through the end and
   paused there for 300 ms in the focused tab. Jumping past unseen text
-  keeps it unread. A complete **Reply preview** above the current card
-  follows the same rule. If the reply settles unchanged, it stays read
-  across devices. A truncated preview leaves the full reply unread.
+  keeps it unread. Replies appear while the task is still running and
+  follow the same rule. A task has at most one unread reply: the newest
+  answer to one of your messages, and in the end the final report. A
+  reply that you read early stays read across devices if it is the final
+  report. A truncated **Reply preview** leaves the full reply unread.
   Nothing counts as read while text is selected or a
   dialog or drawer is open. Opening a reply or a failure from the
   sidebar or this list reads it after the same pause, without scrolling.

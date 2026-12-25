@@ -80,6 +80,31 @@ test("input IDs anchor the original and follow-up replies even in reverse comple
   ]);
 });
 
+test("a background return stays in its project unless it is the report", () => {
+  const turn = (fields: Partial<Entry>, mirrored = false) =>
+    timeline({
+      exchanges: [],
+      runs: [root],
+      inputs: [],
+      entries: [
+        row(1),
+        row(2, "Architect", { architect: "claude", ...fields }),
+        ...(mirrored ? [row(3, "one", { subject: "main", id: "e2" })] : []),
+      ],
+    });
+  assert.deepEqual(turn({ commandIds: [] }), [
+    { target: 0, entries: [0], run: 0 },
+  ]);
+  for (const commandIds of [undefined, ["a"]])
+    assert.deepEqual(turn({ commandIds }), [
+      { target: 0, entries: [0, 1], run: 0 },
+    ]);
+  // Daemons before live replies mirrored each return. That history stays.
+  assert.deepEqual(turn({ commandIds: [] }, true), [
+    { target: 0, entries: [0, 2], run: 0 },
+  ]);
+});
+
 test("a confirmed background correction takes the live card after a daemon upgrade", () => {
   const initial = {
     ...root,

@@ -109,7 +109,7 @@ export async function linkedReading(f, listen, token, phone) {
         await wait(PAUSE * 2);
         assert(!(await f.api()).runs[0].interimReply.read);
         await tui.open();
-        await tui.visible("Reply preview");
+        await tui.visible("ok fixture-live-reply");
       });
       await tui.visible("Completed");
       await tui.visible("Unread 0");

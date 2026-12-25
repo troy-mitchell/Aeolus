@@ -26,7 +26,7 @@ function sample(db: Store, subject: string) {
       WHERE json_extract(e.body,'$.subject')=? AND json_extract(e.body,'$.role')=?
       AND json_extract(r.body,'$.parent') IS NULL
       AND (?='You' OR r.id IS NULL OR json_extract(r.body,'$.status')='completed')
-      ORDER BY e.rowid ${role === "You" ? "ASC" : "DESC"} LIMIT 1`,
+      ORDER BY ${role === "You" ? "e.rowid" : "json_extract(e.body,'$.at') DESC, e.rowid DESC"} LIMIT 1`,
       )
       .get(subject, role, role);
     return row && excerpt(String(row.text), 480);

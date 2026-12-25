@@ -129,9 +129,11 @@ beside the arrow opens the same message in its project.
 
 A reply counts as read once you have scrolled from its beginning to its
 end and paused there for 300 ms, with nothing covering the conversation.
-Reading a complete **Reply preview** while the project runs also counts.
-If it settles unchanged, it stays read in the terminal and browser too.
-Folded and truncated previews leave the full reply unread.
+Replies appear while the project is still running, and reading one then
+also counts. If it is the final report, it stays read in the terminal and
+browser too. A running task has at most one unread reply, the newest answer
+to one of your messages. Folded replies and a truncated **Reply preview**
+leave the full reply unread.
 A reply that you open from
 the inbox counts right away. A failure counts only that way, or when you
 select **Mark read**.

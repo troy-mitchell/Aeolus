@@ -134,6 +134,26 @@ function attached(db: Store, key: string) {
   return item;
 }
 
+// All notices of a run share one source, so the newest replaces the others.
+function runNotice(db: Store, r: Run) {
+  const row = db.db.prepare("SELECT body FROM inbox WHERE source=?").get(r.id);
+  return row && (JSON.parse(String(row.body)) as Notice);
+}
+
+// Offer the latest reply of a turn that has not ended yet. It never replaces
+// a decision or a failure, and a reply that already has its notice keeps it.
+export function notifyReply(db: Store, r: Run, key: string, text: string) {
+  const current = runNotice(db, r);
+  if (current && (current.kind !== "unread" || current.id === key)) return;
+  publish(db, {
+    id: key,
+    source: r.id,
+    subject: r.subject,
+    kind: "unread",
+    text,
+  });
+}
+
 function readable(item: Notice) {
   return (
     !item.requiresResolution &&
@@ -143,11 +163,12 @@ function readable(item: Notice) {
 
 // The worker numbers its public results before it replaces each preview.
 // Equal text in another position, or a revision, is a different message.
-function previewKey(attempt: string, index: number, text: string) {
+export function previewKey(attempt: string, index: number, text: string) {
   return (
     "preview-" +
     createHash("sha256")
-      .update(JSON.stringify([attempt, index, text]))
+      // A preview carries well-formed text. The final receipt may not.
+      .update(JSON.stringify([attempt, index, text.toWellFormed()]))
       .digest("base64url")
   );
 }
@@ -221,6 +242,21 @@ function readPreview(db: Store, key: string) {
   return true;
 }
 
+// Settlement must not offer a reply again after its notice was read. Unlike a
+// provisional text the entry stays readable while its run is being cancelled.
+function rememberRead(db: Store, item: Notice) {
+  const row = db.db
+    .prepare("SELECT body FROM runs WHERE id=?")
+    .get(item.source);
+  if (!row) return;
+  const r: Run = JSON.parse(String(row.body));
+  if (r.previewReads?.[item.id] !== false) return;
+  r.previewReads[item.id] = true;
+  if (r.interimReply?.readId === item.id) r.interimReply.read = true;
+  db.put("runs", r);
+  db.event("run.preview_read", r.id);
+}
+
 export function markRead(db: Store, key: string) {
   if (
     /^preview-[\w-]{43}$/.test(key) &&
@@ -231,6 +267,7 @@ export function markRead(db: Store, key: string) {
   const item = attached(db, key);
   if (!readable(item))
     throw Error("This item requires a response or resolution");
+  rememberRead(db, item);
   withdraw(db, item.source);
   return { itemId: key };
 }
@@ -276,14 +313,22 @@ export function notifyRun(
   text: string,
   read = false,
 ) {
+  const current = runNotice(db, r);
   if (
     r.status === "cancelled" ||
     (read && r.status === "completed") ||
     (r.parent && r.status !== "uncertain")
   ) {
-    withdraw(db, r.id);
+    // Nothing takes the place of an earlier reply here, so it stays unread.
+    if (current?.kind !== "unread") withdraw(db, r.id);
     return;
   }
+  if (
+    r.status === "completed" &&
+    current?.kind === "unread" &&
+    current.id === key
+  )
+    return;
   publish(db, {
     id: key,
     source: r.id,
