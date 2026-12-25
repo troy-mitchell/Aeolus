@@ -696,6 +696,8 @@ const cases = {
     };
     // The panel opens an unread reply at its beginning, so be there first.
     await project("reads");
+    // Another case can have left it further up.
+    await toEnd();
     const tall = fresh("tall");
     posts.length = 0;
     arrive(tall, 14);
@@ -884,10 +886,21 @@ const cases = {
     await draft("And the third");
     capture("sending");
     await wait(500);
-    const own = await byText(later);
-    await still("the daemon's own entry", own, release);
+    // Its reply can come at once, and the list follows that. So measure from
+    // the text above it.
+    const above = () => {
+      const list = nodes();
+      const [own, ...more] = list.filter((n) => n.text === later);
+      const before = list.find((n) => n.text === "ok " + text);
+      assert.equal(more.length, 0, "The message is there twice");
+      return own.top - before.top;
+    };
+    const place = above();
+    release();
     await gone("mark", (n) => /Sending…/.test(n.text + n.label));
     await finished(3);
+    await byText("ok " + later);
+    assert(Math.abs(above() - place) <= 2, "The message moved");
     await draft("And the third");
     assert(keyboard(), "The answer closed the keyboard");
     assert.equal(posts.filter((path) => path.endsWith("/send")).length, 2);
