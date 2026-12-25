@@ -10,9 +10,10 @@ import {
   type Stop,
 } from "../../../client/keys.js";
 import type { State } from "../../../client/snapshot.js";
-import { useShortcuts } from "../keys";
+import { useShortcuts, useSought } from "../keys";
 import { usePlace } from "../place";
 import { useActions, useSession } from "../session";
+import { useCovered } from "../ui";
 import type { Reading } from "./ConversationKeys";
 import { useTurn } from "./RunCard";
 
@@ -54,6 +55,8 @@ function reader(now: RefObject<Now>) {
   let waiting: { rows: Reading["rows"]; forward: boolean } | undefined;
   /** Since the last step nothing was painted yet. */
   let moving = false;
+  /** What had the focus when the last key came. */
+  let from: Element | null = null;
   let frame: number | undefined;
 
   const next = (run: () => void) => {
@@ -70,6 +73,17 @@ function reader(now: RefObject<Now>) {
     const row = document.activeElement?.closest<HTMLElement>("[data-row]");
     return row && root.current?.contains(row) ? row.dataset.row : undefined;
   };
+  /** Since then the user went on elsewhere, such as to the composer. */
+  const left = () => {
+    const { activeElement: at, body } = document;
+    return at !== from && at !== body && focused() === undefined;
+  };
+  const key =
+    <Rest extends unknown[]>(run: (...rest: Rest) => boolean) =>
+    (...rest: Rest) => {
+      from = document.activeElement;
+      return run(...rest);
+    };
 
   function mark(node: HTMLElement, { at, lines }: Stop) {
     const { rows, state } = now.current;
@@ -166,11 +180,13 @@ function reader(now: RefObject<Now>) {
   }
   function settle() {
     if (!goal) return;
-    const there = reach();
-    const steady = !!now.current.list.current?.steady();
-    if (steady) goal.rests++;
-    if ((!steady || (!there && goal.rests < MOUNTS)) && goal.tries++ < PATIENCE)
-      return next(settle);
+    if (!left()) {
+      const there = reach();
+      const steady = !!now.current.list.current?.steady();
+      if (steady) goal.rests++;
+      const waits = !steady || (!there && goal.rests < MOUNTS);
+      if (waits && goal.tries++ < PATIENCE) return next(settle);
+    }
     const { then } = goal;
     goal = undefined;
     then?.();
@@ -225,9 +241,9 @@ function reader(now: RefObject<Now>) {
   return {
     root,
     does: {
-      next: (repeat: boolean) => (repeat && moving) || step(true),
-      previous: (repeat: boolean) => (repeat && moving) || step(false),
-      fold: turn,
+      next: key((repeat: boolean) => (repeat && moving) || step(true)),
+      previous: key((repeat: boolean) => (repeat && moving) || step(false)),
+      fold: key(turn),
       open,
     },
     look: () => void (had = !!marked && document.activeElement === marked),
@@ -238,7 +254,7 @@ function reader(now: RefObject<Now>) {
         const { forward } = waiting;
         waiting = undefined;
         moving = false;
-        step(forward);
+        if (!left()) step(forward);
       }
       if (!marked) return;
       if (!marked.isConnected) return follow();
@@ -280,31 +296,38 @@ export function useReadingKeys(reading: Reading): ViewProps {
   return { ref: own.root, dataSet: { reader: "" } } as unknown as ViewProps;
 }
 
+/** The message counts while it is still in sight. */
+export function returnFocus(within: ParentNode = document) {
+  const row = within.querySelector<HTMLElement>("[data-reader] [data-stop]");
+  const list = row?.closest('[data-testid="entries"]');
+  const seen =
+    !!list &&
+    box(row!).bottom > box(list).top &&
+    box(row!).top < box(list).bottom;
+  if (seen) focus(row!);
+  else (document.activeElement as HTMLElement | null)?.blur();
+  return true;
+}
+
 export function useWritingKeys(field: RefObject<TextInputInstance | null>) {
   const node = () => field.current as unknown as HTMLTextAreaElement | null;
+  const reached = useReached();
+  const covered = useCovered();
+  function write() {
+    node()?.focus({ preventScroll: true });
+    return document.activeElement === node();
+  }
   useShortcuts(
     {
-      write() {
-        node()?.focus({ preventScroll: true });
-        return document.activeElement === node();
-      },
+      write,
       leave() {
         const at = node();
         if (!at || document.activeElement !== at) return false;
         if (at.selectionStart !== at.selectionEnd) return false;
-        // Back to the message where the keys were, if it is still in sight.
-        const root = at.closest("[data-reader]");
-        const row = root?.querySelector<HTMLElement>("[data-stop]");
-        const list = row?.closest('[data-testid="entries"]');
-        const seen =
-          !!list &&
-          box(row!).bottom > box(list).top &&
-          box(row!).top < box(list).bottom;
-        if (seen) focus(row!);
-        else at.blur();
-        return true;
+        return returnFocus(at.closest("[data-reader]") ?? undefined);
       },
     },
-    useReached(),
+    reached,
   );
+  useSought("draft", covered || !reached, write);
 }

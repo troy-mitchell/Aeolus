@@ -14,9 +14,14 @@ export type Does = Partial<Record<Name, (repeat: boolean) => boolean>>;
 /**
  * Answer the keys while this layer is the topmost one: the screen, what floats
  * above it or a sheet. What covers the layer without being one, such as a
- * drawer, makes it not `active`.
+ * drawer, makes it not `active`. A list says with `listed` whether one of its
+ * rows has the focus. It is asked first then, and nobody else moves.
  */
-export const useShortcuts = (_does: Does, _active = true) => {};
+export const useShortcuts = (
+  _does: Does,
+  _active = true,
+  _listed?: () => boolean,
+) => {};
 /**
  * The key of an action for a tip, unless it does not work now. A screen reader
  * says it as well, so there is none without a keyboard.
@@ -30,7 +35,13 @@ export const submitKey = (
   _send: () => void,
 ): Pick<TextInputProps, "onKeyPress"> => ({});
 
-/** Give the focus to the list of projects once nothing covers it. */
-export const seek = () => {};
-/** Mount in that list. */
-export const useSought = (_covered: boolean) => {};
+/** What a key can lead to although something covers it at the moment. */
+export type Sought = "projects" | "draft";
+/** Give the focus to this part once nothing covers it. */
+export const seek = (_part: Sought) => {};
+/** Mount in that part. `take` tells whether it has the focus now. */
+export const useSought = (
+  _part: Sought,
+  _covered: boolean,
+  _take: () => boolean,
+) => {};

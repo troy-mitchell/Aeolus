@@ -443,6 +443,8 @@ the terminal. The app on a phone has none of them.
   is not over and once at a folded turn. The outcome of a turn, an interrupted
   command, the block of a running console turn and the line above new messages
   are no stop. At the first row, page back.
+- A step that is not over yet ends when the focus goes elsewhere, such as to the
+  composer. It does not take it back.
 - A step counts from the message that has the focus while that is on the screen,
   else from the upper edge. It moves the beginning of the next stop to that edge
   without an animation, or as near as the end of the list allows. It is a
@@ -463,7 +465,32 @@ the terminal. The app on a phone has none of them.
   that is on the screen. With a selection, and with single keys turned off, it
   closes what floats.
 - The key for the projects closes what floats, shows the list and puts the focus
-  on the row of the open page.
+  on the row of the open page. A long list does not draw a row that is far away
+  at once. The row of the console has the focus until then.
+- While the focus is on a row of that list and can be seen there, the next and
+  the previous message are the next and the previous row: the console, the
+  heading of the inbox, its entries, the projects, the heading of the archive,
+  its rows while they show, the usage and the settings.
+  The buttons beside them are left to the tab key. It stops at both ends, and
+  no message moves instead. The arrow keys do the same there and do not depend
+  on the preference. A row out of sight scrolls just into view.
+- A press with a mouse leaves the focus on its row without showing it. The keys
+  then belong to the conversation that the press has opened.
+- A key that opens a place from a row takes the focus from the row, so the next
+  key is for that place. If it was open already, its marked message gets the
+  focus as after Escape. Otherwise nothing has it. The row keeps the focus if
+  the press opens nothing or if the single keys are off, and gets it back from
+  a sheet and from a project that floats.
+- The title of the header is a live region in a browser, because the focus does
+  not tell a screen reader about the new place.
+- From the list the key for writing goes to the composer and closes a drawer.
+  Escape closes a drawer. Beside a conversation it returns to the marked
+  message, or only takes the focus from the list. On a page without a
+  conversation it does nothing.
+- A row that goes while it has the focus passes it on: to itself in another
+  group, to another row of its project, to the next row that is left or to the
+  one before it. The list stays where it is. It keeps a row with the focus
+  drawn, however far the reader scrolls.
 - One preference turns off every key without Ctrl. The browser stores it as
   `aeolus.keys` with `on` or `off`, and without a value they are on. It
   survives signing out. An older client ignores it and removes it when signing

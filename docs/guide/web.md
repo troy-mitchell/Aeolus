@@ -400,8 +400,8 @@ browser. A resting mouse shows the key of a button beside its name.
 
 | Key | What it does |
 | --- | --- |
-| `j` | Next message |
-| `k` | Previous message |
+| `j` | Next message or project |
+| `k` | Previous message or project |
 | `z` | Fold or unfold the turn |
 | `Enter` | Open the marked message or card |
 | `i` | Write a message |
@@ -410,7 +410,7 @@ browser. A resting mouse shows the key of a button beside its name.
 | `e` | List of projects |
 | `Ctrl+K` | Search |
 | `?` | Keyboard shortcuts |
-| `Escape` | Leave the message field |
+| `Escape` | Back to the messages |
 | `Ctrl+E` | Queue the message |
 | `Ctrl+X` | Interrupt with the message, or stop the task |
 | `Ctrl+Enter` | Send the answer to a question |
@@ -432,8 +432,18 @@ dialog or a question is open, only its own keys and buttons work.
   closes the project above the console. With text selected in the field, or
   with the single keys off, the first one closes it.
 - `e` opens the list of projects, also a hidden one, and puts the focus on the
-  open page. Move with the tab key and press Enter. If a project is open above
-  the console, it closes.
+  open page. If a project is open above the console, it closes.
+- While a row of that list has a frame, `j` and `k` move through the list, from
+  the console to the settings. The arrow keys do the same there, also with the
+  single keys off. `i` goes to the message field. Escape closes the list on a
+  narrow window. Beside a conversation it goes back to the messages.
+- Enter opens the row, and the next key is for what has opened. On the row of
+  the open project it goes back to the messages. `e` leads to the list again.
+  After a project above the console, you are back on its row. With the single
+  keys off, the frame stays on the row.
+- If the marked row goes, for example because a task has ended, the frame moves
+  to another row of the same project, such as its answer in the inbox. Without
+  one it moves to the next row.
 
 **Settings → General → Single-key shortcuts** turns off every key without Ctrl.
 The browser remembers the choice, also after you sign out. Turn the keys off if

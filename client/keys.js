@@ -55,8 +55,8 @@ export function shortcuts(single) {
       key: "read",
       title: tr("In a conversation"),
       rows: [
-        ["next", tr("Next message")],
-        ["previous", tr("Previous message")],
+        ["next", tr("Next message or project")],
+        ["previous", tr("Previous message or project")],
         ["fold", tr("Fold or unfold the turn")],
         ["open", tr("Open the marked message or card")],
         ["write", tr("Write a message")],
@@ -77,7 +77,7 @@ export function shortcuts(single) {
       key: "write",
       title: tr("While you write"),
       rows: [
-        ["leave", tr("Leave the message field")],
+        ["leave", tr("Back to the messages")],
         ["queue", tr("Queue the message")],
         ["interrupt", tr("Interrupt with the message, or stop the task")],
         ["answer", tr("Send the answer to a question")],
@@ -107,11 +107,12 @@ export function shortcuts(single) {
  * @param {boolean} [press.shiftKey]
  * @param {boolean} [press.isComposing]
  * @param {number} [press.keyCode]
- * @param {{ typing: boolean, single: boolean }} now Whether a field has the
- *   focus, and whether keys work without Ctrl.
+ * @param {{ typing: boolean, single: boolean, listed?: boolean }} now Whether a
+ *   field has the focus, whether keys work without Ctrl, and whether a row of
+ *   the list that is asked has the focus. The arrow keys move there, too.
  * @returns {Name | undefined}
  */
-export function asked(press, { typing, single }) {
+export function asked(press, { typing, single, listed }) {
   const { ctrlKey, metaKey, altKey, shiftKey } = press;
   // Safari ends the composition before it reports the key that did so. That
   // one still has the code of an input method.
@@ -126,11 +127,15 @@ export function asked(press, { typing, single }) {
     if (!ctrlKey) return;
     return key === "e" ? "queue" : key === "x" ? "interrupt" : undefined;
   }
+  if (listed && !altKey && !shiftKey) {
+    if (key === "ArrowDown") return "next";
+    if (key === "ArrowUp") return "previous";
+  }
   // No layout writes a question mark in the same way.
   if (!single || altKey || (shiftKey && key !== "?")) return;
-  if (typing) return key === "Escape" ? "leave" : undefined;
-  const name = names.find((name) => keys[name] === key);
-  return name === "leave" ? undefined : name;
+  if (key === "Escape") return typing || listed ? "leave" : undefined;
+  if (typing) return;
+  return names.find((name) => keys[name] === key);
 }
 
 /**
@@ -246,4 +251,35 @@ export function opens(here, rows, at) {
   const { link, source } = row.entry;
   if (link && link !== here) return { place: { id: link, entry: source } };
   if (row.outcome) return { turn: row.outcome.open };
+}
+
+/**
+ * A row of the list of projects under the ID it is drawn with. A project has
+ * several rows while something of it is in the inbox.
+ * @typedef {{ id: string, project?: string }} Listed
+ */
+/**
+ * The row beside another one. Nothing beyond the ends.
+ * @param {Listed[]} rows @param {string | undefined} id
+ * @param {boolean} forward
+ */
+export function neighbor(rows, id, forward) {
+  const at = rows.findIndex((row) => row.id === id);
+  return at < 0 ? undefined : rows[at + (forward ? 1 : -1)]?.id;
+}
+/**
+ * Who gets the focus of a row that is gone, the best one first: another row of
+ * the same project, then the rows after it and at last those before it.
+ * @param {Listed[]} before @param {Listed[]} now @param {string} id
+ */
+export function heirs(before, now, id) {
+  const at = before.findIndex((row) => row.id === id);
+  if (at < 0) return [];
+  const { project } = before[at];
+  const left = new Set(now.map((row) => row.id));
+  const near = [...before.slice(at + 1), ...before.slice(0, at).reverse()];
+  return [
+    ...now.filter((row) => project && row.project === project),
+    ...near.filter((row) => left.has(row.id)),
+  ].map((row) => row.id);
 }

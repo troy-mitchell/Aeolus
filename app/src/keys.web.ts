@@ -6,11 +6,18 @@ import {
 } from "react";
 import type { TextInputProps } from "react-native";
 import { asked, shortcut, type Name } from "../../client/keys.js";
-import type { Does } from "./keys";
+import type { Does, Sought } from "./keys";
 import { useSession } from "./session";
 import { store, useCovered } from "./ui";
 
-type Layer = { current: { does: Does; active: boolean; single: boolean } };
+type Layer = {
+  current: {
+    does: Does;
+    active: boolean;
+    single: boolean;
+    listed?: () => boolean;
+  };
+};
 const layers = new Set<Layer>();
 
 const fields = "input, textarea, select, [contenteditable]";
@@ -36,14 +43,20 @@ function pressed(event: KeyboardEvent) {
   if (!typing && event.key !== "Unidentified") hardware.set(true);
   if (!repeat) {
     taken = undefined;
-    sought = false;
+    sought = undefined;
   } else if (taken !== code) return;
   // Something in the browser was faster, such as an extension.
   if (event.defaultPrevented) return;
-  const answered = [...layers].some(({ current }) => {
-    const { does, active, single } = current;
-    const name = active ? asked(event, { typing, single }) : undefined;
+  const all = [...layers].map(({ current }) => current);
+  const list = all.find(({ active, listed }) => active && listed?.());
+  const others = all.filter((layer) => layer !== list);
+  const answered = [...(list ? [list] : []), ...others].some((layer) => {
+    const { does, active, single } = layer;
+    const listed = layer === list;
+    const name = active ? asked(event, { typing, single, listed }) : undefined;
     if (!name || (repeat && !moves.includes(name))) return false;
+    // At its end a list does nothing. That is no reason to move elsewhere.
+    if (list && !listed && moves.includes(name)) return false;
     return !!does[name]?.(repeat);
   });
   if (!answered && !repeat) return;
@@ -57,10 +70,14 @@ window.addEventListener("keydown", pressed, true);
 
 const useSingle = () => useSession((s) => s.preferences.keys);
 
-export function useShortcuts(does: Does, active = true) {
+export function useShortcuts(
+  does: Does,
+  active = true,
+  listed?: () => boolean,
+) {
   const single = useSingle();
   const covered = useCovered();
-  const now = { does, active: active && !covered, single };
+  const now = { does, active: active && !covered, single, listed };
   const latest = useRef(now);
   latest.current = now;
   useEffect(() => {
@@ -88,31 +105,20 @@ export const submitKey = (
   },
 });
 
-let sought = false;
-/** The row of the open place, which every page has except for a deleted one. */
-function claim() {
-  const panel = document.getElementById("panel-left");
-  const row =
-    panel?.querySelector<HTMLElement>('[aria-current="page"]') ??
-    panel?.querySelector<HTMLElement>('[data-testid="main-link"]');
-  if (!row) return;
-  // A drawer is still on its way in. The page must not scroll to it.
-  row.focus({ preventScroll: true, focusVisible: true });
-  if (document.activeElement !== row) return;
-  sought = false;
-  const list = row.closest('[data-testid="project-list"]');
-  if (!list) return;
-  const [at, room] = [row, list].map((node) => node.getBoundingClientRect());
-  if (at.top < room.top) list.scrollTop += at.top - room.top;
-  else if (at.bottom > room.bottom) list.scrollTop += at.bottom - room.bottom;
+const takers = new Map<Sought, () => boolean>();
+/** Another key ends it. */
+let sought: Sought | undefined;
+export function seek(part: Sought) {
+  sought = takers.get(part)?.() ? undefined : part;
 }
-export function seek() {
-  sought = true;
-  claim();
-}
-export function useSought(covered: boolean) {
+export function useSought(part: Sought, covered: boolean, take: () => boolean) {
   // Also runs when a panel appears that was hidden.
   useLayoutEffect(() => {
-    if (sought && !covered) claim();
+    if (covered) return;
+    takers.set(part, take);
+    if (sought === part) seek(part);
+    return () => {
+      if (takers.get(part) === take) takers.delete(part);
+    };
   }, [covered]);
 }

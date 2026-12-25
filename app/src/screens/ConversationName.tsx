@@ -3,6 +3,7 @@ import { header } from "../../../client/navigation.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession, type Page } from "../session";
 import { bar, Icon, Press, radius, Text, themed, useTip } from "../ui";
+import { spoken } from "../ui/platform";
 
 /**
  * The name of a place with its directory, or what the connection is up to. A
@@ -37,6 +38,9 @@ export function ConversationName(props: {
       <View pointerEvents="none" style={styles.line}>
         <Text
           testID={prefix + "title"}
+          // Another place can open while the focus is nowhere. What floats has
+          // the focus and says its name with that.
+          {...(!prefix && spoken)}
           kind="title"
           lines={1}
           maxFontSizeMultiplier={1.6}

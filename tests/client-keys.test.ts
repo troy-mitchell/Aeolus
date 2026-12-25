@@ -86,6 +86,73 @@ test("a modifier makes another key of it", () => {
     assert.equal(asked(key, command, field), undefined, "Command+" + key);
 });
 
+test("a list with the focus has the arrow keys and Escape as well", () => {
+  const listed = { listed: true };
+  for (const [key, name] of [
+    ["ArrowDown", "next"],
+    ["ArrowUp", "previous"],
+  ]) {
+    // The switch is for keys that write something.
+    for (const single of [true, false])
+      assert.equal(asked(key, {}, { ...listed, single }), name);
+    for (const held of ["shiftKey", "altKey", "ctrlKey", "metaKey"])
+      assert.equal(asked(key, { [held]: true }, listed), undefined, held);
+    assert.equal(asked(key, { isComposing: true }, listed), undefined);
+    // Anywhere else they scroll or move the cursor.
+    assert.equal(asked(key), undefined);
+    assert.equal(asked(key, {}, field), undefined);
+  }
+  assert.equal(asked("j", {}, listed), "next");
+  assert.equal(asked("j", {}, { ...listed, single: false }), undefined);
+  assert.equal(asked("Escape", {}, listed), "leave");
+  assert.equal(asked("Escape", {}, { ...listed, single: false }), undefined);
+  for (const key of ["ArrowLeft", "ArrowRight", "Home", " "])
+    assert.equal(asked(key, {}, listed), undefined, key);
+});
+
+test("the list of projects ends at both ends", () => {
+  const rows = ["main", "inbox", "a", "settings"].map((id) => ({ id }));
+  const beside = (id?: string) => [
+    web.neighbor(rows, id, false),
+    web.neighbor(rows, id, true),
+  ];
+  assert.deepEqual(beside("main"), [undefined, "inbox"]);
+  assert.deepEqual(beside("inbox"), ["main", "a"]);
+  assert.deepEqual(beside("settings"), ["a", undefined]);
+  // Without a row that has the focus there is none beside it.
+  assert.deepEqual(beside("gone"), [undefined, undefined]);
+  assert.deepEqual(beside(), [undefined, undefined]);
+});
+
+test("the focus stays with a project whose row is gone, else close to it", () => {
+  const all = (...ids: string[]) =>
+    ids.map((id) => {
+      const [project] = /[a-d]$/.exec(id) ?? [];
+      return { id, project };
+    });
+  const before = all("main", "inbox", "run a", "run b", "c", "settings");
+  const heirs = (id: string, ...now: string[]) =>
+    web.heirs(before, all(...now), id);
+  // A task ends and its answer waits in the inbox, which is further up.
+  assert.equal(
+    heirs("run a", "main", "inbox", "answer a", "run b", "c", "settings")[0],
+    "answer a",
+  );
+  // Without the project it is the next row, then the one before it.
+  assert.deepEqual(heirs("run b", "main", "inbox", "run a", "c", "settings"), [
+    "c",
+    "settings",
+    "run a",
+    "inbox",
+    "main",
+  ]);
+  assert.deepEqual(heirs("c", "main", "inbox"), ["inbox", "main"]);
+  // Rows without a project have nothing in common.
+  assert.deepEqual(heirs("settings", "main", "c"), ["c", "main"]);
+  // A button that was no row has no heir here.
+  assert.deepEqual(heirs("other", "main"), []);
+});
+
 test("an input method and a layout without Latin letters give no key", () => {
   for (const { key } of listed(true)) {
     const ctrlKey = key.startsWith("Ctrl+");

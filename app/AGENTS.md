@@ -300,8 +300,12 @@ what its keys do to `useShortcuts()` in `src/keys.web.ts`, which owns the only
 listener. Return false if there is nothing to do, so that the browser gets the
 press. `ConversationKeys.web.ts` moves through a conversation. It uses the
 handle of the list and marks the row itself, because drawing the rows again for
-each step would take longer than the step. The keys that work everywhere and the
-sheet with all of them are in `Shortcuts.tsx`.
+each step would take longer than the step. `NavigatorKeys.web.ts` moves through
+the list of projects while one of its rows has the focus. `rowKeys` does not fit
+there, because it takes every button and begins again at the other end. A row
+that leads to a place opens it through `useOpening()`, which takes the focus from
+the row. The title in the header is a live region for that. The keys that work
+everywhere and the sheet with all of them are in `Shortcuts.tsx`.
 
 ## Verification
 

@@ -21,6 +21,8 @@ export type Reading = {
  * stands on the message. Spread the result on the View around the conversation.
  */
 export const useReadingKeys = (_now: Reading): ViewProps => ({});
+/** Take the focus back to the marked message, or only away from where it is. */
+export const returnFocus = (_within?: unknown) => false;
 /** Leads into the field of the composer and out of it. */
 export const useWritingKeys = (
   _field: RefObject<TextInputInstance | null>,

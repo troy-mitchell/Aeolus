@@ -29,7 +29,7 @@ export function useEverywhere(floating = false) {
       if (floating) land();
       if (!docked) drawer("left");
       else if (!shown) fold?.("left", false);
-      seek();
+      seek("projects");
       return true;
     },
     search() {

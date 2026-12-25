@@ -243,15 +243,17 @@ async function client(name, options = {}) {
       await ui.gone("float");
       await shown(page);
     },
-    async knows(id) {
-      const actions = await page.evaluateHandle(() => {
+    actions: () =>
+      page.evaluateHandle(() => {
         const node = document.getElementById("root").firstElementChild;
         const key = Object.keys(node).find((k) => k.startsWith("__reactFiber"));
         for (let fiber = node[key]; fiber; fiber = fiber.return) {
           const { actions } = fiber.memoizedProps?.value ?? {};
           if (actions) return actions;
         }
-      });
+      }),
+    async knows(id) {
+      const actions = await ui.actions();
       await until(
         () =>
           actions.evaluate((actions, id) => {
@@ -640,6 +642,15 @@ const cases = {
       await page.keyboard.press("z");
       await ui.rest(300);
       await folded("notes57", true);
+      // The field gets the focus before the turn is unfolded, and keeps it.
+      for (const key of "zji") await page.keyboard.press(key);
+      await folded("notes57", false);
+      await ui.still();
+      await ui.rest(300);
+      await ui.on("draft");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("z");
+      await folded("notes57", true);
 
       // A turn at work opens its project. Unfolded it is its card that does,
       // and there the card opens its details.
@@ -789,7 +800,8 @@ const cases = {
         "the inbox in the list",
       );
       if (phone) {
-        await quiet("below the drawer", [..."nue?"]);
+        // The list has some of them itself.
+        await quiet("below the drawer", [..."jknue?"]);
         await page.keyboard.press("n");
         await item("panel-left").waitFor({ state: "hidden" });
         await ui.title("Inbox");
@@ -811,9 +823,6 @@ const cases = {
           "the console in the list",
         );
         await item("panel-left").waitFor();
-        // It is a list to press, and its letters go on working.
-        await page.keyboard.press("j");
-        assert.match(await ui.focused(), /^(ask|answer|reply|[0-9a-f-]{36})/);
       }
 
       // Above the console a project has the keys.
@@ -876,6 +885,581 @@ const cases = {
     ok("without a usage its key does nothing");
   },
 
+  /** The rows of the list of projects, as a drawer and beside the console. */
+  async list() {
+    for (const width of [390, 1440]) {
+      const phone = width < 800;
+      const ui = await client("list-" + width, { width });
+      const { page, item } = ui;
+      const list = item("entries").first();
+      const at = ui.on;
+      /** Press a key and tell whether somebody has answered it. */
+      const answered = async (key) => {
+        const seen = page.evaluate(
+          () =>
+            new Promise((done) =>
+              window.addEventListener(
+                "keydown",
+                (event) => setTimeout(() => done(event.defaultPrevented)),
+                { once: true, capture: true },
+              ),
+            ),
+        );
+        await ui.rest(30);
+        await page.keyboard.press(key);
+        return seen;
+      };
+      // Everything in the panel to press in a line of its own.
+      const rows = () =>
+        item("panel-left").evaluate((panel) =>
+          [...panel.querySelectorAll("button")]
+            .map((node) => node.dataset.testid)
+            .filter((id) => !/^(hide|search|new|theme)/.test(id)),
+        );
+      const tabs = () =>
+        item("panel-left").evaluate((panel) =>
+          [...panel.querySelectorAll("*")]
+            .filter((node) => node.tabIndex >= 0)
+            .map((node) => node.dataset.testid),
+        );
+
+      // One row after the other, to both ends and not beyond.
+      await ui.wheel(1e5);
+      const place = await list.evaluate((n) => n.scrollTop);
+      await page.keyboard.press("e");
+      await at("main-link");
+      const all = await rows();
+      const tabbed = await tabs();
+      assert.deepEqual(all.slice(0, 2), ["main-link", "group-inbox"]);
+      assert.deepEqual(all.slice(-2), ["usage-link", "settings-link"]);
+      assert(all.includes("subject-notes") && all.includes("subject-other"));
+      for (const [down, up] of [
+        ["j", "k"],
+        ["ArrowDown", "ArrowUp"],
+      ]) {
+        for (const id of all.slice(1)) {
+          assert.equal(await answered(down), true);
+          await at(id);
+        }
+        assert.equal(await answered(down), false, "beyond the end");
+        await ui.rest(100);
+        await at("settings-link");
+        for (const id of all.toReversed().slice(1)) {
+          await page.keyboard.press(up);
+          await at(id);
+        }
+        assert.equal(await answered(up), false, "before the beginning");
+        await at("main-link");
+      }
+      assert.deepEqual(await tabs(), tabbed);
+      assert.equal(await list.evaluate((n) => n.scrollTop), place);
+      assert.equal(await page.locator("[data-stop]").count(), 0);
+      /** Go down to a row of the list, which has the focus. */
+      const down = async (id) => {
+        while ((await ui.focused()) !== id) {
+          assert(all.includes(await ui.focused()), "on the way to " + id);
+          await page.keyboard.press("j");
+        }
+        await at(id);
+      };
+      /** Mark the message before the one in sight. */
+      const mark = async () => {
+        const before = await ui.focused();
+        await page.keyboard.press("k");
+        await until(
+          async () => (await ui.focused()) !== before && (await ui.framed()),
+          "a marked message",
+        );
+        return ui.focused();
+      };
+
+      // Enter on the open place leads back to its message, and so does Escape.
+      await page.keyboard.press("Escape");
+      if (phone) await item("panel-left").waitFor({ state: "hidden" });
+      const marked = await mark();
+      for (const [id, key] of [
+        ["main-link", "Enter"],
+        ["group-inbox", "Escape"],
+      ]) {
+        await page.keyboard.press("e");
+        await at("main-link");
+        await down(id);
+        await page.keyboard.press(key);
+        if (phone) await item("panel-left").waitFor({ state: "hidden" });
+        await at(marked);
+        assert(await ui.framed());
+      }
+
+      // A project that floats has the keys, and the way back leads to its row.
+      await page.keyboard.press("e");
+      await at("main-link");
+      await down("subject-notes");
+      await ui.shot("row");
+      await page.keyboard.press("Enter");
+      await ui.floats("Field notes");
+      await page.keyboard.press("k");
+      await ui.at("reply-notes59");
+      await page.keyboard.press("Escape");
+      await ui.landed();
+      if (phone) await page.keyboard.press("e");
+      else {
+        // The keys go on from there.
+        await at("subject-notes");
+        await page.keyboard.press("j");
+        await at(all[all.indexOf("subject-notes") + 1]);
+      }
+
+      // Into the field, which shows no letter.
+      await page.keyboard.press("i");
+      await at("draft");
+      assert.equal(await item("draft").inputValue(), "");
+      if (phone) await item("panel-left").waitFor({ state: "hidden" });
+      await page.keyboard.press("Escape");
+      await at(marked);
+      await mark();
+
+      // The arrow keys belong to the browser elsewhere.
+      assert.equal(await answered("ArrowUp"), false);
+      await page.keyboard.press("i");
+      assert.equal(await answered("ArrowUp"), false);
+      await page.keyboard.press("Escape");
+
+      if (!phone) {
+        // The key for the list shows the focus of a mouse, and the list has the
+        // keys again.
+        await item("main-link").click();
+        await page.keyboard.press("e");
+        await at("main-link");
+        await page.keyboard.press("j");
+        await at("group-inbox");
+        await page.keyboard.press("Escape");
+        // A mouse leaves the focus on the row without showing it. The next key
+        // is for the console that the press has opened.
+        await item("main-link").click();
+        await at("main-link");
+        await page.keyboard.press("k");
+        await until(ui.framed, "a message after a press");
+        // A page without messages has nowhere to go back to.
+        await page.keyboard.press("n");
+        await ui.title("Inbox");
+        await page.keyboard.press("e");
+        await at("group-inbox");
+        assert.equal(await answered("Escape"), false);
+        assert.equal(await answered("i"), false);
+        await at("group-inbox");
+        // Without the single keys the arrow keys still work, and only here.
+        await page.keyboard.press("k");
+        await page.keyboard.press("Enter");
+        await ui.title("Console");
+        await page.evaluate(() => localStorage.setItem("aeolus.keys", "off"));
+        await page.reload();
+        await item("draft").waitFor();
+        await shown(page);
+        await page.evaluate(() => document.activeElement.blur());
+        await item("new-project").focus();
+        await page.keyboard.press("Tab");
+        await at("main-link");
+        for (const key of "jk") assert.equal(await answered(key), false);
+        await page.keyboard.press("ArrowDown");
+        await at("group-inbox");
+        assert.equal(await answered("Escape"), false);
+        await at("group-inbox");
+      }
+      await ui.end();
+      ok(width + ": j, k and the arrow keys move through the projects");
+    }
+  },
+
+  /** What a row has opened gets the keys, and a screen reader hears of it. */
+  async opening() {
+    for (const width of [390, 1440]) {
+      const phone = width < 800;
+      const ui = await client("opening-" + width, { width });
+      const { page, item } = ui;
+      /** Open the list and go to a row, from the row of the open place. */
+      const choose = async (from, id) => {
+        await page.keyboard.press("e");
+        await ui.on(from);
+        const below = await item(id).evaluate(
+          (row) =>
+            document.activeElement.getBoundingClientRect().top <
+            row.getBoundingClientRect().top,
+        );
+        for (let i = 0; i < 40 && (await ui.focused()) !== id; i++)
+          await page.keyboard.press(below ? "j" : "k");
+        await ui.on(id);
+      };
+      const nowhere = () =>
+        until(
+          () => page.evaluate(() => document.activeElement === document.body),
+          "a focus on nothing",
+        );
+      /** What a screen reader hears from now on, and messages with the focus. */
+      const listen = () =>
+        page.evaluate(() => {
+          window.said = [];
+          window.passed = [];
+          document.addEventListener("focusin", ({ target }) => {
+            if (target.dataset.row) window.passed.push(target.dataset.row);
+          });
+          for (const node of document.querySelectorAll("[aria-live]"))
+            new MutationObserver(() => {
+              if (!node.closest("[inert]")) window.said.push(node.textContent);
+            }).observe(node, {
+              subtree: true,
+              childList: true,
+              characterData: true,
+            });
+        });
+      const enter = async (title) => {
+        await listen();
+        await page.keyboard.press("Enter");
+        await ui.title(title);
+        if (phone) await item("panel-left").waitFor({ state: "hidden" });
+        const { said, passed } = await page.evaluate(() => {
+          const { said, passed } = window;
+          return { said, passed };
+        });
+        // Nor does it hear a message of the place that it leaves.
+        if (!phone) assert.deepEqual(passed, []);
+        assert(
+          said.includes(title),
+          `${title} is not in what was said: ${said}`,
+        );
+      };
+
+      // Inside a project each row takes the place of the one before.
+      await ui.full("notes", "Field notes");
+      await page.keyboard.press("k");
+      await choose("subject-notes", "subject-other");
+      await enter("Release checks");
+      if (!phone) await nowhere();
+      await shown(page);
+      await page.keyboard.press("k");
+      await ui.at("reply-other89");
+      // The open project again. Its message is still in sight.
+      await choose("subject-other", "subject-other");
+      await page.keyboard.press("Enter");
+      await ui.at("reply-other89");
+
+      // A page has no messages, so its keys have nothing to do.
+      await choose("subject-other", "group-inbox");
+      await enter("Inbox");
+      if (!phone) {
+        await nowhere();
+        for (const key of "jk") {
+          await page.keyboard.press(key);
+          await nowhere();
+        }
+        await choose("group-inbox", "group-inbox");
+        await page.keyboard.press("Enter");
+        await nowhere();
+      }
+      await choose("group-inbox", "main-link");
+      await enter("Console");
+      await shown(page);
+      await page.keyboard.press("k");
+      await until(ui.framed, "a message of the console");
+
+      if (!phone) {
+        // A project can go a moment before its row does. The press opens
+        // nothing then, and the row keeps the focus.
+        const actions = await ui.actions();
+        const known = (yes) =>
+          actions.evaluate((actions, yes) => {
+            const { subjects } = actions.state();
+            if (yes) return void subjects.push(window.hidden);
+            const at = subjects.findIndex(({ id }) => id === "notes");
+            [window.hidden] = subjects.splice(at, 1);
+          }, yes);
+        await choose("main-link", "subject-notes");
+        await known(false);
+        await page.keyboard.press("Enter");
+        await ui.rest(100);
+        await ui.on("subject-notes");
+        assert.equal(await ui.float.count(), 0);
+        await known(true);
+        // The usage is no place. Its row is where the user goes on.
+        await choose("main-link", "usage-link");
+        await page.keyboard.press("Enter");
+        await item("usage").waitFor();
+        await page.keyboard.press("Escape");
+        await ui.gone("usage");
+        await ui.on("usage-link");
+
+        // Without the single keys the tab key goes on from the row.
+        await page.evaluate(() => localStorage.setItem("aeolus.keys", "off"));
+        await page.reload();
+        await item("draft").waitFor();
+        await shown(page);
+        await item("new-project").focus();
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Tab");
+        await ui.on("group-inbox");
+        await enter("Inbox");
+        await ui.rest(100);
+        await ui.on("group-inbox");
+      }
+      await ui.end();
+      ok(width + ": the keys belong to what a row has opened");
+    }
+  },
+
+  /** A list of several screens, of which only a part is drawn. */
+  async scrolling() {
+    const ui = await client("scrolling");
+    const { page, item } = ui;
+    await page.route("**/v1/snapshot*", async (route) => {
+      const url = route.request().url().split("?")[0];
+      const response = await route.fetch({ url });
+      const json = await response.json();
+      for (let i = 0; i < 600; i++)
+        json.state.subjects.unshift({
+          id: "many" + i,
+          title: "Project " + i,
+          cwd: "/work/many",
+          adapter: "claude",
+        });
+      await route.fulfill({ response, json });
+    });
+    await page.reload();
+    await item("draft").waitFor();
+    await shown(page);
+    const panel = item("project-list");
+    /** The row with the focus, from the edges of the list. */
+    const row = () =>
+      panel.evaluate((list) => {
+        const { top, bottom } = document.activeElement.getBoundingClientRect();
+        const room = list.getBoundingClientRect();
+        return {
+          id: document.activeElement.dataset.testid,
+          above: Math.round(top - room.top),
+          below: Math.round(room.bottom - bottom),
+        };
+      });
+    const at = (id) =>
+      until(async () => (await row()).id === id, "the focus on " + id);
+    await page.keyboard.press("e");
+    await at("main-link");
+    // Presses that come faster than the list draws its rows all count.
+    while (!(await ui.focused()).startsWith("subject-many"))
+      await page.keyboard.press("j");
+    const first = Number((await ui.focused()).slice("subject-many".length));
+    for (let i = 1; i <= 100; i++) await page.keyboard.press("j");
+    await at("subject-many" + (first + 100));
+    // It stands at the edge and no further inside.
+    assert.equal((await row()).below, 0);
+    await page.keyboard.press("k");
+    await at("subject-many" + (first + 99));
+    const { above, below } = await row();
+    assert(above > 200 && below > 0 && below < 60, "nothing moved: " + below);
+
+    // The next step finds its way back from anywhere.
+    await panel.hover();
+    await until(async () => {
+      await page.mouse.wheel(0, 3000);
+      return (await row()).above < -9000;
+    }, "far away");
+    // The wheel can still be turning.
+    await panel.evaluate(async (list) => {
+      for (let same = 0, last; same < 20; last = list.scrollTop) {
+        await new Promise(requestAnimationFrame);
+        same = list.scrollTop === last ? same + 1 : 0;
+      }
+    });
+    await page.keyboard.press("j");
+    await at("subject-many" + (first + 100));
+    const back = await row();
+    assert(back.above >= 0 && back.below >= 0, JSON.stringify(back));
+
+    // Held, it takes a step for each painted frame and stops with the key.
+    const cdp = await ui.context.newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+    await page.evaluate(() => {
+      window.painted = [];
+      let frame = 0;
+      const next = () => {
+        frame++;
+        requestAnimationFrame(next);
+      };
+      next();
+      document.addEventListener("focusin", () => window.painted.push(frame));
+    });
+    const sent = [];
+    for (let i = 0; i < 40; i++) {
+      sent.push(page.keyboard.down("ArrowDown"));
+      await ui.rest(10);
+    }
+    await Promise.all(sent);
+    await page.keyboard.up("ArrowDown");
+    await ui.rest(400);
+    const painted = await page.evaluate(() => window.painted);
+    assert(painted.length > 2, "it repeats");
+    assert.equal(new Set(painted).size, painted.length, painted.join());
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
+    // The open project is far below what the list has drawn, or far above.
+    const actions = await ui.actions();
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 852 });
+      for (const id of ["many3", "many590"]) {
+        await actions.evaluate((actions, id) => actions.open(id), id);
+        await ui.title("Project " + id.slice("many".length));
+        await page.keyboard.press("e");
+        await at("subject-" + id);
+        await ui.rest(300);
+        const { above, below, ...now } = await row();
+        assert.equal(now.id, "subject-" + id);
+        assert(above >= 0 && below >= 0, JSON.stringify({ id, above, below }));
+        await page.keyboard.press("j");
+        const next = "subject-many" + (Number(id.slice(4)) + 1);
+        await at(next);
+        await page.keyboard.press("Escape");
+        if (width < 800) await item("panel-left").waitFor({ state: "hidden" });
+      }
+    }
+    await ui.end();
+    ok("the list draws and shows each row that a key reaches");
+  },
+
+  /** The archive folds, and its rows count only while they show. */
+  async archive() {
+    const [first, second, third] = ["old-1", "old-2", "old-3"];
+    for (const id of [first, second, third]) data.subject(id, "Notes " + id);
+    await f.api(`subjects/${first}/archive`, {});
+    const ui = await client("archive");
+    const { page, item } = ui;
+    const go = async (id) => {
+      for (let i = 0; i < 40 && (await ui.focused()) !== id; i++)
+        await page.keyboard.press("j");
+      await ui.on(id);
+    };
+    const press = async (key, id) => {
+      await page.keyboard.press(key);
+      await ui.on(id);
+    };
+    const heading = item("group-archived");
+    await page.keyboard.press("e");
+    await go("group-archived");
+    assert.equal(await heading.getAttribute("aria-expanded"), "false");
+    // Only the inbox has a key of its own.
+    assert.equal(await heading.getAttribute("title"), null);
+    await press("j", "usage-link");
+    await press("k", "group-archived");
+    await press("Enter", "group-archived");
+    assert.equal(await heading.getAttribute("aria-expanded"), "true");
+    await item("archived-" + first).waitFor();
+    await press("j", "archived-" + first);
+    await press("j", "usage-link");
+    await press("k", "archived-" + first);
+    // It opens no conversation, so the row gets the focus back.
+    await page.keyboard.press("Enter");
+    await page.locator("[role=dialog]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("[role=dialog]").waitFor({ state: "detached" });
+    await ui.on("archived-" + first);
+
+    // Another device archives the project that has the focus.
+    await press("k", "group-archived");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("e");
+    await go("subject-" + second);
+    await f.api(`subjects/${second}/archive`, {});
+    await ui.on("archived-" + second);
+    for (let i = 0; i < 9 && (await ui.focused()) !== "group-archived"; i++)
+      await page.keyboard.press("k");
+    await press("Enter", "group-archived");
+    await ui.gone("archived-" + second);
+    await press("j", "usage-link");
+    // Folded, the archive has no row for it, so the next one is it.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("e");
+    await go("subject-" + third);
+    await f.api(`subjects/${third}/archive`, {});
+    await ui.gone("subject-" + third);
+    await until(
+      async () => /^(subject-|group-archived)/.test(await ui.focused()),
+      "the focus on the row after it",
+    );
+    await ui.end();
+    ok("the keys follow the archive as it folds");
+  },
+
+  /** A row that leaves the list while it has the focus. */
+  async leaving() {
+    const run = await busy();
+    data.subject("gone", "Passing thoughts");
+    const ui = await client("leaving");
+    const { page, item, float } = ui;
+    const at = ui.on;
+    const framed = () =>
+      page.evaluate(() => document.activeElement.matches(":focus-visible"));
+    const reach = async (id) => {
+      await page.keyboard.press("e");
+      await at("main-link");
+      for (let i = 0; (await ui.focused()) !== id; i++) {
+        assert(i < 60, "no way to " + id);
+        await page.keyboard.press("j");
+      }
+    };
+    // A task ends. Its row goes, and the inbox has one for the same project.
+    const { subject } = run;
+    await reach("subject-" + subject);
+    await item("subject-" + subject)
+      .and(page.getByLabel("Running"))
+      .waitFor();
+    await stop(run);
+    const { inbox } = await f.until((s) =>
+      s.inbox.some((i) => i.subject === subject),
+    );
+    const { id: ended } = inbox.find((i) => i.subject === subject);
+    await item("notice-" + ended).waitFor();
+    await ui.gone("subject-" + subject);
+    await at("notice-" + ended);
+    assert(await framed());
+
+    // An answer arrives and is read: another row of the same project.
+    await reach("subject-notes");
+    data.notice("reply-notes59", "notes", "notes59");
+    await item("notice-reply-notes59").waitFor();
+    await at("notice-reply-notes59");
+    assert(await framed());
+    assert.equal(await item("subject-notes").count(), 0);
+    await f.api("inbox/reply-notes59/read", {});
+    await item("subject-notes").waitFor();
+    await at("subject-notes");
+
+    // The project goes: the next row, from which the keys go on.
+    await reach("subject-gone");
+    const after = await item("subject-gone").evaluate((row) => {
+      const all = [...row.closest("#panel-left").querySelectorAll("button")];
+      return all[all.indexOf(row) + 1].dataset.testid;
+    });
+    data.detach("gone");
+    await ui.gone("subject-gone");
+    await at(after);
+    assert(await framed());
+    await page.keyboard.press("k");
+    await until(
+      async () => /^(subject|group|notice)-/.test(await ui.focused()),
+      "a row of the list",
+    );
+    assert.notEqual(await ui.focused(), after);
+
+    // Nobody loses a focus that is elsewhere.
+    data.detach("gone", false);
+    await item("subject-gone").waitFor();
+    await page.keyboard.press("i");
+    await at("draft");
+    data.detach("gone");
+    await ui.gone("subject-gone");
+    await ui.rest(200);
+    await at("draft");
+    assert.equal(await float.count(), 0);
+    await ui.end();
+    ok("the focus stays in the list when its row leaves");
+  },
+
   /** Into the field and out of it, with a selection and an input method. */
   async writing() {
     const ui = await client("writing");
@@ -922,6 +1506,14 @@ const cases = {
     assert(await typing());
     await page.keyboard.press("Escape");
     await ui.at("reply-notes59");
+    // Also in the middle of a step, which does not take the focus back.
+    await page.keyboard.press("k");
+    await page.keyboard.press("i");
+    await ui.still();
+    await ui.rest(300);
+    assert(await typing(), "the step has taken the focus from the field");
+    await page.keyboard.press("Escape");
+    await ui.at("ask-notes59");
     await page.keyboard.press("Escape");
     await ui.landed();
 
