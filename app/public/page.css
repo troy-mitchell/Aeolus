@@ -38,6 +38,30 @@
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/* The message that a key has reached. A frame goes around its text, with a part
+   of the room below it, and around both lines of a folded turn. See
+   src/screens/ConversationKeys.web.ts. */
+[data-stop]:focus-visible {
+  outline: none;
+}
+[data-stop]:focus-visible > :last-child::after,
+[data-stop="2"]:focus-visible + [data-row] > :last-child::after {
+  content: "";
+  position: absolute;
+  inset: 0 -8px -6px;
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  pointer-events: none;
+}
+[data-stop="2"]:focus-visible > :last-child::after {
+  bottom: 0;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+[data-stop="2"]:focus-visible + [data-row] > :last-child::after {
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+}
 ::selection {
   background: color-mix(in srgb, var(--accent) 30%, transparent);
 }

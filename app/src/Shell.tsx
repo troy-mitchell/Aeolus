@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { header, panelButton, windowTitle } from "../../client/navigation.js";
 import { tr } from "../../client/text.js";
 import { exists, same } from "../../client/trail.js";
+import { useHint } from "./keys";
 import { Shown } from "./place";
 import { Actions } from "./screens/Actions";
 import { Activity } from "./screens/Activity";
@@ -26,10 +27,11 @@ import { Float } from "./screens/Float";
 import { History } from "./screens/History";
 import { Inbox } from "./screens/Inbox";
 import { JobMessage } from "./screens/JobMessage";
-import { Navigator, SearchButton, useSearchKey } from "./screens/Navigator";
+import { Navigator, SearchButton } from "./screens/Navigator";
 import { NewProject } from "./screens/NewProject";
 import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
+import { Shortcuts, useEverywhere } from "./screens/Shortcuts";
 import { Usage } from "./screens/Usage";
 import { UsageStrip } from "./screens/UsageStrip";
 import {
@@ -75,6 +77,7 @@ const sheets: {
   History,
   JobMessage,
   Usage,
+  Shortcuts,
 };
 
 /** Header, side panels, the current page, what floats and the open sheets. */
@@ -92,7 +95,7 @@ export function Shell() {
   const float = useSession((s) => s.float);
   const floating = useFloating();
   const still = useBelow(floating);
-  useSearchKey();
+  useEverywhere();
   const Screen = place.page === "chat" ? Conversation : pages[place.page];
   return (
     <Panels
@@ -273,6 +276,7 @@ function Header() {
   const working = useSession((s) => header(s.state, s.page, s.subject).working);
   const away = page !== "chat" || subject !== "main";
   const projects = useSession((s) => panelButton(s.state, away));
+  const hint = useHint("projects");
   // What waits elsewhere. A page of its own says it itself.
   const badge =
     page === "chat" && projects.badge
@@ -299,6 +303,7 @@ function Header() {
           side="left"
           id="projects"
           label={projects.label}
+          shortcut={hint}
           icon="menu"
           badge={badge}
           onDrawer={() => actions.drawer("left")}

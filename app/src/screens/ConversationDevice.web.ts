@@ -14,6 +14,7 @@ import {
   type TextInputProps,
   type ViewProps,
 } from "react-native";
+import { asked } from "../../../client/keys.js";
 import { docked } from "../ui/sizes";
 import { useColors } from "../ui/theme";
 import type { Keys } from "./ConversationDevice";
@@ -165,18 +166,21 @@ export const useKeys = ({
   shortcut,
 }: Keys): Pick<TextInputProps, "onKeyPress"> => ({
   onKeyPress(event) {
-    const { key, ctrlKey, metaKey, shiftKey, altKey, isComposing } =
-      event.nativeEvent as unknown as KeyboardEvent;
+    const press = event.nativeEvent as unknown as KeyboardEvent;
+    const { key, ctrlKey, metaKey, shiftKey, altKey, isComposing } = press;
     if (isComposing) return;
     if (key === "Enter") {
       if (shiftKey || altKey || (typing() && !ctrlKey && !metaKey)) return;
       event.preventDefault();
       send();
-    } else if (ctrlKey && (key === "x" || key === "e")) {
+      return;
+    }
+    const name = asked(press, { typing: true, single: false });
+    if (name === "queue" || name === "interrupt") {
       // With a selection these are the browser's own, as all other keys are.
       const field = event.target as unknown as HTMLTextAreaElement;
       if (field.selectionStart !== field.selectionEnd) return;
-      if (shortcut(key)) event.preventDefault();
+      if (shortcut(name === "queue" ? "e" : "x")) event.preventDefault();
     }
   },
 });

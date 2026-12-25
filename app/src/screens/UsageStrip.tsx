@@ -1,5 +1,6 @@
 import { useWindowDimensions, View } from "react-native";
 import { share, summary, until, type Role } from "../../../client/usage.js";
+import { useHint } from "../keys";
 import { useActions } from "../session";
 import {
   Icon,
@@ -20,6 +21,7 @@ export type Form = "rows" | "bars" | "line";
 export function UsageStrip() {
   const { show } = useActions();
   const { roles, now } = useUsage("strip");
+  const shortcut = useHint("usage");
   const { width } = useWindowDimensions();
   const { left, right } = usePanels();
   const room =
@@ -29,6 +31,7 @@ export function UsageStrip() {
       roles={roles}
       now={now}
       form={room >= 640 ? "line" : width < 360 ? "bars" : "rows"}
+      shortcut={shortcut}
       onPress={() => show("Usage")}
     />
   );
@@ -42,6 +45,7 @@ export function UsageBars(props: {
   roles: Role[];
   now: number;
   form: Form;
+  shortcut?: string;
   onPress: () => void;
 }) {
   const styles = useStyles();
@@ -58,7 +62,7 @@ export function UsageBars(props: {
   return (
     <Press
       id="usage-strip"
-      tip={label}
+      tip={label + (props.shortcut ? ` (${props.shortcut})` : "")}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={props.onPress}

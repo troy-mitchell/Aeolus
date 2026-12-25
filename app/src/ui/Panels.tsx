@@ -86,6 +86,7 @@ export function PanelButton(props: {
   icon: IconId;
   mark?: Tone;
   badge?: { text: string; tone: Tone };
+  shortcut?: string;
   /** Open or close the drawer. A docked panel does it by itself. */
   onDrawer: () => void;
 }) {

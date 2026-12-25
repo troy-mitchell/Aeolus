@@ -9,6 +9,7 @@ import {
   type Session,
 } from "../../../client/navigation.js";
 import { tr } from "../../../client/text.js";
+import { useHint, useSought } from "../keys";
 import { useActions, useSession, type Page } from "../session";
 import {
   bar,
@@ -29,7 +30,6 @@ import {
   useCovered,
   useDark,
   usePanels,
-  useShortcut,
 } from "../ui";
 import { line } from "../ui/platform";
 
@@ -69,6 +69,7 @@ export function Navigator() {
       }
     />
   );
+  useSought(useCovered());
   const [main, ...others] = pages;
   const settings = others.pop();
   return (
@@ -146,26 +147,15 @@ export function Navigator() {
   );
 }
 
-/**
- * Ctrl+K opens the search, as from the menu. A sheet above the caller keeps
- * the keyboard to itself.
- */
-export function useSearchKey() {
-  const { show } = useActions();
-  const covered = useCovered();
-  useShortcut("k", () => {
-    if (!covered) show("Search");
-    return !covered;
-  });
-}
-
 /** In the header if the docked panel can be hidden, otherwise in the panel. */
 export function SearchButton() {
   const { show } = useActions();
+  const shortcut = useHint("search");
   return (
     <IconButton
       id="search-projects"
       label={tr("Search")}
+      shortcut={shortcut}
       icon="search"
       onPress={() => show("Search")}
     />
@@ -183,6 +173,8 @@ function Heading(props: {
 }) {
   const styles = useStyles();
   const { group, low, unfolded, onPress } = props;
+  const key = useHint("inbox");
+  const hint = group.key === "inbox" ? key : undefined;
   const current = props.current && group.key === "inbox";
   const content = (
     <>
@@ -204,6 +196,7 @@ function Heading(props: {
   return (
     <Press
       id={"group-" + group.key}
+      tip={hint && `${group.label} (${hint})`}
       accessibilityRole="button"
       accessibilityLabel={group.label + " " + group.count}
       {...currentRow(current)}

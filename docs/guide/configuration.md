@@ -510,6 +510,6 @@ and appearance overrides in Settings are per browser origin. Choosing
 Daemon default restores the language from the next snapshot. Signing out
 clears the access token, drafts, reading places and pending command
 identities, in a [remembered browser](web.md#remember-a-browser) for every tab.
-The language, theme and desktop panel visibility preferences survive
-sign-out. Phone drawers start closed and do not change the desktop
-layout.
+The language, theme, [single-key shortcuts](web.md#keyboard-shortcuts) and
+desktop panel visibility preferences survive sign-out. Phone drawers start
+closed and do not change the desktop layout.

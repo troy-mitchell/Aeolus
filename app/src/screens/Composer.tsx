@@ -22,6 +22,7 @@ import {
 } from "../../../client/compose.js";
 import type { Drafting } from "../../../client/draft.js";
 import { tr } from "../../../client/text.js";
+import { useHint } from "../keys";
 import { usePlace } from "../place";
 import { useActions, useSession } from "../session";
 import {
@@ -50,6 +51,7 @@ import {
   useKeys,
   useRoom,
 } from "./ConversationDevice";
+import { useWritingKeys } from "./ConversationKeys";
 import { pinned } from "./ConversationRow";
 import type { Cursor } from "./ConversationVisits";
 
@@ -98,6 +100,9 @@ export function Composer(props: {
     if (back !== known.current) field.current?.focus();
     known.current = back;
   }, [back]);
+  useWritingKeys(field);
+  const hints = { queue: useHint("queue"), interrupt: useHint("interrupt") };
+  const hint = (button: string) => hints[now.keys[button]];
 
   async function send(mode?: Mode) {
     const sent = await draft.send(mode, {
@@ -183,13 +188,14 @@ export function Composer(props: {
           />
         </Presence>
         <Presence shown={!!now.modes.length}>
-          <Modes modes={now.modes} onPress={send} />
+          <Modes modes={now.modes} hint={hint} onPress={send} />
         </Presence>
         {!!now.note && <Text kind="small">{now.note}</Text>}
         <Send
           busy={ending}
           ready={now.enabled && !!text.trim()}
           stop={text || sending ? undefined : now.stop?.label}
+          shortcut={hint("stop")}
           onPress={() => {
             if (text || !now.stop) void send();
             else void end(now.stop);
@@ -203,6 +209,8 @@ export function Composer(props: {
 /** The other ways to send, beside the button. One that joins later fades in. */
 function Modes(props: {
   modes: Mode[];
+  /** The key that does the same. */
+  hint: (key: string) => string | undefined;
   onPress: (mode: Mode) => Promise<void>;
 }) {
   const styles = useStyles();
@@ -214,6 +222,7 @@ function Modes(props: {
           <CompactButton
             id={"mode-" + mode.key}
             label={mode.label}
+            shortcut={props.hint(mode.key)}
             keepsFocus
             onPress={() => void props.onPress(mode)}
           />
@@ -233,11 +242,13 @@ function Send(props: {
   busy: boolean;
   /** What it is called then. */
   stop?: string;
+  /** The key that stops it. */
+  shortcut?: string;
   onPress: () => void;
 }) {
   const styles = useStyles();
   const feedback = useFeedback("solid");
-  const { busy, stop } = props;
+  const { busy, stop, shortcut } = props;
   const ready = (props.ready || !!stop) && !busy;
   const label = stop ?? tr("Send");
   const at = useRef(new Animated.Value(ready ? 1 : 0)).current;
@@ -247,7 +258,7 @@ function Send(props: {
   return (
     <Press
       id={stop ? "stop" : "send"}
-      tip={label}
+      tip={stop && shortcut ? `${stop} (${shortcut})` : label}
       accessibilityRole="button"
       accessibilityLabel={label}
       aria-disabled={!ready}

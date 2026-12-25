@@ -137,5 +137,3 @@ export const landmark = (_name: string): ViewProps => ({});
 export const controls = (_side: Side, _open: boolean): ViewProps => ({});
 /** Lets the content follow a docked panel that slides. */
 export const slide: ViewStyle = {};
-/** Call `run` for Ctrl or Command and `key`, unless it returns false. */
-export const useShortcut = (_key: string, _run: () => boolean) => {};

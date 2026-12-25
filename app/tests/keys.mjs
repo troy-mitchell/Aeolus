@@ -1,0 +1,1583 @@
+// The keys of the browser client, in the web export of the app against a real
+// fixture daemon: moving through messages, folding and opening them, writing,
+// the pages, what covers the screen, fields and input methods, and the switch.
+// Usage from the checkout root, with the daemon's dependencies installed:
+//   CHROME_BIN=/usr/bin/chromium \
+//     node app/tests/keys.mjs EXPORT SCREENSHOTS [case,…]
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync } from "node:fs";
+import { chromium } from "playwright-core";
+import { shortcuts } from "../../client/keys.js";
+import { settled as shown } from "../../tests/browser-client.mjs";
+import { freeAddress } from "../../tests/client-fixture.ts";
+import { setup } from "../../tests/fixture.ts";
+import { router } from "../../tests/router-fixture.ts";
+import { database, long, reply, turn } from "./conversation-data.mjs";
+import { serveExport } from "./serve.mjs";
+
+const [dir, screenshots, only] = process.argv.slice(2);
+assert(dir && screenshots, "usage: keys.mjs EXPORT SCREENSHOTS");
+const listen = await freeAddress();
+const fast = await router();
+const f = await setup({
+  models: fast.models,
+  web: { enabled: true, listen },
+  architect: { adapter: "claude", enabled: ["claude"] },
+});
+const data = database(f);
+long(data, "notes", 60, [57, 58, 59]);
+long(data, "other", 90);
+data.subject("other", "Release checks");
+// A message for the console alone, which leads nowhere.
+data.exchange("order", "Which checks are left?", "Only the export.");
+const token = readFileSync(f.dir + "/state/web.token", "utf8").trim();
+const served = await serveExport(dir, listen);
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium",
+});
+const problems = [];
+const ok = (text) => console.log("ok " + text);
+let count = 0;
+const fresh = (name) => name + "-" + ++count;
+/** Every action whose key was pressed here and did something. */
+const used = new Set();
+
+const until = async (check, label) => {
+  for (let i = 0; i < 160; i++) {
+    if (await check()) return;
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  throw Error("Timeout: " + label);
+};
+
+/** A signed-in client at the console. */
+async function client(name, options = {}) {
+  const { width = 1440, theme = "light", touch = false } = options;
+  const phone = width < 800;
+  const context = await browser.newContext({
+    viewport: { width, height: phone ? 844 : 852 },
+    colorScheme: theme,
+    deviceScaleFactor: phone ? 2 : 1,
+    hasTouch: touch,
+    isMobile: touch,
+    reducedMotion: "reduce",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  page.on("console", (message) => {
+    if (["error", "warning"].includes(message.type()))
+      problems.push(`${name}: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => problems.push(`${name}: ${error.stack}`));
+  const posts = [];
+  page.on("request", (request) => {
+    if (request.method() !== "POST") return;
+    const path = new URL(request.url()).pathname.slice("/v1/".length);
+    posts.push({ path, body: request.postDataJSON() });
+  });
+  await page.addInitScript(() => {
+    if (location.protocol !== "about:")
+      localStorage.setItem("aeolus.language", "en");
+  });
+  const item = (id) => page.getByTestId(id);
+  const float = item("float");
+  /** The conversation in front. */
+  const front = async () => ((await float.count()) ? float : page);
+  const ui = {
+    page,
+    context,
+    item,
+    posts,
+    float,
+    of: (id) => float.getByTestId(id),
+    rest: (time) => page.waitForTimeout(time),
+    async connect() {
+      const [host, port] = served.listen.split(":");
+      await item("host").fill(host);
+      await item("port").fill(port);
+      await item("token").fill(token);
+      await item("connect").click();
+      await item("draft").waitFor();
+      await shown(page);
+    },
+    /** Press a key that has something to do. */
+    async press(name, key) {
+      await page.keyboard.press(key ?? keys.get(name));
+      used.add(name);
+    },
+    gone: (id) => item(id).waitFor({ state: "detached" }),
+    title: (text) =>
+      page.waitForFunction(
+        (text) =>
+          document.querySelector("[data-testid=title]")?.textContent === text,
+        text,
+      ),
+    async floats(title) {
+      await until(
+        async () =>
+          (await ui.of("float-title").count()) === 1 &&
+          (await ui.of("float-title").textContent()) === title,
+        title + " floats",
+      );
+      await ui.of("entries").waitFor();
+      await until(
+        () =>
+          ui.of("entries").evaluate((list) => {
+            for (let n = list; n; n = n.parentElement)
+              if (getComputedStyle(n).opacity !== "1") return false;
+            return true;
+          }),
+        "the text of " + title,
+      );
+    },
+    async landed() {
+      await ui.gone("float");
+      await ui.title("Console");
+    },
+    /** What has the focus: a row by its key, or something with a test ID. */
+    focused: () =>
+      page.evaluate(() => {
+        const at = document.activeElement;
+        return at.dataset.row ?? at.closest("[data-testid]")?.dataset.testid;
+      }),
+    /** This has the focus, or gets it soon. */
+    async on(id) {
+      let now;
+      const there = async () => (now = await ui.focused()) === id;
+      await until(there, "the focus on " + id).catch((error) => {
+        throw Error(`${error.message}, which is on ${now}`);
+      });
+    },
+    /** The rows of the list in front, once it stands still. */
+    async rows() {
+      await ui.still();
+      return (await front())
+        .getByTestId("entries")
+        .first()
+        .evaluate((list) =>
+          [...list.querySelectorAll("[data-row]")].map((row) => {
+            const { top, height } = row.getBoundingClientRect();
+            return {
+              key: row.dataset.row,
+              top: Math.round(top - list.getBoundingClientRect().top),
+              height,
+              // Without the room below it.
+              text: height - parseFloat(getComputedStyle(row).paddingBottom),
+              focused: row === document.activeElement,
+            };
+          }),
+        );
+    },
+    /** The list in front has not moved for some frames. */
+    async still() {
+      await (
+        await front()
+      )
+        .getByTestId("entries")
+        .first()
+        .evaluate(async (list) => {
+          let last;
+          for (let same = 0; same < 6;) {
+            await new Promise(requestAnimationFrame);
+            const now =
+              list.scrollTop +
+              " " +
+              list.scrollHeight +
+              " " +
+              document.activeElement.dataset.row;
+            same = now === last ? same + 1 : 0;
+            last = now;
+          }
+        });
+    },
+    place: async () =>
+      (await front())
+        .getByTestId("entries")
+        .first()
+        .evaluate((list) => ({
+          top: list.scrollTop,
+          left: list.scrollHeight - list.clientHeight - list.scrollTop,
+        })),
+    /** The focus stands on this row, at the upper edge or as near as it gets. */
+    async at(key) {
+      await until(
+        async () => (await ui.focused()) === key,
+        `the focus on ${key}, not on ${await ui.focused()}`,
+      );
+      const row = (await ui.rows()).find((row) => row.key === key);
+      const { left } = await ui.place();
+      assert(row.focused);
+      assert(
+        Math.abs(row.top) <= 1 || (left <= 1 && row.top > 0),
+        `${key} begins ${row.top} below the edge, ${left} above the end`,
+      );
+      assert(await ui.framed(), key + " has a visible focus");
+    },
+    /** Whether the focus on a message can be seen. */
+    framed: () =>
+      page.evaluate(() => {
+        const row = document.activeElement;
+        if (!row.dataset.row || !row.matches(":focus-visible")) return false;
+        const { borderLeftWidth, content } = getComputedStyle(
+          row.lastElementChild,
+          "::after",
+        );
+        return borderLeftWidth === "2px" && content !== "none";
+      }),
+    async wheel(by) {
+      const list = (await front()).getByTestId("entries").first();
+      const { x, y, width, height } = await list.boundingBox();
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.wheel(0, by);
+      await ui.rest(150);
+      await ui.still();
+    },
+    /** Open a project from the console in full. */
+    async full(id, title) {
+      await page.keyboard.press("Control+k");
+      await item("search").fill(title);
+      await item("result-subject-" + id).click();
+      await ui.floats(title);
+      await item("expand").click();
+      await ui.title(title);
+      await ui.gone("float");
+      await shown(page);
+    },
+    async knows(id) {
+      const actions = await page.evaluateHandle(() => {
+        const node = document.getElementById("root").firstElementChild;
+        const key = Object.keys(node).find((k) => k.startsWith("__reactFiber"));
+        for (let fiber = node[key]; fiber; fiber = fiber.return) {
+          const { actions } = fiber.memoizedProps?.value ?? {};
+          if (actions) return actions;
+        }
+      });
+      await until(
+        () =>
+          actions.evaluate((actions, id) => {
+            const { subjects, entries, runs } = actions.state();
+            return [...subjects, ...entries, ...runs].some((x) => x.id === id);
+          }, id),
+        id,
+      );
+    },
+    shot: (part) =>
+      page.screenshot({ path: `${screenshots}/keys-${name}-${part}.png` }),
+    async end() {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await context.close();
+    },
+  };
+  await page.goto("http://" + served.listen);
+  await ui.connect();
+  return ui;
+}
+const keys = new Map(
+  shortcuts(true).flatMap(({ rows }) =>
+    rows.map(({ name, key }) => [name, key.replace("Ctrl", "Control")]),
+  ),
+);
+
+/** A new directory for a project. */
+function project() {
+  const cwd = f.dir + "/" + fresh("project");
+  mkdirSync(cwd);
+  return cwd;
+}
+/** A project with a turn that ends when it is stopped. */
+async function busy() {
+  const { subjectId: id } = await f.api("projects/create", {
+    cwd: project(),
+    title: "Working",
+    text: "Check the parser",
+  });
+  await f.until((s) =>
+    s.runs.some((r) => r.subject === id && r.status === "completed"),
+  );
+  await f.api(`subjects/${id}/send`, { text: "block" });
+  const { runs } = await f.until((s) =>
+    s.runs.some((r) => r.subject === id && r.status === "running"),
+  );
+  return runs.find((r) => r.subject === id && r.status === "running");
+}
+/** The architect of the fixture gives each project this name. */
+const named = "Inspect project";
+async function stop({ id, subject }) {
+  const run = (await f.api()).runs.find((r) => r.id === id);
+  await f.api(`runs/${id}/cancel`, {
+    expectedAttempt: run.attempt,
+    expectedStatus: "running",
+  });
+  await f.until((s) => s.runs.find((r) => r.id === id).status !== "running");
+  return subject;
+}
+
+const cases = {
+  /** One message after the other, in full and above the console. */
+  async messages() {
+    for (const [width, floating] of [
+      [390, true],
+      [1440, false],
+      [1440, true],
+    ]) {
+      const ui = await client(`messages-${width}-${floating}`, { width });
+      const { page, item } = ui;
+      if (floating) {
+        await item("open-reply-notes59").click();
+        await ui.floats("Field notes");
+      } else await ui.full("notes", "Field notes");
+      const below = await item("entries").first();
+      const console = await below.evaluate((list) => list.scrollTop);
+      await ui.wheel(1e5);
+      // From the end it goes back to the last message, then to the others.
+      await ui.press("previous");
+      await ui.at("reply-notes59");
+      await ui.press("previous");
+      await ui.at("ask-notes59");
+      await ui.press("previous");
+      await ui.at("reply-notes58");
+      await ui.press("next");
+      await ui.at("ask-notes59");
+      // Presses that come faster than the frames all count.
+      for (let i = 0; i < 9; i++) await page.keyboard.press("k");
+      await ui.at("reply-notes54");
+      for (let i = 0; i < 4; i++) await page.keyboard.press("j");
+      await ui.at("reply-notes56");
+
+      // Within a long message the focus still counts. Out of its sight the
+      // upper edge does.
+      const { height } = (await ui.rows()).find(({ focused }) => focused);
+      await ui.wheel(height / 2);
+      await ui.press("next");
+      await ui.at("ask-notes57");
+      await ui.wheel(-6000);
+      const at = (await ui.rows()).findIndex(
+        ({ top, height }) => top + height > 1,
+      );
+      const rows = await ui.rows();
+      assert(rows[at].top < -1, "the edge is inside a message");
+      await ui.press("previous");
+      await ui.at(rows[at].key);
+      await ui.wheel(-6000);
+      const again = await ui.rows();
+      const cut = again.findIndex(({ top, height }) => top + height > 1);
+      await ui.press("next");
+      await ui.at(again[cut + (again[cut].top < -1 ? 1 : 0)].key);
+
+      // At the last one there is nothing to do, and nobody takes the press.
+      await ui.wheel(1e5);
+      await ui.press("previous");
+      const seen = page.evaluate(
+        () =>
+          new Promise((done) =>
+            document.addEventListener(
+              "keydown",
+              (event) => done(event.defaultPrevented),
+              { once: true },
+            ),
+          ),
+      );
+      await ui.rest(50);
+      const before = await ui.place();
+      await page.keyboard.press("j");
+      assert.equal(await seen, false);
+      await ui.at("reply-notes59");
+      assert.deepEqual(await ui.place(), before);
+      if (floating)
+        assert.equal(await below.evaluate((list) => list.scrollTop), console);
+      await ui.end();
+      ok(
+        `${width}${floating ? " floating" : ""}: j and k stop at each message`,
+      );
+    }
+  },
+
+  /** Back through every page, where most rows are not mounted. */
+  async pages() {
+    const ui = await client("pages");
+    const { page, item } = ui;
+    await ui.full("other", "Release checks");
+    await ui.wheel(1e5);
+    const wanted = Array.from({ length: 90 }, (_, i) => [
+      "ask-other" + i,
+      "reply-other" + i,
+    ])
+      .flat()
+      .reverse();
+    await page.evaluate(() => {
+      window.seen = [];
+      document.addEventListener("focusin", ({ target }) => {
+        if (target.dataset.row) window.seen.push(target.dataset.row);
+      });
+    });
+    for (const key of wanted) {
+      await page.keyboard.press("k");
+      await until(async () => (await ui.focused()) === key, "at " + key);
+    }
+    assert.deepEqual(await page.evaluate(() => window.seen), wanted);
+    await ui.at("ask-other0");
+    assert.equal(await item("earlier").count(), 0);
+    // All of it cannot be mounted at once.
+    assert((await ui.rows()).length < 100);
+    const before = await ui.place();
+    await page.keyboard.press("k");
+    await ui.rest(200);
+    assert.deepEqual(await ui.place(), before);
+    // Several at once go to rows that nobody has drawn yet.
+    for (let i = 0; i < 60; i++) await page.keyboard.press("j");
+    await ui.at("ask-other30");
+    await ui.end();
+    ok("k pages back to the first message and stops at every one");
+  },
+
+  /** A held key moves with the frames and ends with the finger. */
+  async held() {
+    for (const rate of [1, 6]) {
+      const ui = await client("held-" + rate);
+      const { page, context } = ui;
+      await ui.full("notes", "Field notes");
+      await ui.wheel(1e5);
+      await ui.press("previous");
+      await ui.at("reply-notes59");
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate });
+      await page.evaluate(() => {
+        window.seen = [];
+        window.painted = [];
+        let frame = 0;
+        const next = () => {
+          frame++;
+          requestAnimationFrame(next);
+        };
+        next();
+        document.addEventListener("focusin", ({ target }) => {
+          if (!target.dataset.row) return;
+          window.seen.push(target.dataset.row);
+          window.painted.push(frame);
+        });
+        document.addEventListener("keyup", () => {
+          window.released = window.seen.length;
+        });
+      });
+      const press = (type, autoRepeat) =>
+        cdp.send("Input.dispatchKeyEvent", {
+          type,
+          key: "k",
+          code: "KeyK",
+          text: type === "keyDown" ? "k" : undefined,
+          windowsVirtualKeyCode: 75,
+          autoRepeat,
+        });
+      const sent = [press("keyDown", false)];
+      for (let i = 0; i < 30; i++) {
+        await ui.rest(20);
+        sent.push(press("keyDown", true));
+      }
+      sent.push(press("keyUp", false));
+      await Promise.all(sent);
+      await ui.still();
+      const { seen, released, painted } = await page.evaluate(() => ({
+        seen: window.seen,
+        released: window.released,
+        painted: window.painted,
+      }));
+      assert(seen.length > 1, "it repeats");
+      // Nobody would see a step that shares its frame with the next one.
+      assert.equal(new Set(painted).size, seen.length, painted.join());
+      assert(
+        seen.length - released <= 1,
+        `${seen.length - released} steps after the key was let go`,
+      );
+      await ui.at(seen.at(-1));
+      await ui.end();
+      ok(`held at 1/${rate} of the speed: ${seen.length} steps, none too many`);
+    }
+  },
+
+  /** A folded turn is one stop. It folds, unfolds and opens. */
+  async turns() {
+    const run = await busy();
+    for (const width of [390, 1440]) {
+      const ui = await client("turns-" + width, { width });
+      const { page, item, float } = ui;
+      const list = item("entries").first();
+      // Only the second line of a folded turn has something to press.
+      const folded = (id, yes) =>
+        until(
+          async () => (await item("open-reply-" + id).count()) === +yes,
+          id + (yes ? " folded" : " unfolded"),
+        );
+      await ui.wheel(1e5);
+      const card = "progress:" + run.id;
+      // The turn at work is folded, too. Its request has a key of its own.
+      const rows = (await ui.rows()).map(({ key }) => key);
+      assert.equal(rows.at(-1), card);
+      const [idle, , task] = rows.slice(-4);
+
+      // In a window of this height a step to the stop before the last one ends
+      // shortly above the end. The next one still goes the rest of the way.
+      const size = page.viewportSize();
+      const above = async () =>
+        -(await ui.rows()).find(({ key }) => key === idle).top;
+      for (let { height } = size, i = 0; i < 5; i++) {
+        height += Math.round((await above()) - 14);
+        await page.setViewportSize({ width, height });
+        await ui.wheel(1e5);
+      }
+      for (const key of [task, idle]) {
+        await page.keyboard.press("k");
+        await ui.at(key);
+      }
+      const { left } = await ui.place();
+      assert(left > 1 && left < 60, left + " above the end");
+      await page.keyboard.press("j");
+      await ui.at(task);
+      await page.setViewportSize(size);
+      await page.evaluate(() => document.activeElement.blur());
+      await ui.wheel(1e5);
+
+      // The keys stop at messages and at nothing else. A folded turn has two
+      // rows and is one stop.
+      const stops = [];
+      for (;;) {
+        await page.keyboard.press("k");
+        await ui.still();
+        const now = await ui.focused();
+        if (now === stops[0]) break;
+        await ui.at(now);
+        stops.unshift(now);
+      }
+      assert.deepEqual(stops, [
+        "ask-notes57",
+        "ask-notes58",
+        "ask-notes59",
+        "ask-order",
+        "answer:order",
+        idle,
+        task,
+      ]);
+
+      // The frame goes around both lines of a folded turn.
+      while ((await ui.focused()) !== "ask-notes58")
+        await page.keyboard.press("j");
+      await ui.at("ask-notes58");
+      const lines = await page.evaluate(() => {
+        const [a, b] = [
+          document.activeElement,
+          document.activeElement.nextElementSibling,
+        ].map((row) => {
+          const line = getComputedStyle(row.lastElementChild, "::after");
+          return [line.borderTopWidth, line.borderBottomWidth];
+        });
+        return [a, b];
+      });
+      assert.deepEqual(lines, [
+        ["2px", "0px"],
+        ["0px", "2px"],
+      ]);
+      await ui.shot("folded");
+
+      // It opens at its reply, as a press on that line does.
+      const before = await list.evaluate((n) => n.scrollTop);
+      await ui.press("open");
+      await ui.floats("Field notes");
+      await ui.of("highlight").waitFor();
+      await ui.of("entry-reply-notes58").waitFor();
+      await page.keyboard.press("Escape");
+      await ui.landed();
+      assert.equal(await ui.focused(), "ask-notes58");
+      assert(await ui.framed());
+      assert.equal(await list.evaluate((n) => n.scrollTop), before);
+
+      // The same key unfolds and folds it, and the focus stays.
+      const top = async () =>
+        (await ui.rows()).find(({ key }) => key === "ask-notes58").top;
+      const place = await top();
+      await ui.press("fold");
+      await folded("notes58", false);
+      assert.equal(await ui.focused(), "ask-notes58");
+      assert(Math.abs((await top()) - place) <= 1);
+      await ui.press("next");
+      await ui.at("reply-notes58");
+      await ui.shot("unfolded");
+      // A message of an unfolded turn opens there, too.
+      await ui.press("open");
+      await ui.floats("Field notes");
+      await ui.of("highlight").waitFor();
+      await page.keyboard.press("Escape");
+      await ui.landed();
+      assert.equal(await ui.focused(), "reply-notes58");
+      // Its request has left the screen. Folding goes back there.
+      const reply = (await ui.rows()).find(({ focused }) => focused);
+      await ui.wheel(reply.height / 2);
+      assert((await top()) < -1);
+      await ui.press("fold");
+      await folded("notes58", true);
+      await until(
+        async () => (await ui.focused()) === "ask-notes58",
+        "the focus on what is left",
+      );
+      // The list becomes shorter a moment later.
+      await until(async () => {
+        const [now, { left }] = [await top(), await ui.place()];
+        return Math.abs(now) <= 1 || (left <= 1 && now > 0);
+      }, "the folded turn as near to the edge as it gets");
+
+      // Without a focus it is the turn at the upper edge, and the next press
+      // means the same turn.
+      await ui.wheel(-1e5);
+      await page.evaluate(() => document.activeElement.blur());
+      const edge = (await ui.rows()).find(
+        ({ top, height }) => top + height > 1,
+      );
+      assert.equal(edge.key, "ask-notes57");
+      await ui.press("fold");
+      await folded("notes57", false);
+      await ui.press("fold");
+      await folded("notes57", true);
+      // Two at once change nothing in the end.
+      await page.keyboard.press("z");
+      await page.keyboard.press("z");
+      await ui.rest(300);
+      await folded("notes57", true);
+
+      // A turn at work opens its project. Unfolded it is its card that does,
+      // and there the card opens its details.
+      const reach = async (key) => {
+        while ((await ui.focused()) !== key) {
+          const before = await ui.focused();
+          await page.keyboard.press("j");
+          await ui.still();
+          assert.notEqual(await ui.focused(), before, "no way to " + key);
+        }
+        await ui.at(key);
+      };
+      await reach(task);
+      await ui.press("open");
+      await ui.floats(named);
+      await page.keyboard.press("Escape");
+      await ui.landed();
+      // The next key can come before the turn is unfolded.
+      await page.keyboard.press("z");
+      await page.keyboard.press("j");
+      await ui.at(card);
+      await ui.press("open");
+      await ui.floats(named);
+      await ui.wheel(1e5);
+      await ui.press("previous");
+      await until(
+        async () => (await ui.focused()) === card,
+        "the card in its project",
+      );
+      await ui.press("open");
+      await item("attempt").waitFor();
+      await page.keyboard.press("Escape");
+      await ui.gone("attempt");
+      assert.equal(await ui.focused(), card);
+      await page.keyboard.press("Escape");
+      await ui.landed();
+      assert.equal(await ui.focused(), card);
+      await ui.press("fold");
+      await until(async () => (await ui.focused()) === task, "folded again");
+
+      // A message for the console alone leads nowhere.
+      while ((await ui.focused()) !== "ask-order") {
+        await page.keyboard.press("k");
+        await ui.still();
+      }
+      await page.keyboard.press("Enter");
+      await ui.rest(200);
+      assert.equal(await float.count(), 0);
+      await ui.end();
+      ok(width + ": a folded turn is one stop that folds, unfolds and opens");
+    }
+    await stop(run);
+  },
+
+  /** The topmost layer has the keys, and nothing happens below it. */
+  async layers() {
+    const { subjectId: asks } = await f.api("projects/create", {
+      cwd: project(),
+      title: "Asking",
+      text: "ask",
+    });
+    const { inbox } = await f.until((s) =>
+      s.inbox.some((i) => i.subject === asks && i.questionId),
+    );
+    const { id: question } = inbox.find((i) => i.subject === asks);
+    for (const width of [390, 1440]) {
+      const phone = width < 800;
+      const ui = await client("layers-" + width, { width });
+      const { page, item, float } = ui;
+      const list = item("entries").first();
+      const scrolled = () => list.evaluate((n) => n.scrollTop);
+      /** Every single key does nothing here, and the browser gets it. */
+      const quiet = async (label, except = []) => {
+        const sheets = () => page.locator("[role=dialog]").count();
+        const now = async () => [
+          (await list.count()) && (await scrolled()),
+          await ui.focused(),
+          await sheets(),
+          await item("title").textContent(),
+        ];
+        const before = await now();
+        await page.evaluate(() => {
+          window.left = [];
+          const seen = (event) => {
+            window.left.push(event.key);
+            // What closes a sheet and presses a button is not asked here.
+            event.preventDefault();
+          };
+          window.addEventListener("keydown", seen);
+          window.leave = () => window.removeEventListener("keydown", seen);
+        });
+        const all = [..."jkzinue?"].filter((key) => !except.includes(key));
+        for (const key of all) await page.keyboard.press(key);
+        await ui.rest(250);
+        assert.deepEqual(await page.evaluate(() => window.left), all, label);
+        await page.evaluate(() => window.leave());
+        assert.deepEqual(await now(), before, label);
+      };
+
+      // From the console: each sheet takes the keys, and gives the focus back.
+      await ui.wheel(1e5);
+      await ui.press("previous");
+      const here = await ui.focused();
+      for (const [name, there] of [
+        ["usage", "usage"],
+        ["keys", "key-next"],
+      ]) {
+        await ui.press(name);
+        await item(there).waitFor();
+        await quiet("below " + name);
+        await page.keyboard.press("Escape");
+        await ui.gone(there);
+        assert.equal(await ui.focused(), here);
+        assert(await ui.framed());
+      }
+      await ui.press("search");
+      await item("search").waitFor();
+      await page.keyboard.type("junizek?");
+      assert.equal(await item("search").inputValue(), "junizek?");
+      await page.keyboard.press("Control+k");
+      await page.keyboard.press("Escape");
+      await ui.gone("search");
+      assert.equal(await ui.focused(), here);
+
+      // The inbox is a page. Its key does nothing there, and the keys of a
+      // conversation have none to work on.
+      await ui.press("inbox");
+      await item("inbox").waitFor();
+      await ui.title("Inbox");
+      await quiet("in the inbox", [..."ue?"]);
+      await page.keyboard.press("u");
+      await item("usage").waitFor();
+      await page.keyboard.press("Escape");
+      await ui.gone("usage");
+
+      // A question covers everything, too.
+      await item("item-" + question).click();
+      await item("answer-send").waitFor();
+      await quiet("below a question");
+      await page.keyboard.press("Escape");
+      await ui.gone("answer-send");
+
+      // The list of projects has the focus on the open page.
+      await ui.press("projects");
+      await until(
+        async () => (await ui.focused()) === "group-inbox",
+        "the inbox in the list",
+      );
+      if (phone) {
+        await quiet("below the drawer", [..."nue?"]);
+        await page.keyboard.press("n");
+        await item("panel-left").waitFor({ state: "hidden" });
+        await ui.title("Inbox");
+        await page.keyboard.press("e");
+        await until(
+          async () => (await ui.focused()) === "group-inbox",
+          "the inbox in the list again",
+        );
+      }
+      await item("main-link").click();
+      await ui.title("Console");
+      if (!phone) {
+        // A hidden panel appears first.
+        await item("hide-projects").click();
+        await item("panel-left").waitFor({ state: "hidden" });
+        await page.keyboard.press("e");
+        await until(
+          async () => (await ui.focused()) === "main-link",
+          "the console in the list",
+        );
+        await item("panel-left").waitFor();
+        // It is a list to press, and its letters go on working.
+        await page.keyboard.press("j");
+        assert.match(await ui.focused(), /^(ask|answer|reply|[0-9a-f-]{36})/);
+      }
+
+      // Above the console a project has the keys.
+      await ui.wheel(-1e5);
+      const below = await scrolled();
+      await item("open-reply-notes59").click();
+      await ui.floats("Field notes");
+      await ui.wheel(1e5);
+      await ui.press("previous");
+      await ui.at("reply-notes59");
+      assert.equal(await float.locator(":focus").count(), 1);
+      for (const [name, there] of [
+        ["usage", "usage"],
+        ["keys", "key-next"],
+        ["search", "search"],
+      ]) {
+        await ui.press(name);
+        await item(there).waitFor();
+        if (name !== "search") await quiet(name + " above a project");
+        await page.keyboard.press("Escape");
+        await ui.gone(there);
+        await ui.floats("Field notes");
+        assert.equal(await ui.focused(), "reply-notes59");
+      }
+      assert.equal(await scrolled(), below);
+      // The list is below it, so it goes.
+      await ui.press("projects");
+      await ui.gone("float");
+      await until(
+        async () => (await ui.focused()) === "main-link",
+        "the list without the project",
+      );
+      if (phone) await page.keyboard.press("Escape");
+      await ui.title("Console");
+      await item("open-reply-notes59").click();
+      await ui.floats("Field notes");
+      await ui.press("inbox");
+      await ui.gone("float");
+      await ui.title("Inbox");
+      await ui.end();
+      ok(width + ": the topmost layer has the keys");
+    }
+    // Without anything to show the usage has no key.
+    const ui = await client("no-usage");
+    await ui.page.route("**/v1/snapshot*", async (route) => {
+      const url = route.request().url().split("?")[0];
+      const response = await route.fetch({ url });
+      const json = await response.json();
+      json.state.quotaEnabled = false;
+      await route.fulfill({ response, json });
+    });
+    await ui.page.reload();
+    await ui.item("draft").waitFor();
+    await ui.title("Console");
+    await ui.gone("usage-strip");
+    await ui.page.keyboard.press("u");
+    await ui.rest(200);
+    assert.equal(await ui.item("usage").count(), 0);
+    await ui.end();
+    ok("without a usage its key does nothing");
+  },
+
+  /** Into the field and out of it, with a selection and an input method. */
+  async writing() {
+    const ui = await client("writing");
+    const { page, item, of } = ui;
+    const cdp = await ui.context.newCDPSession(page);
+    /** A key held down for a while. */
+    const hold = async (key) => {
+      for (let i = 0; i < 5; i++) await page.keyboard.down(key);
+      await page.keyboard.up(key);
+    };
+    await item("open-reply-notes59").click();
+    await ui.floats("Field notes");
+    const draft = of("draft");
+    const typing = () =>
+      draft.evaluate((node) => node === document.activeElement);
+    const written = () => draft.inputValue();
+
+    // The letter itself is not written, also if it is held.
+    await ui.press("write");
+    assert(await typing());
+    assert.equal(await written(), "");
+    await page.keyboard.press("Escape");
+    await hold("i");
+    assert(await typing());
+    assert.equal(await written(), "");
+    // In the field every key is text.
+    await page.keyboard.type("jkzinue?");
+    assert.equal(await written(), "jkzinue?");
+    await ui.floats("Field notes");
+
+    // The first Escape leaves the field and keeps the text. Held, it does not
+    // close what floats. The next one does.
+    await hold("Escape");
+    used.add("leave");
+    assert(!(await typing()));
+    await ui.rest(200);
+    await ui.floats("Field notes");
+    assert.equal(await written(), "jkzinue?");
+    await ui.wheel(1e5);
+    await page.keyboard.press("k");
+    await ui.at("reply-notes59");
+    // From a message in sight it goes back to it.
+    await page.keyboard.press("i");
+    assert(await typing());
+    await page.keyboard.press("Escape");
+    await ui.at("reply-notes59");
+    await page.keyboard.press("Escape");
+    await ui.landed();
+
+    // A selection in the field: as before.
+    const open = async () => {
+      await item("open-reply-notes59").click();
+      await ui.floats("Field notes");
+      await draft.click();
+    };
+    await open();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Escape");
+    await ui.landed();
+
+    // An input method keeps its keys, and Escape ends what it composes.
+    await open();
+    await draft.fill("");
+    const compose = (text) =>
+      cdp.send("Input.imeSetComposition", {
+        text,
+        selectionStart: text.length,
+        selectionEnd: text.length,
+      });
+    await compose("ni");
+    await page.evaluate(() => {
+      window.composed = [];
+      const seen = ({ key, isComposing }) =>
+        window.composed.push([key, isComposing]);
+      window.addEventListener("keydown", seen, true);
+    });
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await page.evaluate(() => window.composed), [
+      ["Escape", true],
+    ]);
+    assert(await typing());
+    await ui.floats("Field notes");
+    await compose("");
+    await draft.fill("");
+    // The same as browsers report it: while composing, and just after it.
+    const send = (init) =>
+      page.evaluate((init) => {
+        const event = new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        });
+        document.activeElement.dispatchEvent(event);
+        return event.defaultPrevented;
+      }, init);
+    assert.equal(await send({ key: "Escape", isComposing: true }), false);
+    assert(await typing());
+    await page.keyboard.press("Escape");
+    assert(!(await typing()));
+    const before = await ui.place();
+    for (const key of "jkzinue?") {
+      assert.equal(await send({ key, isComposing: true }), false);
+      assert.equal(await send({ key, keyCode: 229 }), false);
+      assert.equal(await send({ key: "Process", keyCode: 229 }), false);
+    }
+    // A layout without Latin letters has none of these keys.
+    for (const key of "олящтгу") assert.equal(await send({ key }), false);
+    // Neither do Shift, Alt and the keys of the browser.
+    for (const key of "jkzinue") {
+      for (const held of ["altKey", "ctrlKey", "metaKey"])
+        if (key !== "k" || held === "altKey")
+          assert.equal(await send({ key, [held]: true }), false);
+      assert.equal(
+        await send({ key: key.toUpperCase(), shiftKey: true }),
+        false,
+      );
+    }
+    // What another listener has answered already is not done twice.
+    await page.evaluate(() => {
+      document.addEventListener("keydown", (e) => e.preventDefault(), {
+        once: true,
+      });
+    });
+    await ui.rest(200);
+    await ui.floats("Field notes");
+    assert(!(await typing()));
+    assert.deepEqual(await ui.place(), before);
+    assert.equal(await page.locator("[role=dialog]").count(), 1);
+    await ui.end();
+    ok("the field, a selection and an input method keep their keys");
+  },
+
+  /** Names, the tab key, a mouse, a selection and what counts as read. */
+  async focus() {
+    const id = "reads";
+    data.subject(id, "Read later");
+    const names = Array.from({ length: 12 }, () => fresh("later"));
+    data.entries(...turn(id, "first", "The first request", "Fine."));
+    const ui = await client("focus");
+    const { page, item, posts } = ui;
+    await ui.full(id, "Read later");
+    await ui.rest(400);
+    await item("main-link").click();
+    await ui.title("Console");
+    data.entries(
+      ...names.flatMap((name) =>
+        turn(id, name, "Request " + name, reply(name, 3)),
+      ),
+    );
+    for (const name of names) data.notice("reply-" + name, id, name);
+    await ui.knows("reply-" + names.at(-1));
+    await ui.full(id, "Read later");
+    await item("news").waitFor();
+    posts.length = 0;
+
+    // Every message is a stop, and the line above the new ones is none.
+    const tabs = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("*")]
+          .filter((node) => node.tabIndex >= 0 && node.checkVisibility())
+          .map((node) => node.dataset.testid ?? node.tagName),
+      );
+    await page.evaluate(() => {
+      window.seen = [];
+      document.addEventListener("focusin", ({ target }) => {
+        if (target.dataset.row) window.seen.push(target.dataset.row);
+      });
+    });
+    await page.keyboard.press("k");
+    await page.keyboard.press("j");
+    const to = names.slice(0, 9).flatMap((n) => ["ask-" + n, "reply-" + n]);
+    const from = await ui.focused();
+    for (const _ of to.slice(to.indexOf(from) + 1))
+      await page.keyboard.press("j");
+    await ui.at(to.at(-1));
+    const seen = await page.evaluate(() => window.seen);
+    assert.deepEqual(
+      seen.filter((key) => !/^(ask|reply)-/.test(key)),
+      [],
+    );
+    // Only what the reader stops at is read, not what passed the screen.
+    const rows = await ui.rows();
+    const { height } = await item("entries").first().boundingBox();
+    const whole = rows
+      .filter(
+        (row) =>
+          /^reply/.test(row.key) &&
+          row.top >= -1 &&
+          row.top + row.text <= height,
+      )
+      .map(({ key }) => `inbox/${key}/read`);
+    assert(whole.includes(`inbox/${to.at(-1)}/read`));
+    await until(() => posts.length >= whole.length, "the reply is read");
+    await ui.rest(500);
+    const read = posts.map(({ path }) => path).filter((p) => /read$/.test(p));
+    assert.deepEqual(read.toSorted(), whole.toSorted());
+
+    // The message has a name, and its text is not in it.
+    const row = page.locator("[data-stop]");
+    assert.equal(await row.count(), 1);
+    const name = await row.getAttribute("aria-label");
+    assert.match(name, /^Claude/);
+    assert(!name.includes("begins here"));
+    assert.equal(
+      await page
+        .getByRole("group", { name, exact: true })
+        .and(page.locator(":focus"))
+        .count(),
+      1,
+    );
+    // The tab key passes it, and goes on from there.
+    assert.equal(await row.getAttribute("tabindex"), "-1");
+    const tabbed = await tabs();
+    await page.keyboard.press("Tab");
+    assert(
+      await page.evaluate(
+        () =>
+          !!(
+            document
+              .querySelector("[data-stop]")
+              .compareDocumentPosition(document.activeElement) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+          ),
+      ),
+    );
+
+    await row.getByText("begins here").click();
+    assert.equal(await row.count(), 0);
+    assert.deepEqual(await tabs(), tabbed);
+
+    // The place is that of the reader after a reload, too.
+    await page.keyboard.press("k");
+    await page.keyboard.press("k");
+    const stopped = await ui.focused();
+    await ui.at(stopped);
+    await ui.rest(600);
+    await page.reload();
+    await ui.title("Read later");
+    await shown(page);
+    await ui.rest(300);
+    const again = (await ui.rows()).find(({ key }) => key === stopped);
+    assert(Math.abs(again.top) <= 1, "at the same message: " + again.top);
+    assert.equal(await row.count(), 0);
+
+    // Selected text stays selected while the keys go on.
+    await page.keyboard.press("j");
+    const next = await ui.focused();
+    const line = page
+      .locator(`[data-row="${next}"]`)
+      .getByText(/Request|begins here/)
+      .first();
+    const box = await line.boundingBox();
+    await page.mouse.move(box.x + 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 90, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    // A press with the mouse ends the mark.
+    assert.equal(await row.count(), 0);
+    const selected = () => page.evaluate(() => String(getSelection()));
+    const text = await selected();
+    assert(text.length > 4, text);
+    await page.keyboard.press("j");
+    await ui.still();
+    assert.equal(await selected(), text);
+    assert.equal(await row.count(), 1);
+    await line.click();
+    assert.equal(await row.count(), 0);
+    assert.equal(
+      await page.evaluate(() => document.activeElement.tagName),
+      "BODY",
+    );
+    await ui.end();
+    ok(
+      "a marked message has a name, and a press or a passing key changes nothing",
+    );
+  },
+
+  /** One switch for all keys without Ctrl, and none without a keyboard. */
+  async switch() {
+    const ui = await client("switch");
+    const { page, item } = ui;
+    const settings = async () => {
+      await item("settings-link").click();
+      await ui.title("Settings");
+      await item("keys").waitFor();
+    };
+    /** What the tip beside a resting mouse says. */
+    const tips = async (single) => {
+      for (const [id, label, key] of [
+        ["search-projects", "Search", "Ctrl+K"],
+        ["group-inbox", "Inbox", single && "n"],
+        ["usage-strip", "Usage", single && "u"],
+        ["fold-ask-notes59", "Expand turn", single && "z"],
+      ]) {
+        const tip = await item(id).first().getAttribute("title");
+        assert.equal(/ \((.+)\)$/.exec(tip)?.[1] || false, key || false, tip);
+        // The inbox names itself and has a tip only for its key.
+        assert(tip?.startsWith(label) ?? id === "group-inbox", tip);
+      }
+    };
+    await tips(true);
+    await settings();
+    assert.equal(await item("keys").getAttribute("aria-checked"), "true");
+    await item("shortcuts").click();
+    const listed = () =>
+      page
+        .locator("[data-testid^=key-]")
+        .evaluateAll((all) => all.map((row) => row.dataset.testid.slice(4)));
+    await item("key-next").waitFor();
+    assert.deepEqual(
+      await listed(),
+      shortcuts(true).flatMap(({ rows }) => rows.map(({ name }) => name)),
+    );
+    await page.keyboard.press("Escape");
+    await ui.gone("key-next");
+    await item("keys").click();
+    assert.equal(await item("keys").getAttribute("aria-checked"), "false");
+    await item("shortcuts").click();
+    await item("key-search").waitFor();
+    assert.deepEqual(await listed(), [
+      "search",
+      "queue",
+      "interrupt",
+      "answer",
+    ]);
+    await page.keyboard.press("Escape");
+    await ui.gone("key-search");
+
+    const off = async () => {
+      await item("main-link").click();
+      await ui.title("Console");
+      await tips(false);
+      const before = [await ui.focused(), (await ui.place()).top];
+      for (const key of "jkzinue?") await page.keyboard.press(key);
+      await ui.rest(250);
+      assert.deepEqual([await ui.focused(), (await ui.place()).top], before);
+      await ui.title("Console");
+      assert.equal(await page.locator("[role=dialog]").count(), 0);
+      await page.keyboard.press("Control+k");
+      await item("search").waitFor();
+      await page.keyboard.press("Escape");
+      await ui.gone("search");
+      // Escape closes what floats at once, also from the field.
+      await item("open-reply-notes59").click();
+      await ui.floats("Field notes");
+      await ui.of("draft").click();
+      await page.keyboard.press("Escape");
+      await ui.landed();
+    };
+    await off();
+    await page.reload();
+    await item("draft").waitFor();
+    await shown(page);
+    await off();
+    // It belongs to the browser, like the appearance.
+    await settings();
+    await item("sign-out").click();
+    await item("confirm").click();
+    await item("token").waitFor();
+    await ui.connect();
+    await off();
+    await settings();
+    await item("keys").click();
+    await item("main-link").click();
+    await ui.title("Console");
+    await shown(page);
+    await page.keyboard.press("k");
+    await until(ui.framed, "a marked message with the keys on again");
+    await ui.end();
+
+    // A phone shows nothing of this until somebody connects a keyboard.
+    const phone = await client("touch", { width: 390, touch: true });
+    await phone.item("draft").click();
+    await phone.page.keyboard.type("jk");
+    await phone.item("projects").click();
+    const tip = () =>
+      phone.item("search-projects").last().getAttribute("title");
+    assert.equal(await tip(), "Search");
+    await phone.item("settings-link").click();
+    await phone.title("Settings");
+    assert.equal(await phone.item("keys").count(), 0);
+    assert.equal(await phone.item("shortcuts").count(), 0);
+    await phone.page.keyboard.press("?");
+    await phone.item("key-next").waitFor();
+    await phone.page.keyboard.press("Escape");
+    await phone.gone("key-next");
+    await phone.item("keys").waitFor();
+    await phone.page.keyboard.press("e");
+    await until(
+      async () => (await tip()) === "Search (Ctrl+K)",
+      "the key in the tip",
+    );
+    await phone.end();
+    ok("one switch for the single keys, which no phone shows");
+  },
+
+  /** Ctrl+Enter in the field of a question. */
+  async answers() {
+    const { subjectId: asks } = await f.api("projects/create", {
+      cwd: project(),
+      title: "Asking",
+      text: "ask",
+    });
+    const { inbox } = await f.until((s) =>
+      s.inbox.some((i) => i.subject === asks && i.questionId),
+    );
+    const { id } = inbox.find((i) => i.subject === asks);
+    const ui = await client("answers");
+    const { page, item, posts } = ui;
+    await item("notice-" + id).click();
+    const answer = item("answer");
+    await answer.click();
+    // Nothing to send yet: what the button says.
+    await page.keyboard.press("Control+Enter");
+    await page.getByRole("alert").waitFor();
+    await page.keyboard.type("Both");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("of them");
+    assert.equal(await answer.inputValue(), "Both\nof them");
+    const composing = await answer.evaluate((node) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "Enter",
+        ctrlKey: true,
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      node.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    assert.equal(composing, false);
+    await ui.rest(200);
+    assert.deepEqual(posts, []);
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 4; i++) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.keyboard.up("Control");
+    used.add("answer");
+    await ui.gone("answer");
+    const sent = posts.filter(({ path }) => /answer$/.test(path));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].path, `inbox/${id}/answer`);
+    assert.match(JSON.stringify(sent[0].body), /Both\\nof them/);
+    await ui.end();
+    ok("Ctrl+Enter sends an answer once");
+  },
+
+  /** Its keys do what the buttons do, also while messages are on their way. */
+  async sending() {
+    const run = await busy();
+    const path = `subjects/${run.subject}/send`;
+    const open = async (ui) => {
+      await ui.full(run.subject, named);
+      await ui.item("mode-queue").waitFor();
+    };
+    const tips = async (ui) =>
+      Promise.all(
+        ["mode-queue", "mode-interrupt", "stop"].map((id) =>
+          ui.item(id).getAttribute("title"),
+        ),
+      );
+    /** Go to the last message, which is on its way, and return its row. */
+    const pending = async (ui) => {
+      await ui.page.keyboard.press("Escape");
+      await ui.wheel(1e5);
+      const own = async () => (await ui.focused())?.startsWith("pending:");
+      for (let i = 0; i < 20 && !(await own()); i++) {
+        await ui.page.keyboard.press("j");
+        await ui.still();
+      }
+      assert(await own(), "on " + (await ui.focused()));
+      return ui.focused();
+    };
+
+    const ui = await client("sending");
+    const { page, item, posts } = ui;
+    const sent = () => posts.filter((post) => post.path === path);
+    const draft = item("draft");
+    const question = page.getByText(`Stop task “${named}”?`);
+    await open(ui);
+    // A resting mouse shows the key. The name says nothing of it.
+    assert.deepEqual(await tips(ui), [
+      "Queue (Ctrl+E)",
+      "Interrupt (Ctrl+X)",
+      "Stop task (Ctrl+X)",
+    ]);
+    assert.equal(await item("stop").getAttribute("aria-label"), "Stop task");
+    await draft.click();
+    await ui.shot("tips");
+
+    // The key sends the same as the button, and the field is empty at once.
+    await draft.fill("Look at the export");
+    await item("mode-queue").click();
+    await draft.fill("Look at the import");
+    await ui.press("queue");
+    assert.equal(await draft.inputValue(), "");
+    await until(() => sent().length === 2, "both are sent");
+    const [button, key] = sent().map(({ body }) => {
+      const { requestId, text, ...rest } = body;
+      return [text, rest];
+    });
+    assert.equal(key[0], "Look at the import");
+    assert.deepEqual(key[1], button[1]);
+    assert.equal(key[1].mode, "queue");
+    await until(
+      async () => !(await page.getByText("Sending…").count()),
+      "the daemon has both",
+    );
+
+    // While a message is under way there is nothing to stop.
+    let passed = Promise.withResolvers();
+    await page.route("**/" + path, async (route) => {
+      await passed.promise;
+      await route.continue();
+    });
+    await draft.fill("Look at the tests");
+    await ui.press("queue");
+    await page.getByText("Sending…").waitFor();
+    assert.equal(await item("stop").count(), 0);
+    await page.keyboard.press("Control+x");
+    await ui.rest(150);
+    assert.equal(await page.locator("[role=dialog]").count(), 0);
+    // The marked message keeps its mark and the focus once the daemon has it.
+    await pending(ui);
+    passed.resolve();
+    await until(
+      async () =>
+        (await ui.framed()) && !(await ui.focused()).startsWith("pending:"),
+      "the focus on the entry",
+    );
+    const entry = await ui.focused();
+    const mark = page.locator("[data-stop]");
+    assert.equal(await mark.count(), 1);
+    assert.match(await mark.innerText(), /^Look at the tests/);
+    // Also if the user writes the next one by then.
+    passed = Promise.withResolvers();
+    await page.keyboard.press("i");
+    await draft.fill("Look at the notes");
+    await page.keyboard.press("Control+e");
+    await page.getByText("Sending…").waitFor();
+    await pending(ui);
+    await page.keyboard.press("i");
+    passed.resolve();
+    await until(
+      async () =>
+        !(await mark.getAttribute("data-row"))?.startsWith("pending:"),
+      "the mark on the entry",
+    );
+    await ui.on("draft");
+    await page.keyboard.press("Escape");
+    assert.match(await mark.innerText(), /^Look at the notes/);
+    await until(ui.framed, "the focus on the message");
+    assert.notEqual(await ui.focused(), entry);
+
+    // The empty field stops the turn after a question, as the button does.
+    await page.keyboard.press("i");
+    await page.keyboard.press("Control+x");
+    await question.waitFor();
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached" });
+    await ui.on("draft");
+    await draft.fill("block");
+    await ui.press("interrupt");
+    await until(() => sent().length === 5, "interrupted");
+    assert.equal(sent()[4].body.mode, "interrupt");
+    assert.equal(await draft.inputValue(), "");
+    await ui.end();
+    ok("the keys queue, interrupt and stop as the buttons do");
+
+    // A message waits on the device until the turn begins.
+    const waits = await client("sending-waiting");
+    await waits.page.route("**/v1/snapshot*", async (route) => {
+      const url = route.request().url().replace(/\?.*/, "");
+      const response = await route.fetch({ url, maxRetries: 2 });
+      const json = await response.json();
+      for (const run_ of json.state.runs) {
+        if (run_.subject !== run.subject || run_.status !== "running") continue;
+        for (const key of ["attempt", "started", "canInterrupt", "activity"])
+          delete run_[key];
+        Object.assign(run_, { status: "queued", blockedBy: ["another"] });
+      }
+      await route.fulfill({ response, json }).catch(() => {});
+    });
+    await waits.page.reload();
+    await waits.item("draft").waitFor();
+    await shown(waits.page);
+    await waits.full(run.subject, named);
+    const field = waits.item("draft");
+    await field.fill("Look at it again");
+    await waits.page.keyboard.press("Enter");
+    const note = waits.page.getByText(/^Not sent yet\./);
+    await note.waitFor();
+    // It does not keep the key from the turn, which waits as well.
+    const title = await waits.item("stop").getAttribute("title");
+    assert.equal(title, "Stop task (Ctrl+X)");
+    await waits.page.keyboard.press("Control+x");
+    await waits.page.getByText(`Stop task “${named}”?`).waitFor();
+    await waits.page.keyboard.press("Escape");
+    await waits.gone("confirm");
+    await waits.on("draft");
+    // The tab key leads from the message to its button, which gives the text
+    // and the focus back to the field.
+    await pending(waits);
+    for (let i = 0; i < 4 && (await waits.focused()) !== "action-edit"; i++)
+      await waits.page.keyboard.press("Tab");
+    await waits.on("action-edit");
+    await waits.page.keyboard.press("Enter");
+    await waits.on("draft");
+    await note.waitFor({ state: "detached" });
+    await waits.page.keyboard.type("jk");
+    assert.equal(await field.inputValue(), "Look at it againjk");
+    assert(!waits.posts.some((post) => post.path === path));
+    await waits.end();
+    ok("a waiting message leaves the keys as they are and can be edited");
+
+    // A phone has the buttons without their keys.
+    const phone = await client("sending-touch", { width: 390, touch: true });
+    await phone.item("projects").click();
+    await phone.item("subject-" + run.subject).click();
+    await phone.floats(named);
+    assert.deepEqual(await tips(phone), [null, null, "Stop task"]);
+    await phone.end();
+    ok("the tips name the keys where there is a keyboard");
+    const { runs } = await f.api();
+    const left = runs.find(
+      (r) => r.subject === run.subject && r.status === "running",
+    );
+    if (left) await stop(left);
+  },
+
+  /** What a reader sees of it, in both appearances. */
+  async look() {
+    for (const width of [390, 1440])
+      for (const theme of ["light", "dark"]) {
+        const ui = await client(`${width}-${theme}`, { width, theme });
+        const { page, item } = ui;
+        await ui.wheel(1e5);
+        // Below it are the turns of the cases before.
+        for (let i = 0; (await ui.focused()) !== "ask-notes58"; i++) {
+          assert(i < 40, "no way to the folded turn");
+          await page.keyboard.press("k");
+          await ui.still();
+        }
+        await ui.at("ask-notes58");
+        await ui.shot("console");
+        await ui.full("notes", "Field notes");
+        await ui.wheel(1e5);
+        for (const _ of "kkk") await page.keyboard.press("k");
+        await ui.at("reply-notes58");
+        await ui.shot("reply");
+        await page.keyboard.press("k");
+        await ui.at("ask-notes58");
+        await ui.shot("request");
+        // Nothing stands out of the window.
+        const sideways = () =>
+          page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+          );
+        assert.equal(await sideways(), 0);
+        await page.keyboard.press("?");
+        await item("key-next").waitFor();
+        await ui.rest(400);
+        await ui.shot("sheet");
+        assert.equal(await sideways(), 0);
+        await page.keyboard.press("Escape");
+        await ui.gone("key-next");
+        await page.keyboard.press("e");
+        await until(
+          async () => (await ui.focused()) === "subject-notes",
+          "the project in the list",
+        );
+        await ui.rest(400);
+        await ui.shot("projects");
+        await item("settings-link").click();
+        await item("keys").waitFor();
+        await item("keys").scrollIntoViewIfNeeded();
+        await ui.rest(400);
+        await ui.shot("settings");
+        await ui.end();
+      }
+    ok("pictures in both appearances");
+  },
+};
+
+try {
+  for (const [name, run] of Object.entries(cases))
+    if (!only || only.split(",").includes(name)) await run();
+  if (!only)
+    assert.deepEqual(
+      [...keys.keys()].filter((name) => !used.has(name)),
+      [],
+    );
+  assert.deepEqual(problems, []);
+  ok("no violation, warning or error");
+} catch (error) {
+  for (const page of browser.contexts().flatMap((c) => c.pages()))
+    await page.screenshot({ path: screenshots + "/failed.png" });
+  console.error(problems.join("\n"));
+  throw error;
+} finally {
+  await browser.close();
+  served.close();
+  await f.close();
+  fast.close();
+}

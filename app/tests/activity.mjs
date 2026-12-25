@@ -978,7 +978,12 @@ async function strip() {
         /^Usage\. Architects 23% left: Claude 0% · 5h · resets in 2h \d+m; Codex 52% · 5h; AGY · Claude \/ GPT 18% · 5h · resets in 2h \d+m\. Executors 72% left: Copilot 62% · Daily budget; GLM Refresh failed; Neon 82% · Daily budget\.$/,
       );
     else assert.match(await words(), /^用量。.*23%.*。.*72%.*。$/);
-    assert.equal(await strip.getAttribute("title"), await words());
+    // The tip adds the key where there is a keyboard. The narrow ones are
+    // touch screens.
+    assert.equal(
+      await strip.getAttribute("title"),
+      (await words()) + (width < 800 ? "" : " (u)"),
+    );
     // Numbers only where there is room for them, and a reset only if one of
     // the sources is low.
     const shown = (await strip.innerText()).match(/\S+/g) ?? [];

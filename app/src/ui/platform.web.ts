@@ -318,18 +318,3 @@ export const slide = {
   transitionDuration: "340ms",
   transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
 } as unknown as ViewStyle;
-
-export function useShortcut(key: string, run: () => boolean) {
-  const latest = useRef(run);
-  latest.current = run;
-  useEffect(() => {
-    const press = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.isComposing) return;
-      if (event.key.toLowerCase() === key && latest.current())
-        event.preventDefault();
-    };
-    // Before a field, as for Escape.
-    document.addEventListener("keydown", press, true);
-    return () => document.removeEventListener("keydown", press, true);
-  }, [key]);
-}

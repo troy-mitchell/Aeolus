@@ -8,6 +8,7 @@ import type {
   Message,
   Progress,
 } from "../../../client/transcript.js";
+import { useHint } from "../keys";
 import { usePlace } from "../place";
 import { useActions } from "../session";
 import {
@@ -220,6 +221,7 @@ function Act({ action }: { action: Action }) {
 function Tools({ row, divided }: { row: Message; divided: boolean }) {
   const styles = useStyles();
   const fold = useContext(Fold);
+  const hint = useHint("fold");
   const { turn, folded, source } = row;
   if (!turn) return null;
   return (
@@ -232,7 +234,7 @@ function Tools({ row, divided }: { row: Message; divided: boolean }) {
     >
       <Press
         id={"fold-" + row.key}
-        tip={turn.label}
+        tip={turn.label + (hint ? ` (${hint})` : "")}
         accessibilityRole="button"
         accessibilityLabel={turn.label}
         aria-expanded={!folded}

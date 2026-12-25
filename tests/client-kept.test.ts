@@ -296,7 +296,7 @@ test("the tabs of a browser continue one set of reading positions", () => {
 
 test("signing out leaves the preferences and nothing else", () => {
   const stored = new Stored();
-  const preferences = ["theme", "language", "left", "right"].map(
+  const preferences = ["theme", "language", "keys", "left", "right"].map(
     (name) => "aeolus." + name,
   );
   for (const name of [

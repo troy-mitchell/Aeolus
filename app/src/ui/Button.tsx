@@ -76,6 +76,8 @@ export function IconButton(
     panel?: { side: Side; open: boolean };
     /** A press leaves the focus in the field that has it. */
     keepsFocus?: boolean;
+    /** The key that does the same. A resting mouse shows it with the label. */
+    shortcut?: string;
   },
 ) {
   const { kind = "quiet", busy = false, small = false } = props;
@@ -87,7 +89,7 @@ export function IconButton(
   return (
     <Press
       id={props.id}
-      tip={props.label}
+      tip={props.label + (props.shortcut ? ` (${props.shortcut})` : "")}
       accessibilityRole="button"
       accessibilityLabel={props.label}
       aria-disabled={disabled}
@@ -158,9 +160,11 @@ export function CompactButton(
     pressed?: boolean;
     /** A press leaves the focus in the field that has it. */
     keepsFocus?: boolean;
+    /** The key that does the same. A resting mouse shows it with the label. */
+    shortcut?: string;
   },
 ) {
-  const { kind = "default", busy = false } = props;
+  const { kind = "default", busy = false, hint, shortcut } = props;
   const styles = useStyles();
   const feedback = useFeedback(
     kind === "primary" ? "solid" : kind === "quiet" ? "none" : "tint",
@@ -169,9 +173,9 @@ export function CompactButton(
   return (
     <Press
       id={props.id}
-      tip={props.hint}
+      tip={shortcut ? `${hint ?? props.label} (${shortcut})` : hint}
       accessibilityRole="button"
-      accessibilityLabel={props.hint}
+      accessibilityLabel={hint}
       aria-pressed={props.pressed}
       aria-disabled={disabled}
       aria-busy={busy}

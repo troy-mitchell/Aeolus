@@ -324,6 +324,8 @@ needs a review, offline and on the console. In a browser Ctrl+X on the empty
 draft does what it does in the [terminal](05-tui.md#stopping-a-run): it runs
 the oldest held message next if the client offers that, and stops the turn
 otherwise. A browser has no armed key, so both ask first. Enter stops nothing.
+The tips of the buttons to queue, interrupt and stop name the key that does the
+same. The button to stop has none while Ctrl+X would run a held message.
 
 The header of the console shows [what is left](../guide/web.md#see-what-is-left)
 in at most two bars, one for the enabled architects and one for the executor
@@ -404,8 +406,6 @@ no screen has to.
   The arrow keys also move through the actions and through the results of the
   search. There Enter in the field opens the first result, and typing on a
   result continues in the field.
-- Ctrl+K or Command+K opens the search, also above a floating project but not
-  above a sheet or a question.
 - Either panel can be hidden while it stays open beside the content. The
   browser keeps the choice for its next visit. The content follows the panel,
   and the focus moves to the button that brings it back. The app has no such
@@ -416,10 +416,60 @@ no screen has to.
   nothing for a text that is complete.
 - Text of messages can be selected.
 - Escape closes the topmost question, sheet, floating project or drawer and
-  nothing else. An input method keeps its own Escape.
+  nothing else. An input method keeps its own Escape. In the composer the first
+  one [leaves the field](#keys-of-a-browser).
 - What one of them covers cannot take the focus. Closing it returns the focus
   to where it was, also to a button that was busy meanwhile. A project that
   moves to another group takes the focus along.
+
+### Keys of a browser
+
+[One module](../../client/keys.js) declares every key with its name and decides
+when a press counts and where it leads. The sheet behind `?`, the tips and the
+[guide](../guide/web.md#keyboard-shortcuts) follow it. The letters are those of
+the terminal. The app on a phone has none of them.
+
+- A key without Ctrl counts while no field has the focus, no modifier is held
+  and no input method composes. Take the letter that the layout produces, not
+  the place of the key. A layout without Latin letters has no letter keys.
+- The topmost layer gets a key: a question or a sheet, then a floating project,
+  then the page. Nothing below it answers, and no conversation below a drawer.
+- A key that finds nothing to do leaves the press to the browser. So does every
+  key that something else has already prevented.
+- A key that was answered ignores its repetitions, also in what it has opened.
+  Only the next and the previous message go on while the key is held. They take
+  one step after the last one was painted and stop with the key.
+- The next and the previous message stop at messages, at the card of a turn that
+  is not over and once at a folded turn. The outcome of a turn, an interrupted
+  command, the block of a running console turn and the line above new messages
+  are no stop. At the first row, page back.
+- A step counts from the message that has the focus while that is on the screen,
+  else from the upper edge. It moves the beginning of the next stop to that edge
+  without an animation, or as near as the end of the list allows. It is a
+  movement of the reader. The reading position and the receipts follow it as
+  any other.
+- The stop takes the focus itself and draws a frame. It is no stop of the tab
+  key. While it is marked, it is a group with the name of the message. Only a
+  folded turn has its text in the name. A press with a mouse ends the mark.
+- When the daemon's entry takes the place of a marked
+  [message on its way](#messages-on-their-way), it takes the mark over, and the
+  focus if the message had it.
+- Fold and unfold the turn that has the focus, else the one at the upper edge.
+  Go to its beginning first if that is above the edge. A second press that comes
+  before the first was carried out takes it back.
+- Enter on a stop does what a press on it does. A message in its own
+  conversation has nothing to open.
+- Escape in the composer leaves the field and returns to the marked message if
+  that is on the screen. With a selection, and with single keys turned off, it
+  closes what floats.
+- The key for the projects closes what floats, shows the list and puts the focus
+  on the row of the open page.
+- One preference turns off every key without Ctrl. The browser stores it as
+  `aeolus.keys` with `on` or `off`, and without a value they are on. It
+  survives signing out. An older client ignores it and removes it when signing
+  out.
+- Settings offer the preference where there is a fine pointer, or once a key was
+  pressed outside of a field.
 
 ## Messages on their way
 

@@ -126,9 +126,35 @@ function halt(state, id) {
 }
 
 /**
+ * The held message that Ctrl+X runs next, where the client offers that.
+ * @param {State} state @param {string} id
+ */
+function waiting(state, id) {
+  const run = active(state, id);
+  const held = run && releasable(state, run);
+  return held ? release(state, id, held) : undefined;
+}
+
+/**
+ * The key that does the same as a button: that of a mode, or "stop".
+ * @param {State} state @param {string} id
+ * @returns {Record<string, "queue" | "interrupt">}
+ */
+function keys(state, id) {
+  const queue = shortcut(state, id, "e").mode,
+    interrupt = shortcut(state, id, "x").mode;
+  return {
+    ...(queue && { [queue.key]: "queue" }),
+    ...(interrupt && { [interrupt.key]: "interrupt" }),
+    ...(!waiting(state, id) && { stop: "interrupt" }),
+  };
+}
+
+/**
  * The composer. `question` opens its decision. `modes` follow in order
  * before the ordinary send button, which `enabled` controls. Without a single
  * character in the draft that button is `stop` instead, if there is one.
+ * `keys` names the key in keys.js that does the same as each of them.
  * @param {State} state
  * @param {string} id
  * @param {boolean} online
@@ -168,6 +194,7 @@ export function compose(state, id, online) {
       : tr("Console"),
     question: ask,
     modes: offered,
+    keys: keys(state, id),
     note: blocked ? tr("Setup required") : undefined,
     enabled: online && !blocked && !noInput,
     stop: online ? halt(state, id) : undefined,
@@ -184,9 +211,7 @@ export function compose(state, id, online) {
  * @returns {Press | undefined}
  */
 export function bare(state, id) {
-  const run = active(state, id);
-  const held = run && releasable(state, run);
-  const request = held && release(state, id, held);
+  const request = waiting(state, id);
   if (request)
     return { label: tr("End turn and send now"), danger: true, request };
   return halt(state, id);
