@@ -26,6 +26,8 @@ let close = () => {};
 // The page takes back a step that it added. history.back() ends with an event,
 // and until then the step is not known.
 let returning = false;
+/** The address that it started from, which the step below has as well. */
+let from = "";
 let later: (() => void) | undefined;
 
 function write(how: "pushState" | "replaceState", to: Place, depth: number) {
@@ -56,6 +58,7 @@ function settle() {
     return history.pushState({ ...step(), cover: true }, "");
   }
   returning = true;
+  from = location.hash;
   history.back();
 }
 window.addEventListener("popstate", () => {
@@ -63,7 +66,10 @@ window.addEventListener("popstate", () => {
   // The user can press back while the page takes back its own step. Another
   // place than the one below that step is where such a press led.
   const own = returning;
-  const elsewhere = depth !== at || !history.state;
+  // A step without a state is the first one or an address that somebody has
+  // typed. The page can also come back to it from its own step.
+  const elsewhere =
+    depth !== at || (!history.state && !(own && location.hash === from));
   const left = above && !cover;
   returning = false;
   above = !!cover;

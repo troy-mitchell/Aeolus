@@ -347,6 +347,32 @@ const cases = {
   async presses() {
     const ui = await client("presses");
     const { page, item } = ui;
+    // The first step has no state. A drawer that opens there again before the
+    // page has taken back the step of the last one stays open.
+    const panel = item("panel-left");
+    await page.waitForFunction(() => !history.state);
+    await ui.drawer();
+    await page.waitForFunction(() => history.state?.cover);
+    await page.evaluate(() => {
+      const { back } = history;
+      history.back = () => {
+        history.back = back;
+        setTimeout(() => {
+          addEventListener("popstate", () => (window.returned = true));
+          back.call(history);
+        }, 1000);
+      };
+    });
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    await ui.drawer();
+    assert(!(await page.evaluate(() => window.returned)), "still under way");
+    await page.waitForFunction(() => window.returned && history.state?.cover);
+    await page.waitForTimeout(300);
+    assert(await panel.isVisible(), "the drawer stays");
+    await ui.back();
+    await panel.waitFor({ state: "hidden" });
+    await ui.title("Console");
     const close = '[data-testid="close"]';
     /** Close the sheet and press back within one task of the page. */
     const together = (how) =>
