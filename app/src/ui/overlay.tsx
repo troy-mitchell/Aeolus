@@ -63,8 +63,6 @@ type Look = {
   float?: {
     /** In place of the title, which then only names the dialog. */
     heading: ReactNode;
-    /** Buttons beside the one that closes it. */
-    tools?: ReactNode;
     /**
      * Asked as it goes. Once this settles, the screen behind shows the same,
      * and the sheet only fades. Undefined lets it close as usual.
@@ -286,6 +284,8 @@ export function Overlays({ children }: { children: ReactNode }) {
 }
 
 const useWide = () => useWindowDimensions().width >= docked.left;
+/** How far below its place a floating sheet begins on a narrow window. */
+const NEAR = 96;
 /** How much of the veil lies beside a floating sheet. */
 const PALE = 0.4;
 
@@ -391,25 +391,31 @@ const LayerView = memo(function LayerView(props: {
     drawer && !fixed && opened.current && Math.min(opened.current, room);
   const grown = frame ? frame - height : 0;
 
-  // Distance from the open position, and of a sheet from its first height.
-  const y = useRef(new Animated.Value(0)).current;
+  // Distance from the open position, and of a sheet from its first height. One
+  // that floats has its size at once. It is seen in the first frame and comes
+  // only a part of the way, since drawing its content can hold up the rest.
+  const range = float ? window.height : Math.max(1, height + bottom);
+  const y = useRef(
+    new Animated.Value(!float ? 0 : aside ? range / 2 : NEAR),
+  ).current;
   const lift = useRef(new Animated.Value(0)).current;
-  const range = Math.max(1, height + bottom);
+  const dim = useRef(new Animated.Value(float ? 0 : 1)).current;
   const latest = useRef({ layer, range });
   latest.current = { layer, range };
   useBack(!leaving, () => latest.current.layer.onClose());
   // Until then it is in its place but not visible, so that a field in it can
   // take the focus without scrolling the page.
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState(!!float);
   useLayoutEffect(() => {
     // It can be closed before it was laid out.
-    if (!ready || leaving) return;
+    if (!ready || leaving || float) return;
     y.setValue(range);
     setShown(true);
   }, [ready]);
   useEffect(() => {
     if (!shown || leaving) return;
     move(y, 0, menu ? "appear" : "enter");
+    move(dim, 1, "appear");
     // Moves a screen reader into the sheet.
     if (heading.current)
       AccessibilityInfo.sendAccessibilityEvent?.(heading.current, "focus");
@@ -443,10 +449,10 @@ const LayerView = memo(function LayerView(props: {
       onPanResponderTerminate: () => settle(0, 0),
     });
   }, [y]);
-  /** From closed to open */
-  const between = (closed: number, open: number) =>
+  /** From closed to open, which begins `from` this distance. */
+  const between = (closed: number, open: number, from = 0) =>
     y.interpolate({
-      inputRange: [0, range],
+      inputRange: [from, range],
       outputRange: [open, closed],
       extrapolate: "clamp",
     });
@@ -476,7 +482,7 @@ const LayerView = memo(function LayerView(props: {
           style={[
             StyleSheet.absoluteFill,
             !menu && themedStyles.veil,
-            { opacity: dimmed },
+            { opacity: Animated.multiply(dimmed, dim) },
           ]}
         >
           <Pressable
@@ -525,7 +531,13 @@ const LayerView = memo(function LayerView(props: {
             menu && styles.menu,
             fixed && (drawer || aside ? styles.whole : styles.fixed),
             !!frame && { height: frame + bottom },
-            { opacity: !shown ? 0 : drawer ? 1 : between(0, 1) },
+            {
+              opacity: !shown
+                ? 0
+                : drawer
+                  ? 1
+                  : between(0, 1, aside ? range / 2 : 0),
+            },
             {
               transform: [
                 menu
@@ -571,7 +583,6 @@ const LayerView = memo(function LayerView(props: {
                       {layer.title}
                     </Text>
                   )}
-                  {float?.tools}
                   {!question && (
                     <IconButton
                       id="close"

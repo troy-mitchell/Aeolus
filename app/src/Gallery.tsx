@@ -613,17 +613,17 @@ function Floating(props: { text: string; onClose: () => void }) {
       onClose={props.onClose}
       float={{
         heading: (
-          <Text kind="title" lines={1}>
-            A floating screen with a title that is too long for a phone
-          </Text>
-        ),
-        tools: (
-          <IconButton
-            id="float-toast"
-            label="Toast"
-            icon="link"
-            onPress={() => toast("Below the heading")}
-          />
+          <View style={styles.name}>
+            <Text kind="title" lines={1} style={styles.grow}>
+              A floating screen with a title that is too long for a phone
+            </Text>
+            <IconButton
+              id="float-toast"
+              label="Toast"
+              icon="link"
+              onPress={() => toast("Below the heading")}
+            />
+          </View>
         ),
       }}
     >
@@ -690,6 +690,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     gap: 6,
   },
+  name: { flexDirection: "row", alignItems: "center" },
   side: { padding: 16, gap: 4 },
   flow: {
     flexDirection: "row",

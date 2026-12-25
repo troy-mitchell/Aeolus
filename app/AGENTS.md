@@ -102,6 +102,7 @@ Import them from `src/ui`. The comments there describe the properties.
   inside `MenuPlace`, and with `wide` it has room for two columns there. With
   `float` it is a whole screen above the one it was opened from, at the right
   edge of a wide window. What it shows keeps clear of the lower edge by itself.
+  It is visible in its first frame, so draw what takes long after that one.
   `useCovered()` counts only what is above the caller, so a floating screen is
   covered by a question and not by itself. A `toast` can carry one action, such
   as **Undo**. It disappears by itself, so the same must be possible elsewhere.

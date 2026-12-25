@@ -313,6 +313,20 @@ async function motion(address) {
       await wait(400);
       assert.equal((await look(part))[opacity], 1);
     }
+    // A floating screen shows itself at once and comes the last part of the way.
+    const float = item("float");
+    await item("open-float").click();
+    const first = await look(float);
+    await wait(50);
+    const between = await look(float);
+    await wait(400);
+    const rest = await look(float);
+    assert.equal(first[opacity], 1);
+    assert(near(first[y] - rest[y], allowed ? 96 : 0), `from ${first[y]}`);
+    assert.equal(between[y] > rest[y] && between[y] < first[y], allowed);
+    await page.keyboard.press("Escape");
+    await wait(400);
+    await float.waitFor({ state: "detached" });
     await item("closed").click();
     await item("closed-content").waitFor({ state: "detached" });
     await item("tab-general").click();
@@ -321,7 +335,9 @@ async function motion(address) {
     await wait(400);
   }
   await page.close();
-  console.log("ok a choice, a fold, a tab and a meter move only if allowed");
+  console.log(
+    "ok choices, folds, tabs, meters and sheets move only if allowed",
+  );
 }
 
 /** What a mouse finds on every control and every text. */
