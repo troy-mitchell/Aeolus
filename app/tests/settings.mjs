@@ -185,7 +185,7 @@ async function setupScreen(served, token) {
   const answer = Promise.withResolvers();
   const arrived = Promise.withResolvers();
   let restore = await s.route("/v1/snapshot", async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 2 });
     arrived.resolve();
     await answer.promise;
     await route.fulfill({ response }).catch(() => {});
@@ -274,7 +274,7 @@ async function connection(served, token, f) {
   // Leaving during a check ends it, and the working connection goes on.
   const answer = Promise.withResolvers();
   const restore = await s.route("/v1/snapshot", async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 2 });
     await answer.promise;
     await route.fulfill({ response }).catch(() => {});
   });
@@ -424,7 +424,7 @@ async function settings(served, listen, token, f, names) {
   // The answer to the first revocation is lost after the daemon acted.
   const lost = await s.route("/v1/web/devices", async (route) => {
     if (route.request().method() === "GET") return route.continue();
-    await route.fetch();
+    await route.fetch({ maxRetries: 2 });
     await route.abort();
   });
   const revokes = () =>

@@ -163,7 +163,9 @@ async function open(name, options = {}) {
     if (!change) return route.continue();
     const url = new URL(route.request().url());
     url.search = "";
-    const data = await (await route.fetch({ url: url.href })).json();
+    const data = await (
+      await route.fetch({ url: url.href, maxRetries: 2 })
+    ).json();
     change(data.state);
     sequence = data.state.throughSeq;
     await route.fulfill({ json: data });

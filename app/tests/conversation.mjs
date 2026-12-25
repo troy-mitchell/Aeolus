@@ -294,6 +294,11 @@ async function client(name, options = {}) {
       }, selector);
       await change();
       await ui.rest(time);
+      // A busy machine needs longer. Whatever stays pale is for the caller.
+      const opaque = () => !(window.seen_.at(-1) < 0.995);
+      await page
+        .waitForFunction(opaque, null, { timeout: 5000 })
+        .catch(() => {});
       return page.evaluate(() => {
         const seen = window.seen_;
         window.seen_ = undefined;
@@ -306,6 +311,7 @@ async function client(name, options = {}) {
       await page.route("**/v1/snapshot*", async (route) => {
         const response = await route.fetch({
           url: route.request().url().split("?")[0],
+          maxRetries: 2,
         });
         const json = await response.json();
         change(json.state);
@@ -2775,7 +2781,7 @@ const cases = {
     // The daemon has the message, but its answer is lost.
     ui.expected.push("Failed to load resource");
     await page.route("**/v1/subjects/*/send", async (route) => {
-      await route.fetch();
+      await route.fetch({ maxRetries: 2 });
       await route.abort();
     });
     await draft.fill("Check the second limit");

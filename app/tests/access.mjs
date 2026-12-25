@@ -492,7 +492,7 @@ async function devices(served, token) {
   assert((await added()).includes(current));
   const dropped = await master.route("/v1/web/devices", async (route) => {
     if (route.request().method() === "GET") return route.continue();
-    await route.fetch();
+    await route.fetch({ maxRetries: 2 });
     await route.abort();
   });
   await revoke.click();
@@ -658,7 +658,7 @@ async function drafts(served, token) {
   // The answer to a send is lost, and so is the tab.
   const once = "Recorded once";
   const cut = await one.route("/v1/mainstage/send", async (route) => {
-    await route.fetch();
+    await route.fetch({ maxRetries: 2 });
     await route.abort();
   });
   await one.item("draft").fill(once);
@@ -1015,7 +1015,7 @@ async function broken(served, token) {
   await s.item("connect").waitFor();
   const seen = problems.length;
   const release = await s.route("/v1/snapshot", async (route) => {
-    const data = await (await route.fetch()).json();
+    const data = await (await route.fetch({ maxRetries: 2 })).json();
     data.state.subjects = [null];
     await route.fulfill({ json: data });
   });
