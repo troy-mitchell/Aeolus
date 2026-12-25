@@ -427,10 +427,13 @@ export function deletionFixture(
   type Seeded = Awaited<ReturnType<typeof seed>>;
 
   // Every row in every table, including indexes and leftovers in no table.
+  // The hourly clock of the archive names nobody and moves on its own.
   function rows() {
     const sql = f.db.db;
     return sql
-      .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name<>'archive_check'",
+      )
       .all()
       .flatMap(({ name }) =>
         sql

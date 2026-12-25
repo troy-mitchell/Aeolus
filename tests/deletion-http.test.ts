@@ -315,7 +315,12 @@ test("the snapshot lists the newest 200 deletions without titles", async (t) => 
     ids.slice(-200),
   );
   assert(deleted.every((x) => Object.keys(x).join() === "id,at" && x.at > 0));
-  assert.deepEqual(features.subjects, ["configure", "delete"]);
+  assert.deepEqual(features.subjects, [
+    "configure",
+    "delete",
+    "archive",
+    "restore",
+  ]);
   assert(!JSON.stringify(deleted).includes("Private"));
 });
 

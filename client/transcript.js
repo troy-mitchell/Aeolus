@@ -2,6 +2,7 @@
 // and one for what came of it.
 import { outcome } from "./card.js";
 import { release } from "./compose.js";
+import { told } from "./archive.js";
 import { receipt as consoleReceipt, unanswered } from "./live.js";
 import { flatten, inline, plainText } from "./markdown.js";
 import {
@@ -162,8 +163,9 @@ function message(state, id, e, key) {
   const over = run && outcome(state, run);
   const mine = own(e),
     folded = !!e.folded,
+    said = told(e),
     // The line above says already that it was cancelled.
-    text = over && tr(e.text ?? "") === over.head.word ? "" : (e.text ?? ""),
+    text = over && tr(said) === over.head.word ? "" : said,
     time = date(e.at, true);
   const input = state.inputs.find((i) => i.id === e.inputId);
   const notice = !e.preview

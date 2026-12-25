@@ -29,6 +29,7 @@ import { Worktrees } from "./worktrees.ts";
 import { execution, launchable } from "../modules/worktrees/index.ts";
 import { Scratch } from "./scratch.ts";
 import { Deletions } from "./deletion.ts";
+import { Archive } from "./archive.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
 import { interruptReview, nativeReview, reviewReady } from "../modules/recovery/review.ts";
@@ -179,6 +180,7 @@ export class Dispatcher {
   readonly supervisor: Supervisor;
   readonly scratch: Scratch;
   readonly deletions: Deletions;
+  readonly archive: Archive;
 
   db: Store;
   cfg: Config;
@@ -221,6 +223,12 @@ export class Dispatcher {
         this.routing?.cancel(r.id);
         this.slotWait.delete(r.id);
       },
+    });
+    this.archive = new Archive(db, {
+      cfg,
+      worktrees: this.worktrees,
+      deletions: this.deletions,
+      routing: () => !!this.stage && db.pendingExchanges().length > 0,
     });
     this.supervisor = new Supervisor(db);
     this.supervisor.reconcile = (r) => {
@@ -730,6 +738,7 @@ export class Dispatcher {
     this.deletions.tick();
     this.scratch.tick();
     this.worktrees.tick();
+    this.archive.tick();
     const active = this.db.active();
     for (const s of this.db.all<Subject>("subjects")) {
       if (s.rotatePending && !active.some((r) => r.subject === s.id)) {

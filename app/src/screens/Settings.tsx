@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { parseAddress } from "../../../client/address.js";
+import { rule } from "../../../client/archive.js";
 import { devices } from "../../../client/devices.js";
 import {
   hasChecks,
@@ -108,6 +109,7 @@ function useReading(path: string | false) {
 function General() {
   const styles = useStyles();
   const { theme, language } = useSession((s) => s.preferences);
+  const archive = useSession((s) => rule(s.state));
   const { setTheme, setLanguage } = useActions();
   return (
     <>
@@ -145,6 +147,16 @@ function General() {
       <View style={styles.line} />
       <Connection />
       <Devices />
+      {!!archive && (
+        <>
+          <View style={styles.line} />
+          <Section title={tr("Archive")}>
+            <Text testID="archive-rule" kind="small">
+              {archive}
+            </Text>
+          </Section>
+        </>
+      )}
     </>
   );
 }

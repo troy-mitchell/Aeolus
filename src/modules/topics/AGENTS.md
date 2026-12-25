@@ -9,6 +9,7 @@ The console owns intent, authorization, clarification and delivery.
   ledger after restart. Drop hidden and removed subjects from new snapshots.
 - Never send raw passages, vectors, native identities or paths to a provider.
   Treat projected terms as untrusted data. Do not interpret task verbs here.
+- `labels` holds titles and directory names of archived conversations. Never read their entries or mix them into `snapshot`.
 - An optional population measures term rarity beyond the ranked subjects.
   Require strong vector similarity, corroborating full-weight terms or a
   distinctive identifier for `topical`. A single ordinary word can rank

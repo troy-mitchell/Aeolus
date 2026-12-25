@@ -12,7 +12,7 @@ import { chromium } from "playwright-core";
 import { language, tr, translations } from "../../client/text.js";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
-import { opened, openDrawer } from "../../tests/browser-client.mjs";
+import { device as open, faults, red } from "./device.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots, ...wanted] = process.argv.slice(2);
@@ -63,79 +63,13 @@ try {
   models.closeAllConnections();
 }
 
-/** A device with its own storage, connected to the daemon. */
-async function device({ f, served, width, height, scheme, locale }) {
-  const phone = width < 800;
-  const context = await browser.newContext({
-    viewport: { width, height },
-    colorScheme: scheme,
-    deviceScaleFactor: phone ? 2 : 1,
-    hasTouch: phone,
-    reducedMotion: "reduce",
-  });
-  const page = await context.newPage();
-  // Without the focus nothing is marked as read behind the scenario's back.
-  await page.addInitScript(() => {
-    document.hasFocus = () => false;
-  });
-  page.setDefaultTimeout(8000);
-  const problems = [];
-  page.on("console", (message) => {
-    const text = message.text();
-    if (
-      ["error", "warning"].includes(message.type()) &&
-      !/^Failed to load resource|^WebSocket connection to/.test(text)
-    )
-      problems.push(text);
-  });
-  page.on("pageerror", (error) => problems.push(String(error)));
-
-  const posts = [];
-  const sockets = new Set();
-  let down = false;
-  const d = {
-    page,
-    posts,
-    /** Replaces the next answer to a POST. */
-    answer: undefined,
-    /** Changes every list of what would be deleted. */
-    preview: undefined,
-    /** Changes every snapshot. */
-    snapshot: undefined,
-    sent: () => posts.splice(0),
-    /** Lose the daemon until the returned function is called. */
-    cut() {
-      down = true;
-      for (const ws of sockets) ws.close();
-      sockets.clear();
-      return () => {
-        down = false;
-      };
-    },
-    item: (id) => page.getByTestId(id),
-    gone: (id) => page.getByTestId(id).waitFor({ state: "detached" }),
-    shows: (text) => page.getByText(text, { exact: true }).last().waitFor(),
+/** What a device needs for the confirmation. */
+async function device(options) {
+  const d = await open(browser, options);
+  const { page } = d;
+  return Object.assign(d, {
     alerts: (key) =>
       page.getByTestId("delete-alert").getByText(tr(key), { exact: true }),
-    heading: (title) =>
-      page.waitForFunction(
-        (title) =>
-          document.querySelector("[data-testid=title]")?.textContent === title,
-        title,
-      ),
-    async drawer() {
-      if (phone) await openDrawer(page);
-      await d.item("project-list").waitFor();
-    },
-    /** Unlike the drawer, the search has one row for each conversation. */
-    async visit(id, title) {
-      await d.drawer();
-      await d.item("search-projects").click();
-      await d.item("search").fill(title);
-      await d.item("result-subject-" + id).click();
-      await d.heading(title);
-      await d.item("leaving").waitFor({ state: "detached" });
-    },
     /** The confirmation, once its button answers or is known not to. */
     async confirmation(id, title) {
       if ((await d.item("title").textContent()) !== title)
@@ -146,57 +80,7 @@ async function device({ f, served, width, height, scheme, locale }) {
     },
     ready: () =>
       d.item("confirm").and(page.locator(":not([aria-disabled=true])")),
-    /** What the page stored for this daemon. */
-    stored: () => page.evaluate(() => Object.entries(sessionStorage)),
-  };
-  await page.routeWebSocket("**/events", (ws) => {
-    if (down) return ws.close();
-    ws.connectToServer();
-    sockets.add(ws);
   });
-  await page.route("**/v1/**", async (route) => {
-    const { pathname } = new URL(route.request().url());
-    const path = pathname.slice("/v1/".length);
-    if (down) return route.abort();
-    // The fixture must not ask a provider for its quota.
-    if (path === "quota") return route.fulfill({ json: {} });
-    if (route.request().method() === "POST") {
-      posts.push({ path, ...route.request().postDataJSON() });
-      const special = d.answer;
-      d.answer = undefined;
-      return special ? special(route) : route.continue();
-    }
-    const change = path.endsWith("/deletion")
-      ? d.preview
-      : path === "snapshot" && d.snapshot;
-    if (!change) return route.continue();
-    // Change full snapshots only. Others address their rows by position.
-    const response = await route.fetch({
-      url: `http://${served.listen}/v1/${path}`,
-      maxRetries: 2,
-    });
-    const json = await response.json();
-    change(json.state ?? json);
-    await route.fulfill({ response, json });
-  });
-  await page.goto("http://" + served.listen);
-  await page.evaluate((locale) => {
-    localStorage.setItem("aeolus.language", locale);
-  }, locale);
-  await page.reload();
-  await d.item("host").fill("127.0.0.1");
-  await d.item("port").fill(served.listen.split(":")[1]);
-  await d
-    .item("token")
-    .fill(readFileSync(f.dir + "/state/web.token", "utf8").trim());
-  await d.item("connect").click();
-  await d.item("status").waitFor();
-  d.close = async () => {
-    assert.deepEqual(problems, []);
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-    await context.close();
-  };
-  return d;
 }
 
 async function scenario(options) {
@@ -258,30 +142,8 @@ async function scenario(options) {
   const d = await device(options);
   const { page, item } = d;
   const box = (id) => item(id).boundingBox();
-  const red = (id) =>
-    item(id).evaluate((node) => {
-      const [r, g, b] = getComputedStyle(node.querySelector("[dir]"))
-        .color.match(/\d+/g)
-        .map(Number);
-      return r > g + 60 && r > b + 60;
-    });
   async function capture(part) {
-    if (await page.getByRole("dialog").count()) await opened(page);
-    const faults = await page.evaluate(() => {
-      const faults = [];
-      for (const node of document.querySelectorAll(
-        "[role=dialog] [role=button],[role=checkbox]",
-      )) {
-        const { width, height } = node.getBoundingClientRect();
-        const line = node.dataset.testid?.startsWith("action-") ? 36 : 44;
-        if (width && (width < 44 || height < line))
-          faults.push(`${node.dataset.testid} is ${width} by ${height}`);
-      }
-      for (const node of document.querySelectorAll("[role=dialog]"))
-        if (node.scrollWidth > node.clientWidth) faults.push("too wide");
-      return faults;
-    });
-    assert.deepEqual(faults, [], part);
+    assert.deepEqual(await faults(page), [], part);
     await page.screenshot({
       path: `${screenshots}/delete-${name}-${part}.png`,
     });
@@ -304,7 +166,7 @@ async function scenario(options) {
     "action-delete",
   );
   assert.deepEqual(
-    [await red("action-delete"), await red("action-rotate")],
+    [await red(item("action-delete")), await red(item("action-rotate"))],
     [true, false],
   );
   await capture("menu");

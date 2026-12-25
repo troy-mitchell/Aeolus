@@ -58,11 +58,18 @@ A successful command receipt identifies an accepted action. Check the run
 and its inputs for execution and delivery outcomes. See the
 [local protocol](07-event-delivery.md) for retry semantics.
 
-The dispatcher owns the [deletion](12-session-management.md#detach-and-delete)
+The dispatcher owns the [deletion](12-session-management.md#archive-and-delete)
 of a subject. One transaction checks the confirmation, removes the rows and
 records the tombstone, the receipt and the remaining work in
 `deletion_journal`. The dispatcher works through the journal on its ticks and
 at startup. A restart repeats a step only where a repetition is harmless.
+
+The dispatcher also [archives](12-session-management.md#archive) subjects
+without recent activity, with or without the console module. It looks for them
+once per hour and then changes at most one per tick, in a transaction of its
+own that reads everything again. It pauses while the console routes a request.
+The table `archive_check` stores the time of the last check and the end of the
+waiting period.
 
 ## Run states
 

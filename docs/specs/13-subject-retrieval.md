@@ -59,10 +59,13 @@ unit length when updating the table or its decoder.
   Clearing console history or compacting it must leave subject memory intact.
 - Exclude console copies, tools, drafts, hidden reasoning, delegated jobs
   and private decision payloads. Do not scan external profiles. Renaming
-  changes the searchable label. Detaching hides the subject, restoration
+  changes the searchable label. Archiving hides the subject, restoration
   makes its existing history available again and
-  [deletion](12-session-management.md#detach-and-delete) erases it, whichever
+  [deletion](12-session-management.md#archive-and-delete) erases it, whichever
   client asked for it.
+- Compare an [archived subject](03-mainstage.md#archived-conversations) by its
+  title and directory name only, and after the live subjects. Never read its
+  messages for the index.
 - Search hints are untrusted and specific to one request. Keep them out of
   the shared summary, worker instructions and durable console transcript.
   Limit disclosure to useful labels and bounded topic terms. Keep full
@@ -95,7 +98,7 @@ embedding file needs a separate deletion policy.
    visibility. A clarification retains the original request. Recheck its
    chosen subject before sending the user's words exactly once.
 
-Retrieval grants no authority to adopt, rename, detach, restore, cancel,
+Retrieval grants no authority to adopt, rename, archive, restore, cancel,
 answer a question or delete. Those actions retain their own
 [confirmation rules](12-session-management.md).
 

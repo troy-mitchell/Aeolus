@@ -403,6 +403,48 @@ terminal has the same rules, and both read their cases from
   hidden from it. Under reduced motion the sign stands still and new lines
   appear at once.
 
+## Archive and restore
+
+When `features.subjects` contains `archive` and `restore`, the client shows
+the [archive](07-event-delivery.md#archive-and-restore). With an older daemon
+it shows nothing of this section. [One module](../../client/archive.js) decides
+what each part says, by the same rules as the
+[terminal](05-tui.md#archive-and-restore).
+
+- The last group of the project panel is **Archived** with its number, only if
+  there is something in it. It is folded until the user opens it. The panel
+  keeps that as long as the app runs and stores it nowhere. The conversation
+  archived last comes first, with its directory, the time since its last
+  activity and the number of unread results.
+- **Archive conversation** stands directly above **Delete conversation** in the
+  actions and in the settings of a conversation. It asks nothing, because a
+  restore takes it back. The message about it offers **Undo** for ten seconds.
+  A client that had the conversation open shows the console, and undoing it
+  there opens the conversation again.
+- A press on an archived conversation opens a sheet with its title, directory,
+  last activity, reason and unread results. It says that the messages are kept
+  and need a restore, and offers **Restore and open** and **Delete
+  conversation**. The second goes on to the sheet [below](#delete-a-conversation).
+- The sheet closes when another client restores or deletes the conversation,
+  and a message says which. If another client or the timer archives the open
+  conversation, a message says that its draft is kept.
+- The search lists archived conversations last, in a group of their own. It
+  compares their titles and directories, because the snapshot has no message of
+  them. A press opens the sheet.
+- Send each press with a request ID of its own and store none. The daemon
+  accepts a change that is already made, while the receipt of a lost earlier
+  request would answer a later press without doing anything. Offline, send
+  nothing and say so. Show a refusal in the daemon's words.
+- Everything that the device stores for the conversation stays until a deletion.
+- The settings name the limit of the timer and the setting that changes it. No
+  client edits the configuration.
+
+Translate the console's line about archived conversations and its
+[questions](03-mainstage.md#archived-conversations) with their fixed choices,
+and show a pressed choice in the same words. Titles, paths and the user's
+request stay as they are. `Approve` has the danger
+tone only for the question that deletes a conversation.
+
 ## Delete a conversation
 
 When `features.subjects` contains `delete`, **Delete conversation** is the last

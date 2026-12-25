@@ -7,7 +7,7 @@ Console compaction has a separate lifecycle.
 - Link an existing conversation only on a visible, current binding with matching native ID, adapter, profile and workspace. Keep all reserved identities out of adoption.
 - Keep adoption scoped to a user-confirmed native identity. Recheck activity at confirmation. Distinguish growth on exit from a changed file before releasing saved work. Preserve the first resume across restart and reject silent substitution.
 - Keep the confirmed work preference revision on its native binding. Clear the revision on replacement and preserve it across handoff.
-- Keep detached bindings reserved for their owner. Recheck active work and native identity before applying a confirmed change.
+- Keep hidden and archived bindings reserved for their owner. Recheck active work and native identity before applying a confirmed change.
 - `removal.ts` deletes the native sessions of a deleted conversation from exact recorded IDs. Journal `sent` before the one request and only look afterwards. Never request a session that another conversation has used. Keep a session that could remain reserved in `owners` and `available`. Put fixed reasons into the notice, never a client's error or text.
 - Allow an independent native session in an active directory. Reject an
   ID already observed by a live attempt even before binding confirmation.

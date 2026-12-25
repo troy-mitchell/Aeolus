@@ -1,8 +1,9 @@
 //! The context hint bar. One provider lists the keys that work in the
 //! focused pane right now, highest priority first; the status row drops
 //! hints from the end until the rest fit.
+use super::archive::owns;
 use crate::i18n::tr;
-use crate::shell::{App, Focus, items};
+use crate::shell::{ARCHIVED, App, Focus, items};
 use unicode_width::UnicodeWidthStr;
 
 const SEPARATOR: &str = " · ";
@@ -34,15 +35,25 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
             let notices = selected
                 .as_deref()
                 .is_some_and(|s| !app.tree_notices(s).is_empty());
-            let subject = selected.as_deref().is_some_and(|s| s != "main");
+            let archived = selected.as_deref().is_some_and(|s| owns(app, s));
+            let row = selected.as_deref().is_some_and(|s| s != ARCHIVED);
+            let subject = row && !archived && selected.as_deref() != Some("main");
             vec![
                 (armed, tr("x again to stop · Esc cancel")),
-                (selected.is_some(), tr("Enter open")),
+                (selected.is_some() && !archived, tr("Enter open")),
+                (archived && row, tr("Enter details")),
+                (archived && row, tr("a restore")),
+                (archived && !row, tr("Enter fold/expand")),
+                (archived && row, tr("z fold")),
                 (stop && !armed, tr("x stop")),
                 (app.supports_disposition() && notices, tr("i ignore")),
                 (subject && app.supports_configure(), tr("c settings")),
                 (app.new_here_dir().is_some(), tr("n new here")),
-                (subject && app.supports_delete(), tr("d delete")),
+                (subject && app.supports_archive(), tr("a archive")),
+                (
+                    (subject || archived && row) && app.supports_delete(),
+                    tr("d delete"),
+                ),
                 (true, tr("q close")),
                 (true, tr("Space menu")),
             ]

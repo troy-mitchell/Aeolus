@@ -5,7 +5,7 @@ health, quota and the event stream. Coordinate payloads with the Rust client.
 
 - Validate methods, target IDs and event cursors before acting.
 - Keep command identity stable across retries. Reject mismatched payloads.
-- Take the deletion step from `deletions.prepare` before opening the receipt transaction. It runs Git. Keep `deleted` in both snapshots and free of titles.
+- Take the deletion and archive steps from their `prepare` before opening the receipt transaction. They run Git. Keep `deleted` and `archived` in both snapshots, `deleted` free of titles and `archived` free of content.
 - Preserve snapshot capability flags and explicit errors for disabled services.
 - Serve running console turns from `/v1/live` without an event, a snapshot or
   a write. The thinking in it belongs in no log.
@@ -16,7 +16,7 @@ health, quota and the event stream. Coordinate payloads with the Rust client.
 
 ## Verification
 
-Run `node --test tests/daemon.test.ts tests/cli.test.ts tests/faults.test.ts tests/deletion-http.test.ts`.
+Run `node --test tests/daemon.test.ts tests/cli.test.ts tests/faults.test.ts tests/deletion-http.test.ts tests/archive.test.ts`.
 Check invalid cursors, reconnect, repeated commands and disconnect cleanup.
 Run terminal transport tests for wire changes.
 

@@ -610,7 +610,7 @@ dest.write_bytes(sys.stdin.buffer.read())
             renamed = ask("Rename Inspect project to Compiler review")
             assert renamed["subjects"][0]["title"] == "Compiler review"
             assert renamed["subjects"][0]["id"] == subject
-            decision("Detach Compiler review", "Y")
+            decision("Archive Compiler review", "Y")
             status(lambda s: not s["subjects"])
             assert draft.exists()
             decision("Restore Compiler review", "Y")

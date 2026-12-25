@@ -8,11 +8,13 @@ import {
   type ReactNode,
 } from "react";
 import { parseAddress } from "../../client/address.js";
+import { move, resting } from "../../client/archive.js";
 import { commands, type Outcome as Result } from "../../client/commands.js";
 import type { Request } from "../../client/compose.js";
 import { connection, ConnectionError } from "../../client/connection.js";
 import type { problems } from "../../client/labels.js";
 import { liveTurns } from "../../client/live.js";
+import { title } from "../../client/model.js";
 import { positions } from "../../client/position.js";
 import { settled } from "../../client/reading.js";
 import { reuse } from "../../client/reuse.js";
@@ -38,6 +40,7 @@ export type Language = "default" | "en" | "zh-CN";
 /** The sheets that any screen can show, with what each one needs. */
 export type Sheets = {
   Actions: {};
+  ArchivedConversation: { subject: string };
   /** `id` of an inbox item */
   Decision: { id: string };
   ConversationSettings: { subject: string };
@@ -257,6 +260,9 @@ function createSession() {
           // The open project can disappear.
           const gone = page === "chat" && !exists(state, { page, subject });
           if (gone) way.clear();
+          // Another client or the daemon did it.
+          if (gone && moving !== subject && resting(state, subject))
+            toast(tr("This conversation is archived. Its draft is kept."));
           update({
             state,
             online: true,
@@ -335,6 +341,42 @@ function createSession() {
   const settle = async (path: string, body: object): Promise<Result> =>
     (await live?.commands.submit(path, body, true)) ?? {};
 
+  /** The conversation that this client archives or restores right now. */
+  let moving: string | undefined;
+  /** Whether the snapshot shows the change. A toast explains a failure. */
+  async function shelve(subject: string, action: "archive" | "restore") {
+    const target = live?.client;
+    if (!target || moving === subject) return false;
+    if (!view.get().online) {
+      toast(tr("Offline. Nothing was changed."));
+      return false;
+    }
+    moving = subject;
+    const { done, note } = await move(
+      { ...target, newId: newRequestId },
+      subject,
+      action,
+    );
+    moving = undefined;
+    if (live?.client !== target) return false;
+    if (note) toast(note);
+    return !!done;
+  }
+  /** Bring a conversation back to the list or, with `show`, to the screen. */
+  async function restore(subject: string, show = false) {
+    if (!(await shelve(subject, "restore"))) return false;
+    if (show) open(subject);
+    else toast(tr("Restored") + " · " + title(view.get().state, subject));
+    return true;
+  }
+  function open(subject: string, entry?: string, visit = false) {
+    const next: Place = { page: "chat", subject };
+    if (!exists(view.get().state, next)) return;
+    enter(next, {
+      entry: entry ? { id: entry, visit, seq: ++count } : undefined,
+    });
+  }
+
   return {
     view,
     close() {
@@ -383,13 +425,22 @@ function createSession() {
        * `visit` marks the entry as read, which only the inbox does. Nothing
        * happens if the conversation is gone.
        */
-      open(subject: string, entry?: string, visit = false) {
-        const next: Place = { page: "chat", subject };
-        if (!exists(view.get().state, next)) return;
-        enter(next, {
-          entry: entry ? { id: entry, visit, seq: ++count } : undefined,
+      open,
+      /**
+       * Take a conversation out of the list without a question, because the
+       * toast can undo it. One that was on the screen returns there.
+       */
+      async archive(subject: string) {
+        const { page, state, subject: shown } = view.get();
+        const name = title(state, subject);
+        if (!(await shelve(subject, "archive"))) return;
+        toast(tr("Archived") + " · " + name, {
+          label: tr("Undo"),
+          run: () =>
+            void restore(subject, page === "chat" && shown === subject),
         });
       },
+      restore,
       /** Fold every turn of the console, or unfold them. */
       fold: (folded: boolean) => update({ fold: { folded, seq: ++count } }),
       /** Show a page. It closes the drawer and every sheet. */

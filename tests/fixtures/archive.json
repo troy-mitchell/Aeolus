@@ -1,0 +1,178 @@
+[
+  {
+    "name": "one match",
+    "deletes": false,
+    "text": [
+      "Do you mean this archived conversation? Nothing was sent.",
+      "Project",
+      "Project · /srv/work/parser",
+      "Last activity · 2026-01-02",
+      "Aeolus kept its history. If you continue it, your request is sent there. A new conversation starts in the same directory."
+    ],
+    "zh": [
+      "你指的是这个已归档的会话吗？尚未发送任何内容。",
+      "Project",
+      "项目 · /srv/work/parser",
+      "最后活动 · 2026-01-02",
+      "Aeolus 保留了它的历史。如果继续，你的请求会发送到该会话。新会话会在同一目录中开始。"
+    ],
+    "choices": [
+      "Continue the old conversation",
+      "Start a new one and delete the old one",
+      "Start a new one and keep the old one archived"
+    ],
+    "zhChoices": [
+      "继续原来的会话",
+      "新建会话并删除原来的会话",
+      "新建会话，原来的会话保持归档"
+    ]
+  },
+  {
+    "name": "several matches",
+    "deletes": false,
+    "text": [
+      "Several archived conversations match. Which one do you mean? Nothing was sent."
+    ],
+    "zh": ["有多个已归档的会话匹配。你指的是哪一个？尚未发送任何内容。"],
+    "choices": [
+      "Parser · last activity never · /srv/work/parser · last activity 2026-01-02 · one",
+      "Continue the old conversation · /srv/work/api · last activity unknown · two"
+    ],
+    "zhChoices": [
+      "Parser · last activity never · /srv/work/parser · 最后活动 2026-01-02 · one",
+      "Continue the old conversation · /srv/work/api · 最后活动 未知 · two"
+    ]
+  },
+  {
+    "name": "the old one goes",
+    "deletes": true,
+    "text": [
+      "The conversation changed. Delete this archived conversation and send your request to a new one? This cannot be undone.",
+      "Your request",
+      "/srv/work/parser",
+      "",
+      "Will be deleted",
+      "- Messages, runs and results",
+      "- Native sessions · Codex 1, Claude Code 1",
+      "",
+      "Will stay",
+      "- Project directory and Git history",
+      "- Sessions opened outside Aeolus · Codex 1",
+      "- Sessions that their client cannot delete · AGY 1",
+      "- Worktree · /srv/tree/one · topic/one",
+      "- Worktree · /srv/tree/two · topic/two",
+      "",
+      "Your request",
+      "Project · fix it",
+      "Will stay"
+    ],
+    "zh": [
+      "会话已有变化。删除这个已归档的会话，并把你的请求发送到新会话？删除后无法恢复。",
+      "Your request",
+      "/srv/work/parser",
+      "",
+      "将删除",
+      "- 消息、运行记录和结果",
+      "- 原生会话 · Codex 1, Claude Code 1",
+      "",
+      "将保留",
+      "- 项目目录和 Git 历史",
+      "- 在 Aeolus 之外打开的会话 · Codex 1",
+      "- 客户端不支持删除的会话 · AGY 1",
+      "- 工作树 · /srv/tree/one · topic/one",
+      "- 工作树 · /srv/tree/two · topic/two",
+      "",
+      "你的请求",
+      "Project · fix it",
+      "Will stay"
+    ]
+  },
+  {
+    "name": "cut in a list",
+    "deletes": true,
+    "text": [
+      "The conversation changed. Delete this archived conversation and send your request to a new one? This cannot be undone.",
+      "Your request",
+      "/srv/work/parser",
+      "",
+      "Will be deleted",
+      "- Messages, runs and results",
+      "- Native sessions · Codex 1, Claude Code 1",
+      "",
+      "Will stay",
+      "- Project directory and Git history",
+      "- Sessions opened outside Aeolus · Codex 1",
+      "- Sessions that their client can"
+    ],
+    "zh": [
+      "会话已有变化。删除这个已归档的会话，并把你的请求发送到新会话？删除后无法恢复。",
+      "Your request",
+      "/srv/work/parser",
+      "",
+      "将删除",
+      "- 消息、运行记录和结果",
+      "- 原生会话 · Codex 1, Claude Code 1",
+      "",
+      "将保留",
+      "- 项目目录和 Git 历史",
+      "- 在 Aeolus 之外打开的会话 · Codex 1",
+      "- Sessions that their client can"
+    ]
+  },
+  {
+    "name": "one was archived",
+    "deletes": false,
+    "text": ["1 conversation archived after 30 days without activity"],
+    "zh": ["1 个会话在 30 天没有活动后已归档"]
+  },
+  {
+    "name": "some were archived",
+    "deletes": false,
+    "text": ["12 conversations archived after 1 day without activity"],
+    "zh": ["12 个会话在 1 天没有活动后已归档"]
+  },
+  {
+    "name": "other text",
+    "deletes": false,
+    "text": [
+      "Delete this archived conversation and send your request to a new one? This cannot be undone. Yes"
+    ],
+    "zh": [
+      "Delete this archived conversation and send your request to a new one? This cannot be undone. Yes"
+    ],
+    "choices": ["Continue the old conversation"],
+    "zhChoices": ["Continue the old conversation"]
+  },
+  {
+    "name": "other text",
+    "deletes": false,
+    "text": ["3 conversations archived after 30 days without activity in here"],
+    "zh": ["3 conversations archived after 30 days without activity in here"],
+    "choices": ["Continue the old conversation"],
+    "zhChoices": ["Continue the old conversation"]
+  },
+  {
+    "name": "other text",
+    "deletes": false,
+    "text": ["Some conversations archived after 30 days without activity"],
+    "zh": ["Some conversations archived after 30 days without activity"],
+    "choices": ["Continue the old conversation"],
+    "zhChoices": ["Continue the old conversation"]
+  },
+  {
+    "name": "other text",
+    "deletes": false,
+    "text": ["Your request", "Project · /srv/work"],
+    "zh": ["Your request", "Project · /srv/work"],
+    "choices": ["Continue the old conversation"],
+    "zhChoices": ["Continue the old conversation"]
+  },
+  {
+    "name": "other text",
+    "deletes": false,
+    "text": ["Project"],
+    "zh": ["Project"],
+    "choices": ["Continue the old conversation"],
+    "zhChoices": ["Continue the old conversation"]
+  }
+]

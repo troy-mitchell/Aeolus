@@ -219,16 +219,19 @@ with a live provider.
 
 ## Managed conversations
 
-Run `node --test tests/{inbox,console-questions,stage-daemon,interaction,session-clients,adoption,titles,visibility,removal,deletion,deletion-http,deletion-native}.test.ts`
+Run `node --test tests/{inbox,console-questions,stage-daemon,interaction,session-clients,adoption,titles,visibility,removal,deletion,deletion-http,deletion-native,archive,archive-console}.test.ts`
 in a shell with brace expansion. Check terminal question delivery, pending
-items, title changes, detach, restoration and deletion in the PTY suite.
+items, title changes, archiving, restoration and deletion in the PTY suite.
 The tmux suite checks discovery in a real pane with a scripted client,
 manual confirmation and delivery of a saved request after reported
 closure. Verify that a second project does not redirect the request. It also
 deletes conversations with the built terminal and the real daemon. The files
-of the native sessions are synthetic and lie in its disposable home. The
+of the native sessions are synthetic and lie in its disposable home. In the
+same way it archives and restores with `a`, reads the panel at 120 and 80
+columns, checks a refusal and finds the draft again. The
 [app scenario](#mobile-client) `deletion.mjs` does the same in a browser with
-the scripted client. `client-deletion` and `client-stored` check the decisions
+the scripted client, and `archive.mjs` archives and restores there.
+`client-deletion`, `client-archive` and `client-stored` check the decisions
 and the stored texts without a page.
 
 `tests/deletion-fixture.ts` creates a conversation with every kind of row
@@ -240,6 +243,20 @@ route and the `deleted` list. The native suite uses scripted clients. It
 counts the requests for each session and stops the daemon before, during and
 after one. No case starts an installed client. The v0.1.6 case needs the release tag. The
 process cases need Linux.
+
+`archive` drives the timer with a clock of its own: the first week, 50 old
+conversations, jumps in both directions, a long gap, a restart in the middle
+and each reason to keep a conversation. It checks the commands, both snapshots
+and a daemon without the console, and reads what the clients count while a
+reply is in the archive. `archive-console` lets a scripted model name an
+archived conversation through every tool and searches each recorded request
+for its messages and path. It rolls each answer back once, repeats it after a
+restart and answers it from two clients. Both suites open the state with
+v0.1.6, which needs the release tag. The daemon's fixed texts about the
+archive and their translation are in `tests/fixtures/archive.json`. The Rust
+suite checks the terminal against it and `client-archive` the app.
+`archive-console` asks each question once and compares the daemon's lines with
+that list.
 
 Exercise a replacement during dispatch and a failed enqueue. Verify that
 the original reminder and its dependent previews retire only with the
@@ -531,12 +548,13 @@ phone's form for an address, which only an export with
 
 | Scenario | Covers |
 | --- | --- |
-| `access.mjs` | Browser sign-in: tabs, a remembered browser, expiry, revocation, slow and refused answers, state left by the earlier page, drafts and reading places beyond a tab, what signing out erases, a browser that stores nothing and a listener without sign-in |
+| `access.mjs` | Browser sign-in: tabs, a remembered browser, expiry, revocation, slow and refused answers, state left by the earlier page, drafts and reading places beyond a tab and an archive, what signing out erases, a browser that stores nothing and a listener without sign-in |
 | `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, the three appearances, a lost revocation and the daemon's checks after a reconnect |
 | `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, work that fades in and out of the panel, clocks without a snapshot, the usage bars in every painted frame while the first answer arrives, each usage check while they are visible, hidden or offline, and the height of the usage on a phone |
 | `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, both edges of a running card while its updates, tools, subagents and jobs change, the block of a running console turn and its requests, a pressed row while the size of the content is reported late, the reader's line and the end while a font arrives late and at every width of a series, the reader's place while all turns fold, the place, the line and the count of what is new after a reload and at another width, the beginning of a long reply that arrives, read receipts, what fades in and what does not, touch targets for short send labels, sends, lost answers and drafts. A third argument names the cases to run |
 | `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings, the actions and search: lost, late and refused answers, the keyboard, names, touch sizes and overflow at every screenshot, and every painted frame while a sheet changes its height or replaces another |
 | `deletion.mjs` | Deleting a conversation from the actions and the settings on two devices: both lists, the checkbox, blocked, changed, offline and lost, one request ID across a new process, the return to the console, what each device stores afterwards and an older daemon. A third argument names the views to run |
+| `archive.mjs` | Archiving from the actions and the settings, undoing it, the group in the panel, the sheet and the search on two devices: a draft across both, a reader who is still scrolling, what the title and the button count, refused, offline and lost, restored or deleted elsewhere while the sheet is open, both questions of the console in English and Chinese with long titles and paths, and an older daemon. A third argument names the views to run |
 | `navigation.mjs` | The header, the way back, the browser's history and addresses, also a former one, the place in a text after a return, every painted frame while a drawer closes and the next place appears, and the number of things that wait on the button, in the titles and in the icons of three tabs. A third argument names the cases to run |
 
 ```sh

@@ -14,6 +14,7 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 - Check run ownership even on executor attempts without an architect generation. Never signal or consume someone else's attempt.
 - Recheck settlement, ownership and visible local references before reclaiming scratch or accepted worktrees. Yield during process checks and revalidate after the check. Never store process paths or contents.
 - `deletion.ts` finishes the journal of deleted conversations and must work without the console module. Put everything the user agrees to into the preview's stamp, and drop memory of cancelled runs in `release`. Wait for recorded workers. Only the worktree owner releases checkouts. Native sessions come last. Await `shutdown` before the database closes.
+- `archive.ts` owns the archive mark, by hand and by age, and must work without the console module. Put everything that keeps a conversation in the list into `obstacle` and add it to the table in `tests/archive.test.ts`. Read everything again in the transaction, run Git only for conversations that are old enough, and change at most one per tick. Never shorten the waiting period after a gap or a clock change.
 - Check the displayed attempt and status before applying a guarded stop to a run or any of its children.
 - Keep approved interruption separate from cancellation. Drain the process group before releasing the writer claim. Fingerprint a reviewed checkout at the worker receipt and verify it again before continuation.
 - Keep submitted, acknowledged and uncertain delivery distinct. Never synthesize acknowledgement on disconnect.
@@ -33,7 +34,7 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 
 ## Verification
 
-Run `node --test tests/lifecycle.test.ts tests/daemon.test.ts tests/faults.test.ts tests/send-modes.test.ts tests/native-background.test.ts tests/deletion.test.ts tests/deletion-http.test.ts tests/deletion-native.test.ts`.
+Run `node --test tests/lifecycle.test.ts tests/daemon.test.ts tests/faults.test.ts tests/send-modes.test.ts tests/native-background.test.ts tests/deletion.test.ts tests/deletion-http.test.ts tests/deletion-native.test.ts tests/archive.test.ts`.
 Cover launch failure, conflicting writers, late completion, broken input
 channels and restart between sending and acknowledgement.
 For delegated admission also run `node --test tests/executor-*.test.ts`.

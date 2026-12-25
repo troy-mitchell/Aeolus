@@ -199,6 +199,48 @@ test("a deleted conversation leaves nothing in any tab, a detached one all", () 
   ]);
 });
 
+test("an archived conversation returns with its draft and its place in every tab", () => {
+  const { shared, tab } = browser();
+  let now = 0;
+  const own = [tab(), tab()];
+  const tabs = own.map((t) => stored(t));
+  const places = tabs.map((store) => positions(store, () => ++now));
+  const note = "aeolus.draft.notes";
+  for (const store of tabs) store.follow(known);
+  tabs[0].set(note, "Of the first");
+  tabs[1].set(note, "Of the second");
+  places[0].set("notes", place);
+  const resting = {
+    ...known,
+    subjects: [{ id: "parser" }],
+    inbox: [],
+    runs: [],
+    deleted: [],
+    archived: [{ id: "notes", title: "Notes", at: 1, lastActivity: 1 }],
+  };
+  // One tab knows it already. The screen of the other one closes later and
+  // writes where its reader was.
+  tabs[0].follow(resting);
+  const left = { ...place, id: "b", offset: -40 };
+  places[1].set("notes", left);
+  tabs[1].follow(resting);
+  // Both go on elsewhere, and a new tab opens meanwhile.
+  for (const [i, p] of places.entries())
+    p.set("parser", { ...place, id: i + "" });
+  const late = stored(tab());
+  late.follow(resting);
+  for (const store of [...tabs, late]) store.follow(known);
+  assert.deepEqual(
+    [...tabs, late].map((store) => store.get(note)),
+    ["Of the first", "Of the second", "Of the second"],
+  );
+  for (const p of [...places, positions(late, () => 0)]) {
+    const { at, ...found } = p.get("notes");
+    assert.deepEqual(found, left);
+  }
+  assert.equal(shared.getItem(note), "Of the second");
+});
+
 test("a text keeps the record of its conversation in every tab", () => {
   const { shared, tab } = browser();
   const answer = "aeolus.answer.ask.q",

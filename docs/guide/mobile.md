@@ -192,6 +192,7 @@ The panel on the left holds every conversation.
 | **Running** | Work in progress |
 | **Waiting** | Queued or blocked work. The group appears only when there is some. |
 | **Idle** | Everything else, the latest first |
+| **Archived** | [Archived conversations](#archive-a-conversation). Press the heading to show or hide them. The group appears only when there are some. |
 
 Select a question to answer it, and any other row to open its conversation.
 A minus sign means that [delegation is off](delegation.md#turn-delegation-off-for-one-conversation).
@@ -200,7 +201,8 @@ A half-filled circle means that executor jobs still have to finish.
 The two buttons at the top start a search and a new project. The search
 begins with the projects you used last. Type to look for the title and
 directory of a project and for the text of a message. It marks what it found
-and opens the project or the message you select.
+and opens the project or the message you select. Archived conversations come
+last. Only their title and directory are searched.
 
 **New project** asks for a directory on the computer, not on the phone, and
 for a first message. Below the field you can select a directory that already
@@ -251,6 +253,18 @@ is disabled while the app is offline.
 The button with the three dots opens **Actions**. What concerns the open
 project stands first, below its name, directory and model. **Rotate session**
 starts a new native session at the next idle point and asks you first.
+
+### Archive a conversation
+
+Open the project and select **Archive conversation** in **Actions** or in its
+settings. It leaves the list at once. Select **Undo** in the message to take it
+back. Aeolus does the same by itself
+[after 30 days without activity](configuration.md#archive-old-conversations).
+**Settings → General** shows the number of days.
+
+Open **Archived** at the end of the projects panel and press a conversation.
+**Restore and open** brings it back with its messages and your draft. The
+[browser guide](web.md#archive-a-conversation) explains the rest.
 
 ### Delete a conversation
 

@@ -10,10 +10,11 @@ import { Animated, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { header, panelButton, windowTitle } from "../../client/navigation.js";
 import { tr } from "../../client/text.js";
-import { same } from "../../client/trail.js";
+import { exists, same } from "../../client/trail.js";
 import { Shown } from "./place";
 import { Actions } from "./screens/Actions";
 import { Activity } from "./screens/Activity";
+import { ArchivedConversation } from "./screens/ArchivedConversation";
 import { AttemptDetail } from "./screens/AttemptDetail";
 import { Conversation } from "./screens/Conversation";
 import { ConversationSettings } from "./screens/ConversationSettings";
@@ -66,6 +67,7 @@ const sheets: {
   [Name in keyof Sheets]: ComponentType<Sheets[Name] & { close: () => void }>;
 } = {
   Actions,
+  ArchivedConversation,
   Decision,
   DeleteConversation,
   ConversationSettings,
@@ -152,8 +154,12 @@ function useShown(waits: boolean): Shown {
   const before = useRef(0);
   const still = useReducedMotion();
   const [turn, setTurn] = useState({ next, shown: next, wait: 0 });
-  if (turn.next !== next) {
-    const wait = still || !waits || same(turn.shown, next) ? 0 : before.current;
+  // An archived or deleted conversation has nothing left to show. It leaves
+  // at once, while its reader's place can still be written down.
+  const gone = useSession((s) => !exists(s.state, turn.shown));
+  if (turn.next !== next || (gone && turn.shown !== next)) {
+    const stays = !gone && !still && waits && !same(turn.shown, next);
+    const wait = stays ? before.current : 0;
     setTurn({ next, shown: wait ? turn.shown : next, wait });
   }
   useEffect(() => {

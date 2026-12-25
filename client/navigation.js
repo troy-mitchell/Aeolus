@@ -1,6 +1,7 @@
 // What surrounds the open conversation: the project drawer, the header, the
 // Actions menu and the activity cards. `page` is "chat", "inbox" or
 // "settings", and `id` counts only on the chat page.
+import { archivable, archived, brief, spoken } from "./archive.js";
 import { marks, supported } from "./delegation.js";
 import { deletable } from "./deletion.js";
 import { summary } from "./markdown.js";
@@ -35,7 +36,8 @@ import { date, number, tr } from "./text.js";
  *
  * @typedef {{ key: string, label: string, icon: string, current: boolean }} Link
  *
- * A conversation in the drawer. A press opens `question` or else `open`.
+ * A conversation in the drawer. A press opens `question` or else `open`. One
+ * with `archived` cannot open. A press shows what is known of it.
  * @typedef {object} Session
  * @property {string} key
  * @property {string} title
@@ -47,11 +49,13 @@ import { date, number, tr } from "./text.js";
  * @property {Notice} [question] Pass it through pending() first.
  * @property {{ mark: "question" | "alert" | "unread", text: string }} [notice]
  * @property {{ label: string, finishing: boolean }} [delegation] Set while it is off.
+ * @property {string} [archived] Its directory and how long it rests.
  * @property {{ label: string, waiting: boolean, reason?: string }} [status]
  *   The reason stands in the row of a turn that waits.
  *
  * @typedef {object} Group
- * @property {"inbox" | "running" | "waiting" | "idle"} key The inbox heading opens its page.
+ * @property {"inbox" | "running" | "waiting" | "idle" | "archived"} key
+ *   The inbox heading opens its page. The archive is folded at first.
  * @property {string} label
  * @property {string} count
  * @property {Session[]} rows
@@ -214,13 +218,14 @@ export function links(state, page, id) {
 
 /**
  * The drawer's conversations. A notice stands beside its running session
- * and only one of the two rows is current.
+ * and only one of the two rows is current. The archive comes last, the newest
+ * first, and only if there is something in it.
  * @param {State} state
  * @param {string} page
  * @param {string} id
  * @returns {Group[]}
  */
-export function sidebar(state, page, id) {
+export function sidebar(state, page, id, now = Date.now()) {
   const { inbox, running, waiting, idle } = workspaceGroups(state);
   const selected = page === "chat" ? id : undefined;
   const off = marks(state);
@@ -266,7 +271,7 @@ export function sidebar(state, page, id) {
           : notice.questionId
             ? "question"
             : "alert",
-        text: summary(notice.text) || (unread ?? ""),
+        text: summary(spoken(notice.text ?? "")) || (unread ?? ""),
       },
       delegation: delegation ? { label: delegation, finishing } : undefined,
       status: run && turn(state, run),
@@ -282,6 +287,15 @@ export function sidebar(state, page, id) {
   });
   /** @param {Run[]} runs */
   const sessions = (runs) => runs.map((run) => session(run.subject, { run }));
+  const resting = [...archived(state)].reverse().map((s) => ({
+    key: "archived-" + s.id,
+    title: s.title,
+    label: join(tr("Archived"), s.title),
+    hint: s.cwd,
+    current: false,
+    open: { id: s.id },
+    archived: brief(s, now),
+  }));
   return [
     {
       ...group(
@@ -302,6 +316,7 @@ export function sidebar(state, page, id) {
       idle.map((s) => session(s.id)),
       tr("No idle sessions"),
     ),
+    ...(resting.length ? [group("archived", tr("Archived"), resting)] : []),
   ];
 }
 
@@ -335,8 +350,8 @@ export function pending(state, { id, subject, questionId }) {
 
 /**
  * The Actions menu: what belongs to the open project, then the rest without
- * the open page. Deleting the project stands apart at the end. `hint` is
- * `detail` with the whole directory.
+ * the open page. What takes the project out of the list stands apart at the
+ * end. `hint` is `detail` with the whole directory.
  * @param {State} state
  * @param {string} page
  * @param {string} id
@@ -372,6 +387,21 @@ export function menu(state, page, id) {
       : [];
   if (!subject) return [...turns, { key: "general", rows: general }];
   const { cwd, adapter, model } = subject;
+  const end = [
+    ...(archivable(state, id)
+      ? [{ key: "archive", label: tr("Archive conversation"), icon: "archive" }]
+      : []),
+    ...(deletable(state, id)
+      ? [
+          {
+            key: "delete",
+            label: tr("Delete conversation"),
+            icon: "trash",
+            danger: true,
+          },
+        ]
+      : []),
+  ];
   return [
     {
       key: "conversation",
@@ -402,21 +432,7 @@ export function menu(state, page, id) {
       ],
     },
     { key: "general", rows: general },
-    ...(deletable(state, id)
-      ? [
-          {
-            key: "danger",
-            rows: [
-              {
-                key: "delete",
-                label: tr("Delete conversation"),
-                icon: "trash",
-                danger: true,
-              },
-            ],
-          },
-        ]
-      : []),
+    ...(end.length ? [{ key: "end", rows: end }] : []),
   ];
 }
 

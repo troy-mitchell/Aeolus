@@ -166,6 +166,8 @@ pub(crate) struct Bodies {
 impl Bodies {
     fn lines(&mut self, e: &Value, width: usize) -> Lines {
         let text = e["text"].as_str().unwrap_or_default();
+        let spoken = (e["role"] == "Console").then(|| crate::archive::written(text));
+        let text = spoken.as_deref().unwrap_or(text);
         let key = e["id"].as_str().map(|id| (id.to_owned(), width));
         if let Some((saved, lines)) = key.as_ref().and_then(|k| self.items.get(k))
             && saved == text
@@ -430,7 +432,7 @@ fn legacy_stage(app: &App, width: usize, blocks: &mut Vec<work::Block>) -> (Line
         message(
             &mut lines,
             tr("You"),
-            x["text"].as_str().unwrap_or_default(),
+            crate::archive::answered(x["text"].as_str().unwrap_or_default()),
             ACCENT,
         );
         let input = x["inputId"].as_str().and_then(|id| inputs.get(id));

@@ -1,3 +1,4 @@
+import { choice, deletes, spoken } from "./archive.js";
 import { agentName, attention, folder, quietReview, title } from "./model.js";
 import { summary } from "./markdown.js";
 import { read } from "./transcript.js";
@@ -23,8 +24,9 @@ import { date, number, tr } from "./text.js";
  * @property {string[]} choices
  * @property {boolean} multiple
  * @property {{ label: string, placeholder: string }} [custom] Accept free text
- * @property {{ key: string, label: string, primary?: boolean, apart?: boolean }[]} actions
- *   The one `apart` gives no answer. Keep it away from those that do
+ * @property {{ key: string, label: string, primary?: boolean, danger?: boolean, apart?: boolean }[]} actions
+ *   The one `apart` gives no answer. Keep it away from those that do.
+ *   `danger` marks what destroys something
  * @property {Target} [open] Its conversation
  */
 /**
@@ -85,6 +87,11 @@ function describe(state, item) {
     };
   const subject = state.subjects?.find((s) => s.id === item.subject);
   const { form } = item;
+  const text =
+    entry?.text ??
+    state.exchanges.find((x) => x.id === item.source)?.answer ??
+    item.text ??
+    "";
   const actions = [];
   // Aeolus asks these itself. An architect's own question has no refusal.
   if (
@@ -93,7 +100,12 @@ function describe(state, item) {
   )
     actions.push({ key: "decline", label: tr("Decline"), apart: true });
   if (confirmation)
-    actions.push({ key: "approve", label: tr("Approve"), primary: true });
+    actions.push({
+      key: "approve",
+      label: tr("Approve"),
+      primary: true,
+      ...(deletes(text) && { danger: true }),
+    });
   else {
     if (item.replyOptions)
       actions.push(
@@ -104,12 +116,9 @@ function describe(state, item) {
   }
   return {
     title: subject?.title || label,
-    prompt:
-      entry?.text ??
-      state.exchanges.find((x) => x.id === item.source)?.answer ??
-      item.text,
+    prompt: spoken(text),
     source: source(state, item.subject),
-    choices: form?.choices ?? [],
+    choices: form?.choices.map((c) => choice(text, c)) ?? [],
     multiple: !!form?.multiple,
     custom:
       item.kind === "question" && (!form || form.custom)
@@ -223,7 +232,7 @@ function when(at, now) {
 function row(state, item, now, kind) {
   const name = title(state, item.subject),
     from = source(state, item.subject),
-    text = summary(item.text);
+    text = summary(spoken(item.text ?? ""));
   return {
     key: item.id,
     title: name,

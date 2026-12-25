@@ -295,7 +295,7 @@ test("a busy console can ask for more information and recover the original task 
   assert.equal(f.db.active().length, 1);
 });
 
-test("a warmed search follows direct messages, renames, detachment, restoration and removal", async (t) => {
+test("a warmed search follows direct messages, renames, archiving, restoration and removal", async (t) => {
   const f = consoleFixture(t, (req, id) => {
     const [command] = req.text.split(" ");
     if (command === "Find") return { text: "Search complete" };
@@ -328,7 +328,7 @@ test("a warmed search follows direct messages, renames, detachment, restoration 
   assert((await find(term))?.terms?.includes("qvx419"));
   assert.equal((await f.ask("Rename Pumps to Turbines")).kind, "managed");
   assert.equal((await find(term))?.title, "Turbines");
-  await confirm("Detach Turbines");
+  await confirm("Archive Turbines");
   assert.equal(await find(term), undefined);
   f.restart();
   assert.equal(await find(term), undefined);

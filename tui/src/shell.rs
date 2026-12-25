@@ -1,4 +1,5 @@
 use crate::i18n::tr;
+mod archive;
 mod control;
 mod create;
 mod delete;
@@ -10,6 +11,7 @@ mod settings;
 mod usage;
 mod vim;
 use crate::daemon;
+pub(crate) use archive::{GROUP as ARCHIVED, OVERLAY as ARCHIVE};
 pub(crate) use create::creation_dir;
 pub(crate) use delete::{OVERLAY as DELETION, Step};
 use ratatui::crossterm::event::{KeyCode, KeyCode::*, KeyEvent, KeyEventKind, KeyModifiers as M};
@@ -136,6 +138,7 @@ pub struct App {
     pub(crate) pending_stop: Option<control::PendingStop>,
     pub(crate) settings: Option<settings::Settings>,
     pub(crate) deletion: delete::Deletion,
+    pub(crate) archive: archive::Archive,
     pub info: String,
     pub(crate) quota: Option<Value>,
     pub(crate) quota_error: Option<String>,
@@ -193,6 +196,7 @@ impl App {
             .unwrap_or_default();
         let pinned = self.tabs[self.tab].id.clone();
         let lost = !present(self.current());
+        let hidden = archive::archived_in(&next, self.current());
         self.tabs.retain(|d| present(&d.id));
         self.parked.retain(|id, _| present(id));
         self.tab = self.tabs.iter().position(|d| d.id == pinned).unwrap_or(0);
@@ -204,11 +208,18 @@ impl App {
             self.prompt = None;
             self.recovery = None;
             self.shortcuts = None;
-            // A deletion from the list leaves the user in the list.
-            if self.focus != Focus::Tree || !self.deletion.removes(&pinned) {
+            // Whoever deletes or archives it in the list stays in the list.
+            if self.focus != Focus::Tree
+                || !(self.deletion.removes(&pinned) || self.archive.hides(&pinned))
+            {
                 self.focus(Focus::Read);
             }
-            self.info = tr("Conversation removed from the subject list").into();
+            self.info = tr(if hidden {
+                "This conversation is archived. Its draft is kept."
+            } else {
+                "Conversation removed from the subject list"
+            })
+            .into();
         }
         // A settled job needs one final fetch, even if a running view was
         // cached. Keep the in-flight slot until its worker returns so a late
@@ -269,11 +280,16 @@ impl App {
             draft.observe_message(&next);
         }
         self.live.keep(&next);
+        // An archived row leaves its place, even if the archive is unfolded.
+        let selected_moved = selected.as_ref().is_some_and(|id| {
+            !archive::archived_in(&self.data, id) && archive::archived_in(&next, id)
+        });
         self.data = next;
         let tree = self.tree();
         self.selected = self.selected.min(tree.len().saturating_sub(1));
         if let Some(id) = selected {
-            if let Some(index) = tree.iter().position(|other| *other == id) {
+            let place = tree.iter().position(|other| *other == id);
+            if let Some(index) = place.filter(|_| !selected_moved) {
                 self.selected = index;
                 self.list.tree_changed |= !self.tree_notices(&id).into_iter().eq(old_items.iter());
             } else {
@@ -284,6 +300,7 @@ impl App {
         self.check_pending_stop();
         self.check_settings();
         self.check_deletion();
+        self.check_archive();
     }
     pub fn draft(&self) -> &Draft {
         self.preview
@@ -318,6 +335,7 @@ impl App {
         items(&self.data["subjects"])
             .iter()
             .find(|s| s["id"] == id)
+            .or_else(|| self.archived_subject(id))
             .and_then(|s| s["title"].as_str())
             .unwrap_or(tr("Subject"))
     }
@@ -440,6 +458,7 @@ impl App {
             .into_iter()
             .flatten()
             .map(String::from)
+            .chain(self.archive_rows())
             .collect()
     }
     fn focus(&mut self, focus: Focus) {
@@ -1065,6 +1084,10 @@ impl App {
                 self.deletion_key(k);
                 return false;
             }
+            if self.overlay == ARCHIVE {
+                self.archive_dialog_key(k);
+                return false;
+            }
             if self.overlay == "Inbox" {
                 if k.code == Char('x')
                     && k.modifiers.is_empty()
@@ -1246,6 +1269,16 @@ impl App {
             Char('d') if self.focus == Focus::Tree => {
                 if k.modifiers.is_empty() && k.kind == KeyEventKind::Press {
                     self.open_deletion();
+                }
+            }
+            Char('a') if self.focus == Focus::Tree => {
+                if k.modifiers.is_empty() && k.kind == KeyEventKind::Press {
+                    self.archive_key();
+                }
+            }
+            Char('z') if self.focus == Focus::Tree => {
+                if k.modifiers.is_empty() && k.kind == KeyEventKind::Press {
+                    self.archive_fold();
                 }
             }
             // The draft has handled its own keys. From another pane the

@@ -30,6 +30,7 @@ import { Button, IconButton } from "./Button";
 import { useBottom } from "./insets";
 import { move } from "./motion";
 import { dialog, rowKeys, touched, useSurface, veil } from "./platform";
+import { Press } from "./Press";
 import { bar, column, docked, radius, side, touch } from "./sizes";
 import { store } from "./store";
 import { Text } from "./Text";
@@ -63,7 +64,11 @@ type Layer = Look & {
 /** A menu keeps this distance from the edges of the window. */
 const margin = 8;
 const layers = store<Layer[]>([]);
-const messages = store<{ text: string; above: boolean } | undefined>(undefined);
+/** What a toast offers beside its text, for example "Undo". */
+type Offer = { label: string; run: () => void };
+const messages = store<
+  { text: string; above: boolean; offer?: Offer } | undefined
+>(undefined);
 
 function put(layer: Layer) {
   const list = layers.get();
@@ -172,9 +177,11 @@ export function Answers(props: {
 
 /**
  * A short message that disappears by itself. A newer one replaces it. It
- * keeps clear of the composer, or of the fields of an open sheet.
+ * keeps clear of the composer, or of the fields of an open sheet. With an
+ * `offer` it stays longer. The same must be possible elsewhere.
  */
-export const toast = (text: string) => messages.set({ text, above: covered() });
+export const toast = (text: string, offer?: Offer) =>
+  messages.set({ text, above: covered(), offer });
 
 /** Take back every question and message, for example after signing out. */
 export function withdraw() {
@@ -528,10 +535,14 @@ function Toast() {
     setShown(message);
     move(at, 1, "enter");
     AccessibilityInfo.announceForAccessibility(message.text);
-    const timer = setTimeout(() => messages.set(undefined), 5000);
+    const timer = setTimeout(
+      () => messages.set(undefined),
+      message.offer ? 10_000 : 5000,
+    );
     return () => clearTimeout(timer);
   }, [message, at]);
   if (!shown) return null;
+  const { text, offer } = message ?? shown;
   return (
     <View
       pointerEvents="box-none"
@@ -558,7 +569,25 @@ function Toast() {
           onPress={() => messages.set(undefined)}
           style={themedStyles.toast}
         >
-          <Text tone="bg">{(message ?? shown).text}</Text>
+          <Text tone="bg" style={styles.shrink}>
+            {text}
+          </Text>
+          {offer && (
+            <Press
+              id="toast-action"
+              accessibilityRole="button"
+              onPress={() => {
+                messages.set(undefined);
+                offer.run();
+              }}
+              fill="solid"
+              style={themedStyles.offer}
+            >
+              <Text kind="label" tone="ink">
+                {offer.label}
+              </Text>
+            </Press>
+          )}
         </Pressable>
       </Animated.View>
     </View>
@@ -649,10 +678,22 @@ const useStyles = themed((c) => ({
     backgroundColor: c.edge,
   },
   toast: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
     paddingHorizontal: 18,
     paddingVertical: 11,
     borderRadius: 12,
     backgroundColor: c.ink,
     boxShadow: `0 10px 46px ${c.shade}`,
+  },
+  offer: {
+    minHeight: touch,
+    justifyContent: "center",
+    marginVertical: -5,
+    marginRight: -10,
+    paddingHorizontal: 14,
+    borderRadius: radius.control,
+    backgroundColor: c.bg,
   },
 }));

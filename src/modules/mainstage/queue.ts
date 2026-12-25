@@ -19,6 +19,7 @@ import {
 import {
   SessionOccupied,
   type Adoption,
+  type ArchiveDecision,
   type Removal,
   type SessionJob,
 } from "../../contracts/session.ts";
@@ -49,8 +50,9 @@ import { id, type Config } from "../../core/config.ts";
 import { infer, overhead, InvalidDispatch } from "./inference.ts";
 import { createModelService } from "../models/index.ts";
 import { compile } from "./compiler.ts";
-import { checkBinding, checkedDirectory, Router, type Plan } from "./router.ts";
-import { checkReplacement } from "./clarification.ts";
+import { checkBinding, Router, type Plan } from "./router.ts";
+import { checkOffer, decide, type Conversations } from "./archive.ts";
+import { checkedDirectory, checkReplacement } from "./clarification.ts";
 import type { Exchange } from "./types.ts";
 import { LiveTurns } from "./live.ts";
 
@@ -76,13 +78,16 @@ export class MainStage {
   private readonly turns = new LiveTurns();
   // The next check for deleted titles past their time, in Unix milliseconds.
   private expiry = 0;
+  private readonly owner?: Conversations;
   constructor(
     db: Store,
     cfg: Config,
     action: Action,
     models = createModelService(),
     architects = new Architects(),
+    conversations?: Conversations,
   ) {
+    this.owner = conversations;
     this.db = db;
     this.cfg = cfg;
     this.action = action;
@@ -138,6 +143,10 @@ export class MainStage {
     const pending = this.db.pendingExchanges().filter((x) => !x.deleted);
     return this.turns.list(pending.map((x) => x.id));
   }
+  private get conversations() {
+    if (!this.owner) throw Error("Conversations cannot be archived here.");
+    return this.owner;
+  }
   interrupt(x: Exchange) {
     if (x.job?.type === "remove") {
       if (isDeleted(this.db, x.job.request.target.id))
@@ -176,6 +185,12 @@ export class MainStage {
       this.save(this.db.get<Exchange>("exchanges", result.exchangeId), plan);
       return result;
     }
+    if (
+      item.action?.type === "selectArchived" ||
+      item.action?.type === "archived" ||
+      item.action?.type === "replaceArchived"
+    )
+      return this.settle(item, item.action, body);
     if (item.action) {
       if (
         body.decision !== "approve" ||
@@ -200,9 +215,13 @@ export class MainStage {
           withdraw(this.db, item.source);
           return result;
         }
-        const plan = changeVisibility(this.db, item.action);
+        const plan = changeVisibility(this.db, item.action, this.conversations);
         this.ledger.forget(item.action.target.id);
-        const result = this.accept("Confirm " + item.action.operation);
+        const result = this.accept(
+          item.action.operation === "restore"
+            ? "Confirm restore"
+            : "Confirm archive",
+        );
         this.save(this.db.get<Exchange>("exchanges", result.exchangeId), plan);
         return result;
       }
@@ -250,6 +269,33 @@ export class MainStage {
         : text;
     const result = this.accept(reply, item.source);
     withdraw(this.db, item.source);
+    return result;
+  }
+  // The answer, the conversation and the saved request change together.
+  private settle(
+    item: Notice,
+    action: ArchiveDecision,
+    body: Record<string, unknown>,
+  ) {
+    const { db, conversations } = this;
+    const { said, plan, restore, remove } = decide(
+      db,
+      item,
+      action,
+      body,
+      (id) => conversations.preview(id),
+    );
+    withdraw(db, item.source);
+    const result = this.accept(said);
+    const x = db.get<Exchange>("exchanges", result.exchangeId);
+    db.put("exchanges", { ...x, status: "running" });
+    if (restore) conversations.restore(restore);
+    this.merge(x.id, plan);
+    if (db.get<Exchange>("exchanges", x.id).status !== "done")
+      throw Error("The console is stopping. Nothing was sent.");
+    // A deletion marks every running turn, and a marked one sends nothing.
+    // So the request goes to its new conversation first.
+    if (remove) conversations.remove(remove.id, remove.stamp);
     return result;
   }
   accept(text: string, respondingTo?: string, job?: SessionJob) {
@@ -377,8 +423,11 @@ export class MainStage {
       const s = currentTarget(this.db, target);
       if (change.operation === "delete")
         return proposeChange(this.db, s, "delete", change.includeNative);
-      if (change.operation === "detach" || change.operation === "restore")
-        return proposeChange(this.db, s, change.operation);
+      if (change.operation === "detach" || change.operation === "restore") {
+        const proposal = proposeChange(this.db, s, change.operation);
+        if (change.operation === "detach") this.conversations.check(s.id);
+        return proposal;
+      }
       if (change.operation === "regenerate")
         plan.title = await this.titles.suggest(this.cfg.models!.fast!, s.id);
       return plan;
@@ -539,6 +588,7 @@ export class MainStage {
           throw Error("The original question changed. Nothing was sent.");
       }
       for (const target of plan.bindings ?? []) checkBinding(db, target);
+      checkOffer(db, plan);
       if (plan.management) {
         const subject = rename(db, plan.management, plan.title);
         plan.kind = "managed";
@@ -613,10 +663,10 @@ export class MainStage {
         // Claim the whole source chain and the action receipt atomically.
         // A duplicate clarification must never create a second subject.
         const result: Result = db.once(
-          "ms:" + x.id,
+          "ms:" + (plan.receipt ?? x.id),
           JSON.stringify({ path, body }),
           () => {
-            if (plan.sources?.length && plan.sources.length > 1) {
+            if (plan.receipt || (plan.sources && plan.sources.length > 1)) {
               const used = db
                 .all<Exchange>("exchanges")
                 .some(
@@ -754,6 +804,7 @@ export class MainStage {
       action,
       questionId,
       link,
+      archived,
     }: Plan,
   ) {
     // A preview can finish routing after another terminal has already
@@ -798,6 +849,7 @@ export class MainStage {
       candidates,
       sources,
       prior,
+      archived,
       status: "done",
     };
     this.db.put("exchanges", completed);

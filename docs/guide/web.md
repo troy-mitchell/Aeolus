@@ -238,7 +238,7 @@ settings.
   window, rest the mouse on a message to see its time. On a preview it shows
   the full text.
   Existing console
-  management operations, such as renaming or detaching a conversation,
+  management operations, such as renaming or archiving a conversation,
   still follow the daemon's confirmation rules.
 - **New project** requires a directory on the daemon host and an initial
   message. Below the field it offers directories that already have a
@@ -407,6 +407,37 @@ it reads **Not configured** and cannot be turned on.
 In the sidebar an amber **−** means executor jobs are off for that
 conversation. **◒** means earlier jobs are finishing. With an older daemon
 that has no such setting, the button and the menu entry are hidden.
+
+## Archive a conversation
+
+Aeolus [archives](configuration.md#archive-old-conversations) a conversation
+after 30 days without activity. To archive one yourself, open it and select
+**Actions → Archive conversation**, or the button in its settings. It happens
+at once. Select **Undo** in the message to take it back.
+
+The conversation leaves the list in all clients. Its messages, its native
+session and your draft stay. If it has work, an open question or a worktree
+with changes of its own, a message says so and nothing happens.
+
+The last group in the left panel is **Archived**. Press it to show or hide its
+conversations. Press one to see its directory, its last activity and why it is
+archived:
+
+| Button | What happens |
+| --- | --- |
+| **Restore and open** | The conversation returns to the list and opens with your draft. |
+| **Delete conversation** | The same [list and confirmation](#delete-a-conversation) as for any conversation appear. |
+
+The search finds an archived conversation by its title or directory, not by
+its messages. Restore it to read or search them.
+
+If a message to the console seems to mean an archived conversation, the
+console [asks first](terminal.md#archive-and-restore) and sends nothing until
+you answer.
+
+**Settings → General** shows after how many days a conversation is archived.
+With an older daemon the group, the buttons and this line are hidden. Update
+and restart the daemon to use them.
 
 ## Delete a conversation
 

@@ -442,7 +442,7 @@ async function register(
               "rename",
             ],
             [
-              "Detach the Parser review conversation from Aeolus and keep its history.",
+              "Archive the Parser review conversation in Aeolus and keep its history.",
               "detach",
             ],
             [

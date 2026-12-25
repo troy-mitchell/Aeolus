@@ -97,16 +97,26 @@ export function Search({ close }: { close: () => void }) {
 }
 
 const ResultRow = memo(function ResultRow({ result }: { result: Result }) {
-  const { open } = useActions();
+  const { open, show } = useActions();
   const { key, kind, title, text, open: place } = result;
   return (
     <Row
       id={"result-" + key}
-      icon={kind === "project" ? "project" : "chat"}
+      icon={
+        kind === "project"
+          ? "project"
+          : kind === "archived"
+            ? "archive"
+            : "chat"
+      }
       title={<Found in={title} />}
       detail={<Found in={text} />}
-      lines={kind === "project" ? 1 : 2}
-      onPress={() => open(place.id, place.entry)}
+      lines={kind === "message" ? 2 : 1}
+      onPress={() =>
+        kind === "archived"
+          ? show("ArchivedConversation", { subject: place.id })
+          : open(place.id, place.entry)
+      }
     />
   );
 });

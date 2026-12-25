@@ -1,3 +1,4 @@
+import { archived } from "./archive.js";
 import { summary } from "./markdown.js";
 import { title } from "./model.js";
 import { tr } from "./text.js";
@@ -8,7 +9,7 @@ import { tr } from "./text.js";
  *
  * @typedef {object} Result
  * @property {string} key
- * @property {"project" | "message"} kind
+ * @property {"project" | "message" | "archived"} kind An archived one opens its facts.
  * @property {Excerpt} title
  * @property {Excerpt} text
  * @property {import("./transcript.js").Place} open
@@ -95,7 +96,8 @@ const tail = (path = "", limit = 38) =>
     : path;
 
 /**
- * Projects by name, then by directory, and messages, the latest first.
+ * Projects by name, then by directory, and messages, the latest first. Below
+ * them are archived projects. Their messages are not in the snapshot.
  * Without a query it offers the projects that were used last. `empty` says
  * why there is nothing to show.
  * @param {import("./snapshot.js").State} state
@@ -107,10 +109,10 @@ export function search(state, query) {
   const wanted = text.toLowerCase();
   /** @param {string} [value] */
   const matches = (value) => !!value?.toLowerCase().includes(wanted);
-  /** @param {import("./snapshot.js").Subject} s @returns {Result} */
-  const project = (s) => ({
-    key: "subject-" + s.id,
-    kind: "project",
+  /** @param {{ id: string, title: string, cwd?: string }} s @param {Result["kind"]} [kind] @returns {Result} */
+  const project = (s, kind = "project") => ({
+    key: (kind === "project" ? "subject-" : "archived-") + s.id,
+    kind,
     title: excerpt(s.title, text, 12),
     text: excerpt(matches(s.cwd) && wanted ? s.cwd : tail(s.cwd), text, 20),
     open: { id: s.id },
@@ -119,7 +121,9 @@ export function search(state, query) {
   const group = (key, label, rows) =>
     rows.length ? [{ key, label, rows }] : [];
   if (!wanted) {
-    const rows = recent(state).slice(0, 8).map(project);
+    const rows = recent(state)
+      .slice(0, 8)
+      .map((s) => project(s));
     const groups = group("recent", tr("Recent projects"), rows);
     if (groups.length) return { groups };
     const hint = tr("Start a new project to see it here.");
@@ -132,9 +136,18 @@ export function search(state, query) {
     30 - named.length,
     (s) => !matches(s.title) && matches(s.cwd),
   );
+  const old = latest(
+    archived(state),
+    30,
+    (s) => matches(s.title) || matches(s.cwd),
+  );
   const messages = latest(state.entries, 60, (e) => matches(e.text));
   const groups = [
-    ...group("projects", tr("Projects"), [...named, ...located].map(project)),
+    ...group(
+      "projects",
+      tr("Projects"),
+      [...named, ...located].map((s) => project(s)),
+    ),
     ...group(
       "messages",
       tr("Messages"),
@@ -145,6 +158,11 @@ export function search(state, query) {
         text: excerpt(words(e.text, wanted), text, 20),
         open: { id: e.subject, entry: e.id },
       })),
+    ),
+    ...group(
+      "archived",
+      tr("Archived"),
+      old.map((s) => project(s, "archived")),
     ),
   ];
   if (groups.length) return { groups };

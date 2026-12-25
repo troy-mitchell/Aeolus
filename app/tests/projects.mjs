@@ -793,6 +793,7 @@ async function scenario(options) {
       "search",
       "inbox",
       "settings",
+      "archive",
       "delete",
     ].map((key) => "action-" + key),
   );
@@ -833,7 +834,7 @@ async function scenario(options) {
   await item("action-settings").focus();
   await page.keyboard.press("ArrowUp");
   assert.equal(await focused(), "action-inbox");
-  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowDown");
   assert.equal(await focused(), phone ? "close" : "action-configure");
   await page.keyboard.press("Tab");
   assert.match(await focused(), /^action-/);

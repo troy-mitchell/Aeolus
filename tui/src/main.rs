@@ -133,6 +133,7 @@ fn main() -> std::io::Result<()> {
         });
         let (change_tx, change_rx) = mpsc::channel();
         let (deletion_tx, deletion_rx) = mpsc::channel();
+        let (archive_tx, archive_rx) = mpsc::channel();
         // Pane checks can block on the tmux server. Keep at most one in
         // flight and never apply a positive result to a newer draw.
         let tmux = std::env::var_os("TMUX").is_some();
@@ -208,6 +209,16 @@ fn main() -> std::io::Result<()> {
             }
             if let Some((number, path, body)) = app.take_deletion() {
                 let sender = deletion_tx.clone();
+                std::thread::spawn(move || {
+                    let _ = sender.send((number, daemon::request(&path, body)));
+                });
+            }
+            while let Ok((number, result)) = archive_rx.try_recv() {
+                app.receive_archive(number, result);
+                background = true;
+            }
+            while let Some((number, path, body)) = app.take_archive() {
+                let sender = archive_tx.clone();
                 std::thread::spawn(move || {
                     let _ = sender.send((number, daemon::request(&path, body)));
                 });

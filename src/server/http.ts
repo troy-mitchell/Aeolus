@@ -116,7 +116,7 @@ export function application(d: Dispatcher, local = false, web?: () => WebListene
       }
       if (
         req.method !== "POST" ||
-        !/^\/v1\/(projects\/create|mainstage\/send|inbox\/[\w-]+\/(read|answer|ignore|restore)|subjects\/[\w-]+\/(send|rotate|configure|delete)|runs\/[\w-]+\/(answer|amend|cancel|resolve))$/.test(
+        !/^\/v1\/(projects\/create|mainstage\/send|inbox\/[\w-]+\/(read|answer|ignore|restore)|subjects\/[\w-]+\/(send|rotate|configure|delete|archive|restore)|runs\/[\w-]+\/(answer|amend|cancel|resolve))$/.test(
           url,
         )
       )
@@ -136,10 +136,14 @@ export function application(d: Dispatcher, local = false, web?: () => WebListene
       const hash = createHash("sha256")
         .update(url + raw)
         .digest("hex");
-      const target = /^\/v1\/subjects\/([\w-]+)\/delete$/.exec(url)?.[1];
-      const run = target
-        ? d.deletions.prepare(target, body)
-        : () => d.action(url, body);
+      const [, target, change] =
+        /^\/v1\/subjects\/([\w-]+)\/(delete|archive|restore)$/.exec(url) ?? [];
+      const run =
+        change === "delete"
+          ? d.deletions.prepare(target, body)
+          : change === "archive" || change === "restore"
+            ? d.archive.prepare(change, target, body)
+            : () => d.action(url, body);
       const out = db.once(body.requestId, hash, run);
       json(out, 202);
     } catch (e) {
@@ -177,6 +181,7 @@ export function snapshot(d: Dispatcher) {
     profiles: d.profiles(),
     quotaEnabled:
       !!d.quotas || !!d.routing?.accounts?.enabled || !!d.routing?.hasPlatforms,
+    archiveAfterDays: d.archive.days,
     mainstage: !!d.stage && !!d.cfg.models,
     delegationAvailable: !!d.collaboration?.available?.(d.cfg),
   };

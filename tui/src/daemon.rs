@@ -16,7 +16,9 @@ fn read_timeout(path: &str) -> Option<Duration> {
     if path.starts_with("quota") {
         Some(quota_timeout(path))
     } else if path.starts_with("subjects/")
-        && (path.ends_with("/deletion") || path.ends_with("/delete"))
+        && ["/deletion", "/delete", "/archive"]
+            .iter()
+            .any(|action| path.ends_with(action))
     {
         // Git inspects each worktree of the conversation, two seconds at most.
         Some(Duration::from_secs(30))
@@ -111,7 +113,11 @@ fn quota_transport_outlives_the_native_and_account_deadlines() {
 
 #[test]
 fn a_deletion_waits_for_git_and_other_calls_keep_the_short_limit() {
-    for path in ["subjects/one/deletion", "subjects/one/delete"] {
+    for path in [
+        "subjects/one/deletion",
+        "subjects/one/delete",
+        "subjects/one/archive",
+    ] {
         assert!(read_timeout(path) > Some(Duration::from_secs(20)));
     }
     for path in ["subjects/delete/send", "snapshot", "runs/deletion"] {

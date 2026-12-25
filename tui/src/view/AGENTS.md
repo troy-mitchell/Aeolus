@@ -10,6 +10,10 @@ state from the selected conversation, current layout and daemon snapshot.
   recipient.
 - Draw a deletion in delete.rs from the daemon's preview. Name what stays as
   clearly as what goes.
+- Draw the archived conversations and their panel in archive.rs. Show only
+  facts from the snapshot and never promise messages that are not there.
+  Translate the daemon's fixed texts about the archive in ../archive.rs and
+  leave titles, paths and the user's words alone.
 - Draw the block cursor of the focused draft in NORMAL. In INSERT report the
   caret and let terminal.rs show the terminal's own bar cursor there. Report
   none while anything covers the draft.
