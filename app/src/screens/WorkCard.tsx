@@ -7,7 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { AppState } from "react-native";
-import { offersLive, work } from "../../../client/live.js";
+import { offersLive, unanswered, work } from "../../../client/live.js";
 import type { Working } from "../../../client/transcript.js";
 import { useActions, useSession } from "../session";
 import { useFloating } from "../ui";
@@ -16,7 +16,8 @@ import type { RowModel } from "./ConversationRow";
 import { WorkView } from "./RunCardView";
 
 /**
- * What the console is doing with a message. Its turn changes twice a second
+ * What the console is doing with a message, or that a message is on its way
+ * which starts a turn. The console's turn changes twice a second
  * and is no part of the session's view, so only this row is drawn again.
  */
 export const WorkCard = memo(function WorkCard({ row }: { row: Working }) {
@@ -57,7 +58,10 @@ export function useWatching(
     turns.watch(
       active &&
         rows.some(
-          (row) => row.kind === "work" && list.current?.exposure(row.key),
+          (row) =>
+            row.kind === "work" &&
+            unanswered(row.status) &&
+            list.current?.exposure(row.key),
         ),
     );
   }, [main, turns, list]);

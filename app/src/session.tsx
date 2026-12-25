@@ -13,6 +13,7 @@ import { move, resting } from "../../client/archive.js";
 import { commands, type Outcome as Result } from "../../client/commands.js";
 import type { Request } from "../../client/compose.js";
 import { connection, ConnectionError } from "../../client/connection.js";
+import { drafts, type Sent } from "../../client/draft.js";
 import type { problems } from "../../client/labels.js";
 import { liveTurns } from "../../client/live.js";
 import { title } from "../../client/model.js";
@@ -79,6 +80,11 @@ export type View = {
   state: State;
   /** Whether `state` is current. */
   online: boolean;
+  /**
+   * The messages that this `state` does not have yet, by conversation. No
+   * count includes them.
+   */
+  sent: Record<string, Sent>;
   /** The language of tr(). Changing it draws every screen again. */
   language: string;
   preferences: { theme: Theme; language: Language };
@@ -129,6 +135,7 @@ function createSession() {
     phase: "starting",
     state: nothing,
     online: false,
+    sent: {},
     language: "en",
     preferences: {
       theme: preference("theme", ["system", "light", "dark"]),
@@ -178,6 +185,7 @@ function createSession() {
     client: Client;
     store: Drafts & { follow(state: State): void };
     commands: ReturnType<typeof commands>;
+    drafts: ReturnType<typeof drafts>;
     places: ReturnType<typeof positions>;
   };
   let live: Live | undefined;
@@ -222,9 +230,25 @@ function createSession() {
         end({ connected: false, problem });
       }
       let ready = false;
+      const own = stored(scoped(origin));
+      const messages = drafts({
+        store: own,
+        commands: {
+          identify: () => live!.commands.identify(),
+          deliver: (...message) => live!.commands.deliver(...message),
+        },
+        state: () => view.get().state,
+        online: () => live?.client === client && view.get().online,
+        now: Date.now,
+        say: toast,
+        changed: () => update({ sent: messages.sent() }),
+      });
+      // The first snapshot already tells what became of them.
+      messages.load();
       const client = connection(platform(origin), saved.token, {
         loading,
-        async render(state) {
+        requests: messages.requests,
+        async render(state, receipts) {
           if (!ready) {
             if (save)
               try {
@@ -240,18 +264,21 @@ function createSession() {
             // Another daemon starts at the console.
             if (live) way.clear();
             leave();
-            const store = stored(scoped(origin));
             live = {
               client,
-              store,
+              store: own,
               commands: commands({
                 ...client,
-                store,
+                store: own,
                 newId: newRequestId,
                 settled: (id) => settled(view.get().state, id),
               }),
-              places: positions(store, Date.now),
+              drafts: messages,
+              places: positions(own, Date.now),
             };
+            // The connection before this one can have changed them since.
+            messages.load();
+            messages.follow(state, receipts);
             const first = way.start();
             update({
               ...(first && exists(state, first) ? arrive(first, state) : home),
@@ -259,9 +286,11 @@ function createSession() {
               connection: { host, port },
               state,
               online: true,
+              sent: messages.sent(state),
               problem: undefined,
             });
             end({ connected: true });
+            messages.next();
           }
           if (live?.client !== client) return;
           live.store.follow(state);
@@ -269,6 +298,7 @@ function createSession() {
           way.prune((place) => exists(state, place));
           const { state: shown, online, page, subject, float } = view.get();
           if (shown === state && online) return;
+          messages.follow(state, receipts);
           // The open project can disappear, and the one that floats.
           const lost = (subject: string) =>
             !exists(state, { page: "chat", subject });
@@ -282,10 +312,12 @@ function createSession() {
           update({
             state,
             online: true,
+            sent: messages.sent(state),
             problem: undefined,
             ...(gone && { ...root, entry: undefined }),
             ...(sinks && { float: undefined }),
           });
+          messages.next();
         },
         offline(error) {
           if (ready) {
@@ -324,6 +356,7 @@ function createSession() {
         phase: "setup",
         state: nothing,
         online: false,
+        sent: {},
         ...change,
       });
     },
@@ -442,6 +475,10 @@ function createSession() {
         if (!live) throw Error("Not connected");
         return live.store;
       },
+      /** What the user writes and sends to a conversation. */
+      draft: (subject: string) => live!.drafts.of(subject),
+      /** Ask before something happens. `action` names it. */
+      agree: ask,
       /**
        * Where the user stopped reading each conversation of the connected
        * daemon. Undefined after signing out.

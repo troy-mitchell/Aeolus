@@ -3,7 +3,9 @@
 import { tr } from "./text.js";
 
 /**
- * @typedef {{ subjectId?: string, runId?: string, throughSeq?: number }} Receipt
+ * What the daemon recorded for a command. Which of the IDs it has depends on
+ * the command.
+ * @typedef {{ subjectId?: string, runId?: string, exchangeId?: string, inputId?: string, itemId?: string, throughSeq?: number }} Receipt
  *
  * What became of a send. It is empty if the path already has a send in
  * flight or the client was abandoned.
@@ -13,6 +15,13 @@ import { tr } from "./text.js";
  * @property {boolean} [refused] The note is the daemon's own. Nothing was done.
  * @property {string} [confirm] Nothing was sent. Ask this question and, if
  * the user agrees, submit the same command again with `replace`.
+ *
+ * What became of a message.
+ * @typedef {object} Delivery
+ * @property {Receipt} [result] The daemon has it.
+ * @property {Promise<unknown>} [seen] Resolves after a snapshot that was read
+ * later than the result.
+ * @property {string} [note] The daemon's own words. It refused the message.
  */
 
 /**
@@ -84,6 +93,36 @@ export function commands({ api, update, store, newId, settled }) {
   }
 
   return {
+    /**
+     * The identity of a new message. The draft stores it together with the
+     * text before the message leaves, so it needs no record here.
+     */
+    identify: () => newId(),
+    /**
+     * Send a message under its identity, for the first time or again. Without
+     * a note or a result nobody knows whether it arrived. A snapshot that was
+     * read since then can have the receipt, see `receipts` in connection.js.
+     * Resolves with nothing if the client was abandoned.
+     * @param {string} requestId @param {string} path @param {object} body
+     * @returns {Promise<Delivery | undefined>}
+     */
+    async deliver(requestId, path, body) {
+      if (abandoned) return;
+      let result;
+      try {
+        result = await api(path, { requestId, ...body });
+      } catch (e) {
+        if (abandoned) return;
+        const note = refusal(e);
+        if (note !== undefined) return { note };
+        // The next snapshot often knows more. Whoever has waited for an
+        // answer until the time was up waits no longer for that.
+        const read = update();
+        if (/** @type {any} */ (e)?.kind !== "timeout") await read;
+        return abandoned ? undefined : {};
+      }
+      if (!abandoned) return { result, seen: update() };
+    },
     /** @type {typeof send} */
     async submit(path, body, replace) {
       if (abandoned || inFlight.has(path)) return {};

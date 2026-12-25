@@ -97,12 +97,19 @@ export function edit(state, id, draft, text) {
 }
 
 /**
- * Whether a confirmed send used up the draft that is stored now. Text that
- * changed while the send was in flight stays.
- * @param {Draft | null | undefined} draft
- * @param {Draft} sent
+ * The state without the questions that a message on its way answers. What is
+ * written after the answer is meant for the conversation.
+ * @param {State} state
+ * @param {{ path: string }[] | undefined} messages
+ * @returns {State}
  */
-export const delivered = (draft, sent) => draft?.text === sent.text;
+export function answered(state, messages) {
+  const done = new Set(messages?.map(({ path }) => path));
+  const inbox = state.inbox.filter(
+    ({ id }) => !done.has("inbox/" + id + "/answer"),
+  );
+  return inbox.length < state.inbox.length ? { ...state, inbox } : state;
+}
 
 /**
  * Stop the turn of a project. The console has none, because the button of its

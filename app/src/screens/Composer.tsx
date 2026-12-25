@@ -13,13 +13,14 @@ import {
   type TextInputInstance,
 } from "react-native";
 import {
+  answered,
   bare,
   compose,
   shortcut,
   type Mode,
   type Press as Ending,
 } from "../../../client/compose.js";
-import type { drafting } from "../../../client/draft.js";
+import type { Drafting } from "../../../client/draft.js";
 import { tr } from "../../../client/text.js";
 import { usePlace } from "../place";
 import { useActions, useSession } from "../session";
@@ -41,6 +42,7 @@ import {
   useFeedback,
 } from "../ui";
 import { move } from "../ui/motion";
+import { unfocusing } from "../ui/platform";
 import {
   carry,
   resume,
@@ -55,14 +57,14 @@ import type { Cursor } from "./ConversationVisits";
 const LINE = 23;
 
 /**
- * Writes to the open conversation. The draft stays until the daemon has
- * confirmed it. It belongs to the conversation, not to this composer, because
- * the floating and the full one can both be there for a moment. `room` is the
- * height of the conversation with the composer.
+ * Writes to the open conversation. A press empties the field at once, and the
+ * list shows the message on its way. The draft belongs to the conversation, not
+ * to this composer, because the floating and the full one can both be there for
+ * a moment. `room` is the height of the conversation with the composer.
  */
 export function Composer(props: {
   room: number;
-  draft: ReturnType<typeof drafting>;
+  draft: Drafting;
   /** Where the user writes, kept for a composer that takes the place. */
   cursor: RefObject<Cursor>;
   onSent: () => void;
@@ -72,11 +74,17 @@ export function Composer(props: {
   const frame = useFrame();
   const { subject, floating } = usePlace();
   const { below } = useRoom(floating);
-  const now = useSession((s) => compose(s.state, subject, s.online));
+  const now = useSession((s) =>
+    compose(answered(s.state, s.sent[subject]?.messages), subject, s.online),
+  );
   const online = useSession((s) => s.online);
-  const { state, perform, show, toast } = useActions();
+  // A second click on the button would otherwise stop the turn.
+  const sending = useSession((s) =>
+    s.sent[subject]?.messages.some(({ status }) => status === "sending"),
+  );
+  const { state, perform, agree, show, toast } = useActions();
   const { draft, cursor } = props;
-  const { text, sending } = useSyncExternalStore(
+  const { text, back } = useSyncExternalStore(
     draft.subscribe,
     draft.get,
     draft.get,
@@ -84,13 +92,18 @@ export function Composer(props: {
   const [focused, setFocused] = useState(false);
   const field = useRef<TextInputInstance>(null);
   useLayoutEffect(() => carry(field.current, cursor.current), [cursor]);
+  // A message that the user took back is there to be changed.
+  const known = useRef(back);
+  useEffect(() => {
+    if (back !== known.current) field.current?.focus();
+    known.current = back;
+  }, [back]);
 
   async function send(mode?: Mode) {
     const sent = await draft.send(mode, {
-      say: toast,
       ask: ({ id }) => show("Decision", { id }),
-      submit: (request, mode) =>
-        perform(request, mode?.label, !!request.confirm),
+      agree: (question, mode) =>
+        agree(question, mode?.label ?? tr("Send"), true),
     });
     if (!sent) return;
     props.onSent();
@@ -160,7 +173,9 @@ export function Composer(props: {
         <Text kind="small" lines={1} style={styles.recipient}>
           {now.recipient}
         </Text>
-        <Presence shown={!!question}>
+        {/* With an answer it goes at once. On its way out it would take the
+            room of the modes, which come with the turn. */}
+        <Presence key={String(!!sending)} shown={!!question}>
           <CompactButton
             id="compose-answer"
             label={tr("Answer")}
@@ -168,11 +183,11 @@ export function Composer(props: {
           />
         </Presence>
         <Presence shown={!!now.modes.length}>
-          <Modes modes={now.modes} disabled={!!sending} onPress={send} />
+          <Modes modes={now.modes} onPress={send} />
         </Presence>
         {!!now.note && <Text kind="small">{now.note}</Text>}
         <Send
-          busy={!!sending || ending}
+          busy={ending}
           ready={now.enabled && !!text.trim()}
           stop={text || sending ? undefined : now.stop?.label}
           onPress={() => {
@@ -188,7 +203,6 @@ export function Composer(props: {
 /** The other ways to send, beside the button. One that joins later fades in. */
 function Modes(props: {
   modes: Mode[];
-  disabled: boolean;
   onPress: (mode: Mode) => Promise<void>;
 }) {
   const styles = useStyles();
@@ -200,7 +214,7 @@ function Modes(props: {
           <CompactButton
             id={"mode-" + mode.key}
             label={mode.label}
-            disabled={props.disabled}
+            keepsFocus
             onPress={() => void props.onPress(mode)}
           />
         </Appear>
@@ -210,9 +224,9 @@ function Modes(props: {
 }
 
 /**
- * Grows once there is something to send, and shows that it is on its way.
- * Without a draft it can `stop` the turn. It stays the same button, so the
- * focus stays on it.
+ * Grows once there is something to send. Without a draft it can `stop` the
+ * turn, and shows that this is under way. It stays the same button, so the
+ * focus stays on it. A mouse or a finger leaves the focus in the field.
  */
 function Send(props: {
   ready: boolean;
@@ -238,6 +252,7 @@ function Send(props: {
       accessibilityLabel={label}
       aria-disabled={!ready}
       aria-busy={busy}
+      {...unfocusing}
       disabled={!ready}
       onPress={props.onPress}
       style={styles.target}

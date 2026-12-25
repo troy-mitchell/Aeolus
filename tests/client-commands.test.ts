@@ -113,6 +113,50 @@ test("only the daemon's refusal ends an identity without a result", async () => 
     assert.equal(refusal(unclear), undefined);
 });
 
+test("a message tells at once what the daemon answered", async () => {
+  const c = start("m");
+  const id = c.identify();
+  const sent = c.deliver(id, path, { text: "go" });
+  assert.deepEqual(JSON.parse(c.requests[0].body), {
+    requestId: id,
+    text: "go",
+  });
+  // Its draft keeps the record, not these commands.
+  assert.equal(c.saved.size, 0);
+  c.requests[0].resolve({ runId: "r" });
+  const { result, seen } = await sent;
+  assert.deepEqual(result, { runId: "r" });
+  // The snapshot follows.
+  assert.equal(await now(seen), "still waiting");
+  c.updates[0].resolve();
+  await seen;
+
+  const refused = c.deliver(c.identify(), path, { text: "go" });
+  c.requests[1].reject(new ConnectionError("rejected", "Turn changed", 409));
+  assert.deepEqual(await refused, { note: "Turn changed" });
+  assert.equal(c.updates.length, 1);
+
+  // Without an answer the next snapshot can know it.
+  const unknown = c.deliver(id, path, { text: "go" });
+  assert.equal(JSON.parse(c.requests[2].body).requestId, id);
+  c.requests[2].reject(new ConnectionError("unreachable"));
+  assert.equal(await now(unknown), "still waiting");
+  c.updates[1].resolve();
+  assert.deepEqual(await unknown, {});
+  // Whoever has waited long enough learns it later.
+  const late = c.deliver(id, path, { text: "go" });
+  c.requests[3].reject(new ConnectionError("timeout"));
+  assert.deepEqual(await late, {});
+  assert.equal(c.updates.length, 3);
+
+  const abandoned = c.deliver(id, path, { text: "go" });
+  c.abandon();
+  c.requests[4].resolve({ runId: "r" });
+  assert.equal(await abandoned, undefined);
+  assert.equal(await c.deliver(id, path, {}), undefined);
+  assert.deepEqual([c.requests.length, c.updates.length], [5, 3]);
+});
+
 test("a receipt for something already gone counts as done", async () => {
   const gone = new Set<string>();
   const c = start("a", undefined, (id) => gone.has(id));

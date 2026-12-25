@@ -97,13 +97,13 @@ export function RunCardView(props: {
 }
 
 /**
- * What the console does with a message, in the shape of a card. The card of
- * the turn that it begins stands in the same place, so this one is built from
- * its lines and has its height.
+ * What the console does with a message, or that a message is on its way, in
+ * the shape of a card. The card of the turn that it begins stands in the same
+ * place, so this one is built from its lines and has its height.
  */
 export function WorkView({ id, work }: { id: string; work: Work }) {
   const styles = useStyles();
-  const { head, waits, text, count } = work;
+  const { head, waits, said, text, count } = work;
   return (
     <View testID={"work-" + id} style={styles.card}>
       {/* A screen reader says this once. Everything else changes all the time.
@@ -113,7 +113,7 @@ export function WorkView({ id, work }: { id: string; work: Work }) {
         selectable={false}
         style={styles.said}
       >
-        {tr("Console is working")}
+        {said}
       </Text>
       <View aria-hidden pointerEvents="none">
         <HeadLine head={head} still={waits} />

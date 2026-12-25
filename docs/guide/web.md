@@ -176,7 +176,7 @@ served client names. The command never prints the token or sends it anywhere.
 
 By default, the token stays in tab session storage. Reloading that tab or
 restarting the daemon keeps you signed in. A separate browser normally
-needs the token. Drafts and pending sends then end with the tab.
+needs the token. Drafts and unconfirmed messages then end with the tab.
 
 On a private device, select **Remember this device for 30 days** before
 connecting. Other tabs in that browser profile can then open the same
@@ -187,11 +187,12 @@ changing the address or replacing the daemon token requires a new login.
 Only use this option on a trusted, encrypted network. Sign out before
 handing a device to anyone else.
 
-A remembered browser keeps drafts, pending sends and
-[reading places](#continue-reading) after you close the tab. The next tab shows
-the newest draft of each conversation. Once you send or clear it, it's gone in
-every tab that only showed it. A text that you typed in another tab stays there.
-You can repeat an unconfirmed send in any tab, and the daemon runs it once.
+A remembered browser keeps drafts,
+[unconfirmed messages](#if-a-message-is-not-confirmed) and
+[reading places](#continue-reading) after you close the tab. The next tab
+shows the newest draft of each conversation. Once you send or clear it, it's gone
+in every tab that only showed it. A text that you typed in another tab stays
+there. If you repeat an unconfirmed message in two tabs, the daemon runs it once.
 Signing out in one tab erases all of this in every tab, and so does a revoked
 or expired device. The language, the appearance and hidden panels stay.
 
@@ -256,10 +257,12 @@ settings.
   Multiple conversations can run in the same checkout. The project editor
   shows the number of other active conversations sharing that workspace.
   Coordinate edits to shared files or use separate worktrees.
-- **Send** uses the normal project input path. With a mouse or a touchpad,
-  Enter sends and Shift+Enter inserts a newline. On a touch screen Enter
-  inserts a newline and Ctrl+Enter or Command+Enter of an attached
-  keyboard sends. Queue and Interrupt appear only for
+- **Send** uses the normal project input path. The field is empty at once, and
+  your message stands in the conversation with **Sending…** until the daemon has
+  it. You can write and send the next one meanwhile. They arrive in your order.
+  With a mouse or a touchpad, Enter sends and Shift+Enter inserts a newline. On
+  a touch screen Enter inserts a newline and Ctrl+Enter or Command+Enter of an
+  attached keyboard sends. Queue and Interrupt appear only for
   eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
   focused draft and no selection. While a project works and the draft is
   empty, the send button stops the turn. It asks first and names the task.
@@ -319,10 +322,39 @@ settings.
   About shows daemon version and commit, links to the repository and
   opens the root LICENSE read during daemon startup.
 
-After a lost connection, review the latest state before sending again.
-Reconnecting fetches state without replaying writes. Keep an uncertain
-draft unchanged to reuse its request identity. A different question
-requires an explicit new answer. Signing out erases unsent drafts.
+Reconnecting fetches the latest state and repeats no message by itself. Keep an
+uncertain answer in the dialog of a question unchanged, and the daemon records
+it once. A different question requires an explicit new answer. Signing out erases
+drafts and unconfirmed messages.
+
+### If a message is not confirmed
+
+If the answer of the daemon gets lost, the browser asks for the latest state. It
+usually finds your message there. **Not confirmed** below a message means that
+the daemon does not know it or does not answer.
+
+- **Send again** repeats it. The daemon runs it once, even if the first attempt
+  had arrived after all.
+- **Edit** puts the text back into the field. Look at the conversation before
+  you send it, because the first attempt may have arrived.
+
+Messages that you wrote after it show **Waiting for the message above** and leave
+once you have decided. Aeolus never repeats a message without you. An unconfirmed
+message is still there after a reload. If the daemon refuses a message, the text
+returns to the field in front of what you typed meanwhile, with the reason.
+
+### If a task has not begun
+
+A task can wait for other work in its directory or for its quota. A message that
+you write to it meanwhile says **Not sent yet. It leaves this device when the
+task begins.** Until then only this browser has it, and no other device shows it.
+
+- Keep the page open. If it was closed or offline when the task began, the
+  message leaves as soon as the page is connected again. Without a remembered
+  browser it ends with the tab.
+- **Edit** takes it back into the field.
+- If you stop the task before it begins, the message starts a new one. Take it
+  back first if you don't want that.
 
 ### Look at a project from the console
 
@@ -449,8 +481,10 @@ at once. Select **Undo** in the message to take it back. While a project
 for the settings.
 
 The conversation leaves the list in all clients. Its messages, its native
-session and your draft stay. If it has work, an open question or a worktree
-with changes of its own, a message says so and nothing happens.
+session and your draft stay. A message that has not arrived returns to the
+draft, and restoring the conversation does not send it. If the conversation has
+work, an open question or a worktree with changes of its own, a message says so
+and nothing happens.
 
 The last group in the left panel is **Archived**. Press it to show or hide its
 conversations. Press one to see its directory, its last activity and why it is

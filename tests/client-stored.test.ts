@@ -36,6 +36,7 @@ function device(data = new Map<string, string>()) {
 }
 const written = (id: string, n: number) => [
   "aeolus.draft." + id,
+  `aeolus.message.${id}.request-${n}`,
   "aeolus.retry.subjects/" + id + "/send",
   "aeolus.retry.subjects/" + id + "/delete",
   `aeolus.answer.note-${n}.q`,
@@ -46,6 +47,8 @@ const written = (id: string, n: number) => [
 const others = [
   "aeolus.draft.main",
   "aeolus.draft.one-b",
+  "aeolus.message.main.request-3",
+  "aeolus.message.one-b.request-4",
   "aeolus.retry.mainstage/send",
   "aeolus.project",
 ];
@@ -90,7 +93,7 @@ test("a detached conversation keeps its text", () => {
   store.follow({ ...gone("one"), deleted: [], archived } as any);
   store.follow({ ...gone("one"), deleted: [{ id: "two", at: 1 }] });
   for (const key of written("one", 1)) assert.equal(store.get(key), "text");
-  assert.equal(data.size, 11);
+  assert.equal(data.size, 12);
 });
 
 test("nothing is written after the end, and a sent text leaves no record", async () => {

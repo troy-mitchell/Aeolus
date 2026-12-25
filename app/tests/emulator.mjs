@@ -53,10 +53,11 @@ async function tap(name) {
   shell("input", "tap", String(x), String(y));
 }
 async function gone(name, seconds = 10) {
+  const is = typeof name === "string" ? (id) => id === name : name;
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {
     const list = nodes();
-    if (list.length && !list.some((n) => n["resource-id"] === name)) return;
+    if (list.length && !list.some((n) => is(n["resource-id"] ?? ""))) return;
     await wait(250);
   }
   capture("failure");
@@ -89,14 +90,16 @@ const heads = [],
 // Android repeats a request on a new connection, with the same ID, when the
 // daemon has closed an idle one. That is still one message.
 const sends = new Set();
-let token,
-  lose = false;
+let token;
+/** @type {"request" | "answer" | undefined} What gets lost of a send. */
+let lose;
 const proxy = createServer((peer) => {
   const upstream = connect(Number(port), "127.0.0.1");
   open.add(peer);
   peer.on("data", (data) => {
-    // The daemon gets the command and the app never hears about it.
     if (lose && data.includes("POST /v1/mainstage/send ")) {
+      if (lose === "request") return upstream.destroy();
+      // The daemon gets the command and the app never hears about it.
       upstream.unpipe(peer);
       upstream.once("data", () => peer.destroy());
     }
@@ -379,22 +382,38 @@ try {
   await find("draft", (n) => n.text === "Kept draft");
   step("signing out forgets the token and keeps the daemon's draft");
 
-  lose = true;
+  const empty = () =>
+    find("empty draft", (n) => n.text === "Ask anything across your projects…");
+  const settled = () => gone((id) => id.startsWith("entry-pending:"), 30);
+  lose = "request";
   await type("draft", "Local reply sent twice");
   await tap("send");
-  await text("Response not confirmed");
+  await empty();
+  await text("Not confirmed");
   capture("10-unconfirmed");
   shell("am", "force-stop", id);
-  lose = false;
   launch();
-  await find("draft", (n) => n.text === "Local reply sent twice");
-  await tap("send");
-  await find(
-    "empty draft",
-    (n) => n.text === "Ask anything across your projects…",
-  );
+  await text("Not confirmed");
+  await empty();
+  await text("Local reply sent twice");
+  assert.deepEqual(await exchanges("Local reply sent twice"), []);
+  lose = undefined;
+  await tap("action-again");
+  await settled();
   assert.equal((await exchanges("Local reply sent twice")).length, 1);
-  step("a new process repeats an unconfirmed send without a second message");
+  step("a new process still has an unconfirmed message and sends it once");
+
+  lose = "answer";
+  const before = sends.size;
+  await type("draft", "Local reply without an answer");
+  await tap("send");
+  await empty();
+  await text("Local reply without an answer");
+  await settled();
+  lose = undefined;
+  assert.equal((await exchanges("Local reply without an answer")).length, 1);
+  assert.equal(sends.size, before + 1);
+  step("the next state confirms a message whose answer was lost");
 
   shell("am", "force-stop", id);
   adb("reverse", "--remove", "tcp:" + port);

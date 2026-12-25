@@ -125,7 +125,7 @@ async function scenario(options) {
   await other.visit(cache, "Offline cache");
   other.answer = lost;
   await other.item("send").click();
-  await other.shows(tr("Response not confirmed"));
+  await other.item("action-again").waitFor();
   await other.visit(reader, "Reader");
   /** The texts on the second device, whatever names them. */
   const texts = async () => {

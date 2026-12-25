@@ -39,7 +39,7 @@ export type RowModel = Item;
  * The key of a button that sends something about one attempt. With another
  * attempt it is another button, so a press that began before is lost.
  */
-export const pinned = (key: string, about: object | undefined) =>
+export const pinned = (key: string, about: object | string | undefined) =>
   key + JSON.stringify(about);
 
 /** Folds or unfolds the turn of a row. Set by the conversation. */
@@ -152,13 +152,22 @@ function Written({ row, divided }: { row: Message; divided: boolean }) {
       {row.actions.length > 0 && (
         <View style={[styles.actions, row.mine && styles.end]}>
           {row.actions.map((action) => (
-            <Act key={pinned(action.key, action.request)} action={action} />
+            <Act
+              key={pinned(action.key, action.request ?? action.pending)}
+              action={action}
+            />
           ))}
         </View>
       )}
       {row.mine && !row.folded && (
         <View style={styles.below}>
-          <Time row={row} near={near} />
+          {row.plain ? (
+            <Text kind="small" lines={1}>
+              {row.receipt}
+            </Text>
+          ) : (
+            <Time row={row} near={near} />
+          )}
         </View>
       )}
     </View>
@@ -186,10 +195,12 @@ function Cards({ row }: { row: Progress }) {
 
 function Act({ action }: { action: Action }) {
   const styles = useStyles();
-  const { state, show, perform } = useActions();
+  const { state, show, perform, draft } = useActions();
   const { subject } = usePlace();
-  const { question, input, request, label } = action;
+  const { key, question, input, request, label, pending } = action;
   function press() {
+    if (pending && key === "again") return draft(subject).again(pending);
+    if (pending) return draft(subject).edit(pending);
     if (question) return show("Decision", { id: question.id });
     // Another message may be the next one since this row was drawn.
     const now = input ? release(state(), subject, input, request) : request;
@@ -409,8 +420,13 @@ function Open({ row, near }: { row: Message; near?: boolean }) {
             </Text>
           </View>
         </View>
-        {!!row.receipt && (
-          <Text kind="small" style={[styles.right, styles.receipt]}>
+        {!!row.receipt && !row.plain && (
+          <Text
+            kind="small"
+            // What becomes of a message on its way is said nowhere else.
+            accessibilityLiveRegion={row.still ? "polite" : undefined}
+            style={[styles.right, styles.receipt]}
+          >
             {row.receipt}
           </Text>
         )}

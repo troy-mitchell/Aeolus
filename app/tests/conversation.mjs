@@ -2840,21 +2840,24 @@ const cases = {
     });
     await draft.fill("Check the second limit");
     await send.click();
-    await page.getByText("Response not confirmed").waitFor();
-    assert.equal(await value(), "Check the second limit");
-    await page.unrouteAll({ behavior: "wait" });
-    await send.click();
-    await until(async () => (await value()) === "", "sent again");
-    assert.equal(sent().length, 2);
-    assert.deepEqual(sent()[0], sent()[1]);
+    assert.equal(await value(), "");
     const state = await finished(b, 3);
+    await page.getByText("ok Check the second limit").waitFor();
+    // The next snapshot had its receipt, so nobody has to do anything.
+    assert.equal(sent().length, 1);
+    assert.equal(await item("action-again").count(), 0);
+    assert.equal(
+      await item("entries").getByText("Check the second limit").count(),
+      2,
+    );
     assert.equal(
       state.entries.filter((e) => e.text === "Check the second limit").length,
       1,
     );
-    ok("a lost answer keeps the draft and never sends it twice");
+    await page.unrouteAll({ behavior: "wait" });
+    ok("a lost answer changes nothing, and nothing is sent twice");
 
-    // A refused message stays with the reason.
+    // A refused message returns with the reason.
     forget();
     await page.route("**/v1/subjects/*/send", (route) =>
       route.fulfill({ status: 409, json: { error: "Synthetic refusal" } }),
@@ -2873,18 +2876,19 @@ const cases = {
     });
     await draft.fill("Check the third limit");
     await send.click();
+    assert.equal(await value(), "");
     await until(() => sent().length === 2, "on its way");
     assert(await send.isDisabled());
     await draft.press("Control+Enter");
-    await draft.fill("Check the third limit and the fourth");
+    await draft.fill("Then the fourth");
     release();
     await finished(b, 4);
     await rest(300);
     assert.equal(sent().length, 2);
-    assert.equal(await value(), "Check the third limit and the fourth");
+    assert.equal(await value(), "Then the fourth");
     await page.unrouteAll({ behavior: "wait" });
     await draft.fill("");
-    ok("a refused message and newer text stay in the draft");
+    ok("a refused message returns, and newer text stays in the draft");
 
     // While the client works, a message can wait for it or interrupt it.
     forget();

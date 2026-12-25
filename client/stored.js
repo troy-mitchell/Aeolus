@@ -85,6 +85,7 @@ export function stored(store) {
       if (store.get(key) === null) store.remove(OWNER + key);
     },
     watch: store.watch,
+    keys: store.keys,
     /** @param {Pick<State, "subjects" | "inbox" | "runs" | "deleted">} state */
     follow(state) {
       now = state;

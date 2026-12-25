@@ -2,6 +2,7 @@ import { coalesce, merge } from "./snapshot.js";
 
 /** @typedef {import("./snapshot.js").Snapshot} Snapshot */
 /** @typedef {import("./snapshot.js").State} State */
+/** @typedef {import("./commands.js").Receipt} Receipt */
 
 /**
  * Why a request failed. Only "rejected" is the daemon's answer to a command.
@@ -44,7 +45,12 @@ export class ConnectionError extends Error {
  * @property {(visible: (visible: boolean) => void, refresh: () => void) => () => void} visibility
  *
  * @typedef {object} Handlers
- * @property {(state: State) => unknown} render Also called on a heartbeat with the same state.
+ * @property {(state: State, receipts?: Record<string, Receipt>) => unknown} render
+ * Also called on a heartbeat with the same state. The state has the message of
+ * each of the `receipts`, which answer `requests`. Without any the daemon does
+ * not know those commands so far. An older daemon leaves them out.
+ * @property {() => string[]} [requests] The IDs of the commands that nobody
+ * has confirmed. Every snapshot is asked about them.
  * @property {(error?: ConnectionError) => void} offline The connection keeps retrying until close().
  * @property {() => void} logout The daemon refused the token. The connection is closed.
  * @property {() => void} [loading] The daemon accepted the token and is sending the first snapshot.
@@ -67,7 +73,7 @@ function asConnectionError(error) {
 export function connection(
   platform,
   token,
-  { render, offline, logout, loading },
+  { render, offline, logout, loading, requests },
 ) {
   const { origin, timers } = platform;
   /** @type {Snapshot | undefined} */
@@ -82,6 +88,8 @@ export function connection(
   let reconnect;
   /** @type {any} */
   let watch;
+  /** What the last read asked about. @type {string[]} */
+  let asked = [];
   let closed = false,
     hidden = false,
     pauses = 0,
@@ -96,7 +104,11 @@ export function connection(
     /** @type {Record<string, string>} */
     const headers = {};
     if (token) headers.Authorization = "Bearer " + token;
-    if (read) headers["X-Aeolus-Text-Refs"] = "1";
+    if (read) {
+      headers["X-Aeolus-Text-Refs"] = "1";
+      asked = [...(requests?.() ?? [])];
+      if (asked.length) headers["X-Aeolus-Requests"] = asked.join();
+    }
     if (body) {
       headers["Content-Type"] = "application/json";
       // A browser sets this itself and ignores ours. Native clients send none.
@@ -161,14 +173,19 @@ export function connection(
     if (closed || hidden) return;
     const started = pauses;
     try {
-      const response = await api(
-        "snapshot" + (snapshot ? "?since=" + snapshot.revision : ""),
-      );
-      if (closed) return;
-      if (typeof response?.revision !== "string" || !response.state)
-        throw new ConnectionError("unexpected", "Not a snapshot");
-      snapshot = merge(snapshot, response);
-      await render(snapshot.state);
+      let response;
+      // A command that left during the read can be in that state already, and
+      // nobody asked about it. Ask before anyone sees it twice.
+      do {
+        response = await api(
+          "snapshot" + (snapshot ? "?since=" + snapshot.revision : ""),
+        );
+        if (closed) return;
+        if (typeof response?.revision !== "string" || !response.state)
+          throw new ConnectionError("unexpected", "Not a snapshot");
+        snapshot = merge(snapshot, response);
+      } while (requests?.().some((id) => !asked.includes(id)));
+      await render(snapshot.state, response.receipts);
       // The initial HTTP read also authenticates the connection. Subscribe
       // after it succeeds and compare the first sequence to cover the gap.
       if (!closed && !hidden && !socket) connect();

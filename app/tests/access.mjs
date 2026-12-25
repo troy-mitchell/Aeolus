@@ -26,7 +26,12 @@ const step = (message) => console.log("ok", message);
 const unreachable = "Connection failed. Check the daemon and your network.";
 const lost = "Device access expired or was revoked. Enter your access token.";
 const mine = "aeolus.draft.main";
-const send = "aeolus.retry.mainstage/send";
+/** The messages to the console that nobody has confirmed. */
+const unsent = async (values) =>
+  Object.entries(await values).flatMap(([key, value]) => {
+    const [, id] = key.split("aeolus.message.main.");
+    return id ? [[id, JSON.parse(value).body.text]] : [];
+  });
 
 /** One browser profile. Its tabs share everything but the session storage. */
 async function profile(name, options = {}) {
@@ -427,14 +432,9 @@ async function devices(served, token) {
   assert.equal(await next.page.getByTestId(/^revoke-/).count(), 0);
   await next.capture("settings");
   // The other tab asks something. Its question must not cover the form.
-  await peer.page.evaluate(() =>
-    sessionStorage.setItem(
-      "aeolus.retry.mainstage/send",
-      JSON.stringify({ requestId: "0".repeat(32), data: { text: "Earlier" } }),
-    ),
-  );
   await peer.item("draft").fill("Later");
-  await peer.item("send").click();
+  await peer.settings();
+  await peer.item("sign-out").click();
   await peer.item("confirm").waitFor();
   await next.item("sign-out").click();
   await next.item("confirm").click();
@@ -657,27 +657,55 @@ async function drafts(served, token) {
     "a draft goes in the tabs that only show it and stays in one that wrote",
   );
 
-  // The answer to a send is lost, and so is the tab.
-  const once = "Recorded once";
-  const cut = await one.route("/v1/mainstage/send", async (route) => {
-    await route.fetch({ maxRetries: 2 });
-    await route.abort();
-  });
-  await one.item("draft").fill(once);
-  await one.item("send").click();
-  await one.text("Response not confirmed").waitFor();
-  const { requestId } = JSON.parse((await one.local())[send]);
-  await cut();
+  // The tab ends before anyone knows about its message. The daemon has the
+  // first of these and not the second one.
+  const row = (s, text) => s.item("entries").getByText(text, { exact: true });
+  const pending = (s) => s.page.getByTestId(/^entry-pending:/);
+  const recorded = async (text) =>
+    (await f.api()).entries.filter((e) => e.text === text).length;
+  for (const [text, arrives] of [
+    ["Recorded once", true],
+    ["Never arrived", false],
+  ]) {
+    const last = await open();
+    await last.route("/v1/snapshot", () => {});
+    const sent = Promise.withResolvers();
+    await last.route("/v1/mainstage/send", async (route) => {
+      if (arrives) await route.fetch({ maxRetries: 2 });
+      sent.resolve();
+      // The end of a page would let a request pass that is only held.
+      if (!arrives) await route.abort();
+    });
+    await last.item("draft").fill(text);
+    await last.item("send").click();
+    await shows(last, "");
+    await sent.promise;
+    const [[id, stored]] = await unsent(last.local());
+    assert.equal(stored, text);
+    await last.page.close();
+    // A tab that is open already leaves it alone.
+    await two.page.waitForTimeout(400);
+    await shows(two, "");
+    assert.equal(await pending(two).count(), 0);
+    assert.equal(await row(two, text).count(), Number(arrives));
+    assert.equal((await unsent(two.local())).length, 1);
+    // The next one asks the daemon, and the user if that knows nothing.
+    const next = await open();
+    await row(next, text).waitFor();
+    if (!arrives) {
+      const post = next.page.waitForRequest(/mainstage\/send/);
+      await next.item("action-again").click();
+      assert.equal((await post).postDataJSON().requestId, id);
+      await row(two, text).waitFor();
+    }
+    await pending(next).waitFor({ state: "detached" });
+    assert.equal(await row(next, text).count(), 1);
+    assert.deepEqual(await unsent(next.local()), []);
+    assert.equal(await recorded(text), 1);
+    await next.page.close();
+  }
   await one.page.close();
-  await shows(two, once);
-  const post = two.page.waitForRequest(/mainstage\/send/);
-  await two.item("send").click();
-  assert.equal((await post).postDataJSON().requestId, requestId);
-  await shows(two, "");
-  assert.equal((await two.local())[send], undefined);
-  const { entries } = await f.api();
-  assert.equal(entries.filter((e) => e.text === once).length, 1);
-  step("an unconfirmed send keeps its ID in another tab and runs once");
+  step("a message outlives its tab, keeps its ID and runs once");
 
   const data = database(f);
   long(data, "history", 60);
