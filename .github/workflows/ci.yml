@@ -76,11 +76,34 @@ jobs:
           EXPO_PUBLIC_AEOLUS_ADDRESS=1 node_modules/.bin/expo export \
             --platform web --output-dir "$out/app"
           cd ..
-          node app/tests/web.mjs "$out/gallery" "$out/screenshots"
-          node app/tests/access.mjs "$RUNNER_TEMP/aeolus-web/web" "$out/screenshots"
-          for scenario in settings activity conversation projects navigation float deletion archive sending keys; do
-            node "app/tests/$scenario.mjs" "$out/app" "$out/screenshots"
-          done
+          # One after the other they take about as long as the job may run, so
+          # three run side by side and the longest begins first. Each one prints
+          # its own output when it ends. All of them run, also after a failure.
+          scenario() {
+            local name=$1 status=0
+            mkdir -p "$out/screenshots/$name"
+            node "app/tests/$name.mjs" "$2" "$out/screenshots/$name" \
+              >"$out/$name.log" 2>&1 || status=$?
+            cat "$out/$name.log"
+            echo "$name: exit $status after $SECONDS s"
+            return "$status"
+          }
+          export -f scenario
+          export out
+          xargs -P 3 -L 1 bash -c 'scenario "$@"' - <<END
+          conversation $out/app
+          sending $out/app
+          archive $out/app
+          keys $out/app
+          float $out/app
+          navigation $out/app
+          projects $out/app
+          deletion $out/app
+          web $out/gallery
+          access $RUNNER_TEMP/aeolus-web/web
+          activity $out/app
+          settings $out/app
+          END
 
       - name: Prepare sandbox fixtures
         if: matrix.suite == 'Runtime'
