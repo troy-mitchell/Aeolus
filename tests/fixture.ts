@@ -245,6 +245,12 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
    result=response.isError&&input!=="retry-missing-session"?JSON.stringify({question:"Assignment unavailable"}):"Staged"
   }
  }
+ // Works until somebody stops it. A test on a slow machine can need it for a
+ // long time, and nothing may outlive the directory of the test.
+ if(input==="block"){
+  const end=Date.now()+600000
+  return setInterval(()=>{if(Date.now()>end||!fs.existsSync(process.env.HOME))process.exit(1)},500)
+ }
  setTimeout(()=>{
  log({type:"result",uuid,result,user_message_uuids:[uuid],usage:{output_tokens:5}})
  state("completed")
@@ -254,7 +260,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
     if(released(process.env.HOME+"/settle-preview"))clearInterval(gate)
    },50)
  }
- }, slow?1500:input==="block"?30000:30)
+ }, slow?1500:30)
 })
 `;
 // Tests that exercise only project work still need a configured console.
