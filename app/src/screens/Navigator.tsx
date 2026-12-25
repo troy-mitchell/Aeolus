@@ -26,8 +26,10 @@ import {
   Text,
   themed,
   touch,
+  useCovered,
   useDark,
   usePanels,
+  useShortcut,
 } from "../ui";
 import { line } from "../ui/platform";
 
@@ -144,6 +146,19 @@ export function Navigator() {
   );
 }
 
+/**
+ * Ctrl+K opens the search, as from the menu. A sheet above the caller keeps
+ * the keyboard to itself.
+ */
+export function useSearchKey() {
+  const { show } = useActions();
+  const covered = useCovered();
+  useShortcut("k", () => {
+    if (!covered) show("Search");
+    return !covered;
+  });
+}
+
 /** In the header if the docked panel can be hidden, otherwise in the panel. */
 export function SearchButton() {
   const { show } = useActions();
@@ -212,14 +227,14 @@ const SessionRow = memo(function SessionRow(props: {
   session: Session;
   low: boolean;
 }) {
-  const { drawer, open, show, state } = useActions();
+  const { drawer, peek, show, state } = useActions();
   const styles = useStyles();
   const { key, title, label, hint, current, notice, ...row } = props.session;
   const { archived, delegation, status, question, open: place } = row;
   function press() {
     if (archived !== undefined)
       return show("ArchivedConversation", { subject: place.id });
-    if (!question) return open(place.id, place.entry, place.visit);
+    if (!question) return peek(place.id, place.entry, place.visit);
     // It may have been answered since this row was drawn.
     const now = pending(state(), question);
     if (now) show("Decision", { id: now.id });

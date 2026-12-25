@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { connect, navigate, settled } from "./browser-client.mjs";
+import {
+  connect,
+  enter,
+  navigate,
+  openDrawer,
+  settled,
+} from "./browser-client.mjs";
 
 // Read real layouts with native scrolling and frames. Deadlines, snapshots
 // and receipts are controlled. A reply stays pending after its write.
@@ -189,22 +195,22 @@ export async function readingScenarios(browser, listen) {
       await page.getByTestId("search").fill("step 70");
       await page.getByTestId("result-notes-listed").click();
       await page.getByTestId("search").waitFor({ state: "detached" });
+      await enter(page);
       await unread("search result");
       await navigate(page, "main-link");
       lose = true;
-      await navigate(page, "notice-listed");
-      await row("listed").waitFor();
+      await openDrawer(page);
+      await page.getByTestId("notice-listed").click();
+      const float = page.getByTestId("float");
+      await float.getByTestId("entry-listed").waitFor();
+      const [, first] = await read("listed", "opened from the unread list");
+      // The lost response waits for another display and keeps its identity.
+      lose = false;
+      await enter(page);
       await settled(page);
       const { heading, left } = await place();
       assert(heading >= 0 && heading < 100, width + " heading " + heading);
       assert(left > 700);
-      const [, first] = await read("listed", "opened from the unread list");
-      // The lost response waits for another display and keeps its identity.
-      await page.getByTestId("more").click();
-      await page.getByTestId("action-new").waitFor();
-      await page.keyboard.press("Escape");
-      await page.getByTestId("action-new").waitFor({ state: "detached" });
-      lose = false;
       const [, second] = await read("listed", "retry");
       assert.equal(second, first);
 

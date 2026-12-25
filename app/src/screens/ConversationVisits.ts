@@ -97,7 +97,7 @@ export function useVisit(subject: string) {
 // Longer than any phone needs to lay out a conversation. The floating one that
 // goes too early shows an empty screen.
 const PATIENCE = 4000;
-/** Resolves once a conversation that is about to mount stands in its place. */
+/** Resolves once a conversation that is about to mount was seen in its place. */
 export function placed(store: Store, subject: string) {
   const waiting = remember(store).shared.get(subject)?.waiting;
   return new Promise<void>((resolve) => {
@@ -105,7 +105,8 @@ export function placed(store: Store, subject: string) {
     const done = () => {
       clearTimeout(timer);
       waiting.delete(done);
-      resolve();
+      // It has its place, but the next frame can still be drawn without it.
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
     };
     const timer = setTimeout(done, PATIENCE);
     waiting.add(done);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { connect, sheet, simulate } from "./browser-client.mjs";
+import { connect, enter, sheet, simulate } from "./browser-client.mjs";
 
 // Drive snapshots, responses and deadlines independently. The page has no
 // daemon, so no answer arrives before it is given.
@@ -142,6 +142,7 @@ async function reminders(browser, listen, width) {
   await eventually(() => writes.length, "the reminder is dismissed");
   assert.deepEqual(writes, ["inbox/w/read"]);
   await item("item-w").click();
+  await enter(page);
   await item("inbox").waitFor({ state: "detached" });
   assert.equal(await item("entry-ask").count(), 1);
   const full = item("entries").getByTestId("run-parent");
@@ -260,6 +261,9 @@ async function attempts(browser, listen, width) {
   await app.unfold();
   await line(card, update).waitFor();
   const head = () => card.getByRole("button", { name: /^Planner · / });
+  // On the console it opens the project, and there the details.
+  await head().click();
+  await enter(page);
   const press = () => head().click();
   await press();
   const d = sheet(page);

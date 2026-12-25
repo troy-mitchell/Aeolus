@@ -36,8 +36,8 @@ export function Conversation() {
   const styles = useStyles();
   const actions = useActions();
   const still = useReducedMotion();
-  const { above } = useRoom();
-  const { subject, entry, leaving } = usePlace();
+  const { subject, entry, leaving, floating } = usePlace();
+  const { above } = useRoom(floating);
   const { memory, shared, own, handed } = useVisit(subject);
   const { pages, reads, draft } = shared;
   const cursor = useRef<Cursor>(handed?.cursor ?? { focused: false });

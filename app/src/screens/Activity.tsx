@@ -24,6 +24,7 @@ import {
   touch,
   useTip,
 } from "../ui";
+import { useTurn } from "./RunCard";
 import { useRepaint } from "./RunCardLines";
 import { RunMark } from "./RunMark";
 
@@ -33,6 +34,7 @@ export function Activity() {
   const { show, drawer } = useActions();
   const work = useSession((s) => cards(s.state, s.page, s.subject).map(lean));
   const place = useSession((s) => s.page + s.subject);
+  const open = useTurn(useSession((s) => s.subject));
   // What waits is listed too, but the number is about work.
   const working = work.filter((c) => !c.waiting).length;
   const expiry = work.flatMap((c) => c.until ?? []);
@@ -67,7 +69,12 @@ export function Activity() {
           empty={<Empty icon="pulse" title={tr("No active work")} />}
         >
           {(card, i) => (
-            <WorkCard card={card} first={!i} heads={i === working} />
+            <WorkCard
+              card={card}
+              first={!i}
+              heads={i === working}
+              onOpen={open}
+            />
           )}
         </LiveRows>
       </ScrollView>
@@ -75,7 +82,8 @@ export function Activity() {
   );
 }
 
-// A press opens the attempt that the row shows. The rest of a run changes
+// A press opens the conversation of a turn, or the details of an attempt that
+// a row shows. The rest of a run changes
 // with every token and is in the row's text.
 type Card = ReturnType<typeof cards>[number];
 type Part = NonNullable<Card["workers"]>;
@@ -99,10 +107,10 @@ const WorkCard = memo(function WorkCard(props: {
   first: boolean;
   /** The first of those that wait. */
   heads: boolean;
+  onOpen: ReturnType<typeof useTurn>;
 }) {
   const styles = useStyles();
-  const { show } = useActions();
-  const { card } = props;
+  const { card, onOpen } = props;
   const { since, elapsed, children, earlier, workers, waiting } = card;
   return (
     <View
@@ -115,9 +123,10 @@ const WorkCard = memo(function WorkCard(props: {
         </Text>
       )}
       <Press
+        id={"activity-" + card.key}
         accessibilityRole="button"
         accessibilityLabel={card.label}
-        onPress={() => show("AttemptDetail", card.open)}
+        onPress={() => onOpen(card.open)}
         style={styles.line}
       >
         <AgentMark agent={card.actor} size={17} />

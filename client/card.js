@@ -35,6 +35,19 @@ import { excerpt, number, tr } from "./text.js";
  * @typedef {{ run: string, attempt?: string }} Target
  */
 /**
+ * The conversation that a press on a turn leads to. Nothing if the turn stands
+ * in its own conversation, where the press opens its details instead.
+ * @param {State} state
+ * @param {string} here The conversation that shows the turn
+ * @param {Target} target
+ * @returns {string | undefined}
+ */
+export function leads(state, here, { run }) {
+  const subject = state.runs.find((r) => r.id === run)?.subject;
+  return subject === here ? undefined : subject;
+}
+
+/**
  * A line that keeps its place in the card. It has no text while there is
  * nothing to say, and the client keeps its room.
  * @typedef {object} CardLine

@@ -52,12 +52,14 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   of unchanged parts between two of them, so a client redraws only the rest.
 - Change a color in `theme.js` and in `app/public/page.css` together.
 - An open conversation takes its rows from `transcript.js` and its composer
-  from `compose.js`. `navigation.js` describes what surrounds it and counts what
-  waits for the user in `outstanding`, the only place that does. `trail.js`
-  names each place and the way back. `position.js` decides where it opens and
-  what is new there. Take both from it and keep no second memory. `draft.js`
-  owns the text of a composer and its way to the daemon. Keep one object for
-  each conversation, because two composers can show it and only one may write.
+  from `compose.js`. `navigation.js` describes what surrounds it and counts
+  what waits for the user in `outstanding`, the only place that does.
+  `trail.js` names each place and the way back, and `floats` in it decides
+  which conversation opens above the console. `leads` in `card.js` decides
+  where a press on a turn goes. `position.js` decides where a conversation
+  opens and what is new there. Take both from it and keep no second memory. `draft.js` owns
+  the text of a composer and its way to the daemon. Keep one object for each
+  conversation, because two composers can show it and only one may write.
   Submit every request through `commands.js`, which repeats an unconfirmed one
   under its own ID. Only `move()` in `archive.js` does not, because the receipt
   of a lost request would answer a later press for the same change.

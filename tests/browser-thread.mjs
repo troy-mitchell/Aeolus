@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import {
   connect,
+  enter,
   navigate,
+  openDrawer,
   opened,
   overflowing,
   settled,
@@ -683,7 +685,7 @@ async function reading(test) {
   else assert.equal(await time.count(), 0, name("time"));
   assert.deepEqual(await row.boundingBox(), before, name("hover"));
 
-  // A press unfolds the turn. The end of a selection is none.
+  // A press opens the project of the reply. The end of a selection is none.
   const excerpt = item("entries").getByText("Focus now returns");
   const fold = item("fold-keys-request");
   const expanded = () => fold.getAttribute("aria-expanded");
@@ -698,13 +700,17 @@ async function reading(test) {
   await page.mouse.up();
   await frames();
   assert.match(await page.evaluate(() => String(getSelection())), /ocus no/);
-  assert.equal(await expanded(), "false", name("selected excerpt"));
+  const float = item("float");
+  assert.equal(await float.count(), 0, name("selected excerpt"));
   await excerpt.click();
-  await frames();
-  assert.equal(await expanded(), "true");
+  await float.getByText("Focus now returns").waitFor();
+  await page.keyboard.press("Escape");
+  await float.waitFor({ state: "detached" });
+  assert.equal(await expanded(), "false");
   // The button stays, and with it the focus and the keyboard.
   for (const [key, state] of [
-    ["Enter", "false"],
+    ["Enter", "true"],
+    ["Space", "false"],
     ["Space", "true"],
     ["Space", "false"],
   ]) {
@@ -724,6 +730,7 @@ async function reading(test) {
   }
   // The name beside the arrow leads to the message in its project.
   await item("entry-keys-request").getByRole("link").click();
+  await enter(page);
   await page
     .getByRole("heading", { name: "Keyboard navigation", exact: true })
     .first()
@@ -795,7 +802,8 @@ async function deciding(test) {
     .waitFor();
   assert.deepEqual(posts, []);
   await item("open-conversation").click();
-  await dialog.waitFor({ state: "detached" });
+  await item("answer-send").waitFor({ state: "detached" });
+  await enter(page);
   await page
     .getByRole("heading", { name: "Offline cache", exact: true })
     .first()
@@ -825,15 +833,20 @@ async function deciding(test) {
   await page.getByRole("dialog").waitFor({ state: "detached" });
 }
 
-/** A drawer in front of a reply that was opened to be read. */
+/** A drawer in front of a reply that nobody has read yet. */
 async function covered(test) {
-  const { page, posts, item } = test;
+  const { page, state, posts, item, publish } = test;
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 320, height: 640 });
   await page.clock.install();
-  await navigate(page, "notice-webhook");
-  await item("projects").click();
+  // It is unread only once the drawer is open. Until then time goes on.
+  const notice = state.inbox.pop();
+  await publish();
+  await navigate(page, "subject-schema");
+  await openDrawer(page);
   await item("settings-link").waitFor();
+  await publish(() => state.inbox.push(notice));
+  await item("notice-webhook").waitFor();
   assert.deepEqual(await overflowing(page), [], "320 drawer");
   // Each step runs only the timers that the one before has started.
   const pass = async () => {

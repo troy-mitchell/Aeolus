@@ -152,6 +152,7 @@ export async function linkedReading(f, listen, token, phone) {
       await phone.tap("notice-" + second);
       await f.until((s) => s.inbox.length === 0);
       await phone.byText("ok from phone");
+      await phone.tap("close");
       await phone.tap("projects");
       await phone.byId("panel-left");
       await cleared(second);

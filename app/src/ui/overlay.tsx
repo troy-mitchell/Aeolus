@@ -85,13 +85,7 @@ const margin = 8;
 const layers = store<Layer[]>([]);
 /** What a toast offers beside its text, for example "Undo". */
 type Offer = { label: string; run: () => void };
-/** `above` everything of a sheet, or `under` the heading of a floating one. */
-type Message = {
-  text: string;
-  above: boolean;
-  under?: Corner;
-  offer?: Offer;
-};
+type Message = { text: string; offer?: Offer };
 const messages = store<Message | undefined>(undefined);
 /** Where the content of the floating sheet begins. */
 type Corner = { top: number; left: number };
@@ -217,17 +211,16 @@ export function Answers(props: {
  * heading and the composer of a floating one. With an `offer` it stays
  * longer. The same must be possible elsewhere.
  */
-export function toast(text: string, offer?: Offer) {
+export const toast = (text: string, offer?: Offer) =>
+  messages.set({ text, offer });
+
+/** `above` everything of a sheet, or `under` the heading of a floating one. */
+function clear(): { above: boolean; under?: Corner } {
   const front = layers
     .get()
     .filter((l) => !l.leaving)
     .at(-1);
-  messages.set({
-    text,
-    above: !!front,
-    under: front?.float && corner,
-    offer,
-  });
+  return { above: !!front, under: front?.float && corner };
 }
 
 /** Take back every question and message, for example after signing out. */
@@ -652,11 +645,12 @@ function Toast() {
     messages.get,
     messages.get,
   );
-  const [shown, setShown] = useState(message);
+  const [shown, setShown] = useState<Message & ReturnType<typeof clear>>();
   const at = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!message) return move(at, 0, "leave", () => setShown(undefined));
-    setShown(message);
+    // What closes with the same change is no longer in the way by now.
+    setShown({ ...message, ...clear() });
     move(at, 1, "enter");
     AccessibilityInfo.announceForAccessibility(message.text);
     const timer = setTimeout(

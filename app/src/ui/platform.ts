@@ -75,6 +75,11 @@ export const tabKeys: ViewProps = {};
  * above them. In the field Enter presses the first row.
  */
 export const rowKeys: ViewProps = {};
+/**
+ * Leaves the focus where it is. The app never takes it from a field for a
+ * button.
+ */
+export const unfocusing: PressableProps = {};
 /** The area around a sheet or a drawer. A press there closes it. */
 export const veil: PressableProps = {};
 /**

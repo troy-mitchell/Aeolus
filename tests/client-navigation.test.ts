@@ -237,6 +237,11 @@ test("the panel, its button and the window count the same things", (t) => {
     "Projects, 1 needs you, 1 unread",
     count,
   ]);
+  // Inside a project the way back counts the same.
+  assert.deepEqual(web.panelButton(both, true), {
+    label: "Back, 1 needs you, 1 unread",
+    badge: count,
+  });
   const many = (needs: number, unread: number) =>
     snapshot({
       inbox: Array.from({ length: needs + unread }, (_, i) =>
@@ -288,6 +293,7 @@ test("the header and the menu describe the open conversation", () => {
     hint: "/work/two",
     configurable: true,
     working: false,
+    turn: undefined,
   });
   // The mark on the activity button. The console shows the work of all.
   const busy = snapshot({ runs: [run("one")] });
@@ -298,6 +304,13 @@ test("the header and the menu describe the open conversation", () => {
     [true, false, true],
   );
   assert.equal(working("inbox", "one"), false);
+  // Beside its name a project shows its own turn, and the console none.
+  const turn = (state: any, id: string) => web.header(state, "chat", id).turn;
+  assert.deepEqual(turn(busy, "one"), { mark: "running", label: "Running" });
+  assert.equal(turn(busy, "two"), undefined);
+  assert.equal(turn(busy, "main"), undefined);
+  const waits = snapshot({ runs: [run("one", { status: "waiting" })] });
+  assert.equal(turn(waits, "one").mark, "waiting");
   for (const [page, id, title] of [
     ["chat", "main", "Console"],
     ["inbox", "two", "Inbox"],
@@ -309,6 +322,7 @@ test("the header and the menu describe the open conversation", () => {
       hint: title,
       configurable: false,
       working: false,
+      turn: undefined,
     });
   const keys = (state: any, page: string, id: string) =>
     web.menu(state, page, id).map((g: any) => g.rows.map((r: any) => r.key));

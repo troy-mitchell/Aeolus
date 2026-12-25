@@ -86,6 +86,8 @@ import { date, excerpt, tr } from "./text.js";
  * @property {string} key That of its last reply, else of its work.
  * @property {string} [run] Its work, if there is no reply.
  * @property {{ key: string | null | undefined, label: string }} turn
+ * @property {Place} [open] Its conversation, at the reply. Without one the
+ *   line unfolds the turn like its request.
  * @property {import("./progress.js").Mark} [mark]
  * @property {string} name
  * @property {string} [word] Its state, unless the text says it.
@@ -269,11 +271,12 @@ function row(state, id, e, key) {
 /**
  * The rows of a folded turn on two lines, or on one if nothing came of it yet.
  * @param {State} state
+ * @param {string} id The conversation that shows it
  * @param {string | null | undefined} turn
  * @param {(Message | Previous | Progress | Working)[]} rows
  * @returns {Item[]}
  */
-function fold(state, turn, rows) {
+function fold(state, id, turn, rows) {
   const first = rows[0]?.kind === "message" ? rows[0] : undefined;
   const rest = first ? rows.slice(1) : rows;
   const written = rest.flatMap((r) => (r.kind === "message" ? r : []));
@@ -294,6 +297,10 @@ function fold(state, turn, rows) {
   const word = told ? undefined : head?.word;
   const name = head?.agent ?? reply?.name ?? "";
   const unread = written.find((r) => r.unread)?.unread;
+  const { link, source } = reply?.entry ?? {};
+  const place = link
+    ? { id: link, entry: source }
+    : run && { id: run.subject, entry: undefined };
   return [
     ...(first ? [first] : []),
     {
@@ -301,6 +308,7 @@ function fold(state, turn, rows) {
       key: reply?.key ?? work?.key ?? "",
       run: reply ? undefined : run?.id,
       turn: { key: turn, label: tr("Expand turn") },
+      open: place && place.id !== id ? place : undefined,
       mark: head?.mark,
       name,
       word,
@@ -494,7 +502,7 @@ export function transcript() {
         id,
         all.slice(-limit),
       )) {
-        const shown = folded ? fold(state, turn, items) : items;
+        const shown = folded ? fold(state, id, turn, items) : items;
         // A folded turn is one thing to look at, from its request on.
         let line = -1;
         items.forEach(({ kind, key }, i) => {

@@ -12,7 +12,7 @@ export function Origin(props: {
   children: ReactNode;
 }) {
   const styles = useStyles();
-  const { open } = useActions();
+  const { peek } = useActions();
   const place = props.open;
   return (
     <View style={styles.line}>
@@ -24,7 +24,7 @@ export function Origin(props: {
             kind="quiet"
             icon="link"
             label={tr("Open conversation")}
-            onPress={() => open(place.id, place.entry, place.visit)}
+            onPress={() => peek(place.id, place.entry, place.visit)}
           />
         </View>
       )}

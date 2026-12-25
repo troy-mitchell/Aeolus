@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -17,44 +18,41 @@ import { Activity } from "./screens/Activity";
 import { ArchivedConversation } from "./screens/ArchivedConversation";
 import { AttemptDetail } from "./screens/AttemptDetail";
 import { Conversation } from "./screens/Conversation";
+import { ConversationName } from "./screens/ConversationName";
 import { ConversationSettings } from "./screens/ConversationSettings";
 import { Decision } from "./screens/Decision";
 import { DeleteConversation } from "./screens/DeleteConversation";
+import { Float } from "./screens/Float";
 import { History } from "./screens/History";
 import { Inbox } from "./screens/Inbox";
 import { JobMessage } from "./screens/JobMessage";
-import { Navigator, SearchButton } from "./screens/Navigator";
+import { Navigator, SearchButton, useSearchKey } from "./screens/Navigator";
 import { NewProject } from "./screens/NewProject";
 import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { Usage } from "./screens/Usage";
 import { UsageStrip } from "./screens/UsageStrip";
 import {
+  Still,
   useActions,
   useSession,
   type OpenSheet,
   type Page,
   type Sheets,
+  type View as Session,
 } from "./session";
 import {
-  bar,
   fold,
-  Icon,
   IconButton,
   MenuPlace,
   PanelButton,
   Panels,
-  Press,
-  radius,
   Resumed,
-  Text,
   themed,
   useBack,
-  useCovered,
+  useFloating,
   usePanels,
   useReducedMotion,
-  useShortcut,
-  useTip,
 } from "./ui";
 import { move, stands } from "./ui/motion";
 import { useWindowTitle } from "./trail";
@@ -79,7 +77,7 @@ const sheets: {
   Usage,
 };
 
-/** Header, side panels, the current page and the open sheets. */
+/** Header, side panels, the current page, what floats and the open sheets. */
 export function Shell() {
   const { docked } = usePanels().left;
   const place = useShown(!docked);
@@ -91,17 +89,21 @@ export function Shell() {
     useSession((s) => s.returns),
     actions.back,
   );
-  // As in the menu. A sheet keeps the keyboard to itself.
-  const covered = useCovered();
-  useShortcut("k", () => {
-    if (!covered) actions.show("Search");
-    return !covered;
-  });
+  const float = useSession((s) => s.float);
+  const floating = useFloating();
+  const still = useBelow(floating);
+  useSearchKey();
   const Screen = place.page === "chat" ? Conversation : pages[place.page];
   return (
     <Panels
       left={<Navigator />}
-      right={chat && <Activity />}
+      right={
+        chat && (
+          <Still still={still}>
+            <Activity />
+          </Still>
+        )
+      }
       names={{ left: tr("Projects"), right: tr("Activity") }}
       open={drawer}
       onOpen={actions.drawer}
@@ -114,16 +116,37 @@ export function Shell() {
               key={place.page === "chat" ? "chat/" + place.subject : place.page}
               aside={docked ? 0 : place.returned ? -SHIFT : SHIFT}
               leaving={place.leaving}
+              below={floating}
             >
-              <Screen />
+              <Still still={still}>
+                <Screen />
+              </Still>
             </Entering>
           </Resumed.Provider>
         </Shown.Provider>
       </Main>
+      {float && <Float {...float} />}
       {open.map((sheet) => (
         <OpenedSheet key={sheet.key} sheet={sheet} />
       ))}
     </Panels>
+  );
+}
+
+/**
+ * What is below a floating project stands still until that is out of sight.
+ * Otherwise each snapshot would lay out a long console that nobody can use,
+ * and closing would wait for it. A link to one of its messages ends this at
+ * once.
+ */
+function useBelow(floating: boolean) {
+  return useCallback(
+    (next: Session, shown: Session) =>
+      !!next.float ||
+      (floating &&
+        next.subject === shown.subject &&
+        next.entry === shown.entry),
+    [floating],
   );
 }
 
@@ -180,17 +203,20 @@ function useShown(waits: boolean): Shown {
 }
 
 /**
- * Brings a screen in, except the first one. One that leaves only turns pale,
- * so that there is always something behind the drawer that closes.
+ * Brings a screen in, except the first one and one that floated until now. One
+ * that leaves only turns pale, so that there is always something behind the
+ * drawer that closes.
  */
 function Entering(props: {
   /** Where it comes from, in points to the right. */
   aside: number;
   leaving: boolean;
+  /** Something floats above it. */
+  below: boolean;
   children: ReactNode;
 }) {
-  const { aside, leaving } = props;
-  const rest = useRef(started === false || stands()).current;
+  const { aside, leaving, below } = props;
+  const rest = useRef(!started || below || stands()).current;
   const place = useRef(new Animated.Value(rest ? 0 : aside)).current;
   const opacity = useRef(new Animated.Value(rest ? 1 : DIM)).current;
   useEffect(() => {
@@ -242,23 +268,30 @@ function Header() {
   const insets = useSafeAreaInsets();
   const panels = usePanels();
   const actions = useActions();
-  const online = useSession((s) => s.online);
   const page = useSession((s) => s.page);
   const subject = useSession((s) => s.subject);
-  const { title, hint, crumb, configurable, working } = useSession((s) =>
-    header(s.state, s.page, s.subject),
-  );
-  const projects = useSession((s) => panelButton(s.state));
-  const status = online ? tr("Connected") : tr("Offline");
+  const working = useSession((s) => header(s.state, s.page, s.subject).working);
+  const away = page !== "chat" || subject !== "main";
+  const projects = useSession((s) => panelButton(s.state, away));
+  // What waits elsewhere. A page of its own says it itself.
+  const badge =
+    page === "chat" && projects.badge
+      ? {
+          text: projects.badge.text,
+          tone: projects.badge.urgent ? ("amber" as const) : ("muted" as const),
+        }
+      : undefined;
   useWindowTitle(useSession((s) => windowTitle(s.state, s.page, s.subject)));
   return (
     <View style={[styles.header, { paddingTop: insets.top }]}>
-      {/* A page is a step aside. Beside the panel nothing has gone away. */}
-      {page !== "chat" && !panels.left.docked ? (
+      {/* All else is a step from the console. Beside the list of projects
+          nothing has gone away. */}
+      {away && !panels.left.docked ? (
         <IconButton
           id="back"
-          label={tr("Back")}
+          label={page === "chat" ? projects.label : tr("Back")}
           icon="back"
+          badge={badge}
           onPress={actions.back}
         />
       ) : (
@@ -267,51 +300,12 @@ function Header() {
           id="projects"
           label={projects.label}
           icon="menu"
-          badge={
-            projects.badge && {
-              text: projects.badge.text,
-              tone: projects.badge.urgent ? "amber" : "muted",
-            }
-          }
+          badge={badge}
           onDrawer={() => actions.drawer("left")}
         />
       )}
       <View style={[styles.names, panels.left.shown && styles.aside]}>
-        <View {...useTip(hint)} style={styles.name}>
-          {configurable && (
-            <Press
-              id="conversation"
-              tip={tr("Conversation settings")}
-              accessibilityRole="button"
-              accessibilityLabel={tr("Conversation settings")}
-              onPress={() => actions.show("ConversationSettings", { subject })}
-              style={styles.button}
-            />
-          )}
-          <View pointerEvents="none" style={styles.line}>
-            <Text
-              testID="title"
-              kind="title"
-              lines={1}
-              maxFontSizeMultiplier={1.6}
-              style={styles.title}
-            >
-              {title}
-            </Text>
-            {configurable && <Icon name="down" size={14} tone="muted" />}
-          </View>
-          <Text
-            testID="status"
-            kind="small"
-            tone={online ? "muted" : "red"}
-            lines={1}
-            maxFontSizeMultiplier={1.6}
-            accessibilityLiveRegion="polite"
-            style={styles.status}
-          >
-            {online ? (crumb ?? status) : status}
-          </Text>
-        </View>
+        <ConversationName page={page} subject={subject} />
       </View>
       {page === "chat" && subject === "main" && <UsageStrip />}
       {/* The panel has it while it is a drawer, and always in the app. */}
@@ -351,22 +345,4 @@ const useStyles = themed(() => ({
   },
   names: { flex: 1, minWidth: 0, alignItems: "flex-start" },
   aside: { paddingLeft: 9 },
-  name: {
-    minHeight: bar,
-    maxWidth: "100%",
-    justifyContent: "center",
-    paddingHorizontal: 6,
-  },
-  // Below the text, so that a message about the connection stays one.
-  button: {
-    position: "absolute",
-    top: 4,
-    bottom: 4,
-    left: 0,
-    right: 0,
-    borderRadius: radius.control,
-  },
-  line: { flexDirection: "row", alignItems: "center", gap: 5 },
-  title: { flexShrink: 1, fontSize: 16, lineHeight: 21 },
-  status: { pointerEvents: "none" },
 }));

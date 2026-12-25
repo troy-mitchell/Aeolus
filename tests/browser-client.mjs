@@ -9,26 +9,76 @@ export async function connect(page, listen, token) {
 }
 
 /**
- * Open the project drawer of a narrow page. The header of the inbox or the
- * settings has the way back in its place.
+ * Open the list of projects where it is a drawer or hidden. On a narrow page
+ * only the console has a button for it. A finger draws it in anywhere, and a
+ * mouse goes back first.
  */
 export async function openDrawer(page) {
-  const [drawer, back] = ["projects", "back"].map((id) => page.getByTestId(id));
+  const [panel, button, back] = ["panel-left", "projects", "back"].map((id) =>
+    page.getByTestId(id),
+  );
   await page.getByTestId("title").waitFor();
-  for (let i = 0; i < 9 && (await back.isVisible()); i++) {
+  const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
+  for (let i = 0; !touch && i < 9 && (await back.isVisible()); i++) {
     await back.click();
     await page.waitForTimeout(50);
   }
-  if (await drawer.isVisible()) await drawer.click();
+  if (await button.isVisible()) await button.click();
+  else if (await back.isVisible()) {
+    // Something that goes away or scrolls under the finger ends the gesture.
+    await page.getByTestId("leaving").waitFor({ state: "detached" });
+    await panel.waitFor({ state: "hidden" });
+    if (await page.getByTestId("entries").count()) await settled(page);
+    await swipe(page, [10, 320], [250, 0]);
+  }
+  await panel.waitFor();
+}
+
+/**
+ * Draw a finger across the page, for example from its left edge, which opens
+ * the drawer anywhere.
+ */
+export async function swipe(page, [x, y], [dx, dy]) {
+  const client = await page.context().newCDPSession(page);
+  const touch = (type, part) =>
+    client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints:
+        part === undefined ? [] : [{ x: x + dx * part, y: y + dy * part }],
+    });
+  await touch("touchStart", 0);
+  for (let i = 1; i <= 12; i++) await touch("touchMove", i / 12);
+  await touch("touchEnd");
+  await client.detach();
+}
+
+/**
+ * Go from a project that floats above the console into the full one. With a
+ * `title` it waits until that project floats or has the page already.
+ */
+export async function enter(page, title) {
+  const names = (title) =>
+    ["float-title", "title"].some(
+      (id) =>
+        document.querySelector(`[data-testid="${id}"]`)?.textContent === title,
+    );
+  if (title !== undefined) await page.waitForFunction(names, title);
+  const name = page.getByTestId("float-title");
+  if (!(await name.count())) return;
+  if (title !== undefined && (await name.textContent()) !== title) return;
+  await page.getByTestId("expand").click();
+  await page.getByTestId("float").waitFor({ state: "detached" });
 }
 
 /**
  * Press an entry of the left panel by its test ID, such as "main-link",
- * "subject-ID" or "notice-ID". The panel is a drawer on a narrow page.
+ * "subject-ID" or "notice-ID", and go into what it opens. The panel is a
+ * drawer on a narrow page.
  */
 export async function navigate(page, id) {
   await openDrawer(page);
   await page.getByTestId("panel-left").getByTestId(id).click();
+  await enter(page);
   // The last place stays until the drawer is out of the way.
   await page.getByTestId("leaving").waitFor({ state: "detached" });
 }

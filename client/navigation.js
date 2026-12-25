@@ -6,6 +6,7 @@ import { marks, supported } from "./delegation.js";
 import { deletable } from "./deletion.js";
 import { summary } from "./markdown.js";
 import {
+  active,
   agentName,
   attention,
   backgroundCommands,
@@ -123,18 +124,20 @@ export function outstanding(state) {
 }
 
 /**
- * The button that opens the project panel while it is out of sight. The label
- * says what the badge counts. `urgent` means that a decision is among it.
+ * The button on the way to the project list while that is out of sight: the one
+ * that opens it or, inside a project, the one that goes `back`. The label says
+ * what the badge counts. `urgent` means that a decision is among it.
  * @param {State} state
+ * @param {boolean} [back]
  * @returns {{ label: string, badge?: { text: string, urgent: boolean } }}
  */
-export function panelButton(state) {
+export function panelButton(state, back) {
   const { needs, unread, brief } = outstanding(state);
   /** @param {string} text @param {number} count */
   const counted = (text, count) => text.replace("{count}", () => number(count));
   return {
     label: [
-      tr("Projects"),
+      back ? tr("Back") : tr("Projects"),
       needs &&
         counted(
           needs === 1 ? tr("{count} needs you") : tr("{count} need you"),
@@ -164,10 +167,17 @@ export function windowTitle(state, page, id) {
   return { title: brief ? `(${brief}) ${name}` : name, waits: !!brief };
 }
 
-/** @param {State} state @param {string} page @param {string} id */
+/**
+ * What names the open place. `turn` is the state of the turn that a project
+ * has not finished.
+ * @param {State} state
+ * @param {string} page
+ * @param {string} id
+ */
 export function header(state, page, id) {
   const subject =
     page === "chat" ? state.subjects.find((s) => s.id === id) : undefined;
+  const run = subject && active(state, id);
   const name =
     page === "chat"
       ? title(state, id)
@@ -180,6 +190,7 @@ export function header(state, page, id) {
     hint: subject?.cwd || name,
     configurable: !!subject && supported(state),
     working: page === "chat" && running(state, id).length > 0,
+    turn: run && { mark: mark(run), label: status(run) },
   };
 }
 

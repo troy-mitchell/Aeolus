@@ -30,7 +30,7 @@ const kept = "aeolus.project";
 /** Start a project with its first message. */
 export function NewProject({ close }: { close: () => void }) {
   const styles = useStyles();
-  const { drafts, open, state, submit } = useActions();
+  const { drafts, peek, state, submit } = useActions();
   const { docked } = usePanels().left;
   const [known] = useState(() => directories(state()));
   const form = useSession((s) => projectForm(s.state));
@@ -98,7 +98,7 @@ export function NewProject({ close }: { close: () => void }) {
     if (!receipt?.subjectId) return;
     drafts.remove(kept);
     close();
-    open(receipt.subjectId);
+    peek(receipt.subjectId);
   }
   const architect = form.architects.find((a) => a.value === values.architect);
   return (

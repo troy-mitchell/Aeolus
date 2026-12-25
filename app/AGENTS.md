@@ -106,6 +106,8 @@ Import them from `src/ui`. The comments there describe the properties.
   `useCovered()` counts only what is above the caller, so a floating screen is
   covered by a question and not by itself. A `toast` can carry one action, such
   as **Undo**. It disappears by itself, so the same must be possible elsewhere.
+  Its position depends on what is open once it is drawn, so close a sheet and
+  send the message in any order.
 - Layout: `themed()` creates a `useStyles` hook from the theme's colors.
   `side`, `touch`, `bar`, `column` and `radius` are the shared sizes.
   `useBottom()` is the free room below, with or without the keyboard.
@@ -121,6 +123,8 @@ Import them from `src/ui`. The comments there describe the properties.
 - `PanelButton` opens and closes a side panel, as a drawer or beside the
   content. `usePanels()` tells which of the two it is and whether it is shown.
 - `useShortcut(key, run)` answers Ctrl or Command with a key in a browser.
+- An `IconButton` with `keepsFocus` leaves the focus in a field, for a press
+  after which the user goes on writing.
 
 Take colors from `themed` or `useColors`, never a literal. Give anything a
 finger hits 44 points and never a fixed height, because text grows with the
@@ -159,8 +163,10 @@ Android differs from a browser where no scenario in Chromium shows it:
   the session. The session already names the next one while a screen leaves.
   One whose conversation is no longer in the snapshot leaves at once, because
   it has nothing to show and its reader's place is written on leaving.
-- `useActions()` returns functions that never change. `open(subject, entry?)`,
-  `go(page)`, `back()`, `show(sheet, params)` and `drawer(side)` navigate. The
+- `useActions()` returns functions that never change. `peek(subject, entry?)`,
+  `go(page)`, `back()`, `show(sheet, params)` and `drawer(side)` navigate. Every
+  press that leads to a conversation calls `peek()`, which decides whether it
+  [floats](#floating-conversation). `open()` always changes the place. The
   way back is in `client/trail.js`, and in a browser `src/trail.web.ts` puts it
   into the browser's own history. The same file sets the title and the icon of
   the window. Something that covers the screen or the page
@@ -175,7 +181,8 @@ Android differs from a browser where no scenario in Chromium shows it:
   it, and replaces an unconfirmed request of the same path.
   `api(path)` reads and rejects with a `ConnectionError`.
   `archive(subject)` and `restore(subject, show?)` move a conversation, say what
-  happened and know which one this client is moving.
+  happened and know which one this client is moving. Restoring shows it with
+  `peek()`, as any press does.
   `drafts` stores text for the connected daemon and survives the process, in a
   browser if it may outlive the tab, until the daemon reports its conversation
   as deleted. Follow a draft with `drafts.watch`, because another tab can send or
@@ -197,6 +204,28 @@ because the card of the turn takes its place. `WorkCard` connects it to
 one row. `useWatching` lets the conversation ask the daemon only while such a
 row is on the screen. The cases `consoleTurn` and `consoleReads` measure the
 block and count the requests.
+
+## Floating conversation
+
+`src/screens/Float.tsx` shows a project above the console. `floats` in
+`client/trail.js` decides when, and `peek()` in the session asks it. A screen
+never decides that itself. `useTurn()` is the rule for a press on a turn, which
+opens its conversation or, inside that, its details. `float` in the session
+holds what floats. `expand()` makes it the place and `land()` closes it.
+
+- It mounts the same `Conversation` as the page. `floating` in `usePlace()` says
+  so, for what depends on the width of the window. A test ID can then be there
+  twice, so a scenario looks for it inside `float`.
+- `Still` stops everything inside it from reading the session. The page and the
+  activity panel stand still while a project floats, and the project stands
+  still while it closes. What goes on by itself, such as the reader of
+  `/v1/live`, asks `useFloating()`.
+- The body is drawn after the first painted frame, at once and not deferred.
+  The lists animate with JavaScript in a browser, and each of those frames would
+  start a deferred drawing over.
+- `expand()` mounts the page below the project that still floats. `placed()`
+  resolves once the page was painted in its place, and only then the project
+  goes.
 
 ## Conversation list
 
@@ -290,16 +319,17 @@ that way. The others operate the phone's form and need the export with
 settings, `tests/activity.mjs` the activity, history and usage and
 `tests/projects.mjs` the project drawer, the inbox, questions and the search,
 `tests/navigation.mjs` the header with what waits, the way back and the
-browser's history, `tests/deletion.mjs` deleting conversations on two devices
-and `tests/archive.mjs` archiving and restoring them. Both use
-`tests/device.mjs`, a browser that signs in, moves around and reads what it
-stores.
+browser's history, `tests/float.mjs` a project above the console,
+`tests/deletion.mjs` deleting conversations on two devices and
+`tests/archive.mjs` archiving and restoring them. Both use `tests/device.mjs`,
+a browser that signs in, moves around and reads what it stores.
 `tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
-with a release build. Check gestures, the keyboard and the system bars on a
-device. The optional [linkedReading case](../docs/development/testing.md#mobile-client)
-checks read receipts with a browser and the TUI on the same fixture daemon.
-Run it alone on a test emulator.
+with a release build. Its `floating` case opens a project above the console.
+Check gestures, the keyboard and the system bars on a device. The optional
+[linkedReading case](../docs/development/testing.md#mobile-client) checks read
+receipts with a browser and the TUI on the same fixture daemon. Run it alone on
+a test emulator.
 
 `uiautomator` finds nothing on a screen that changes every second. Set the
 global `transition_animation_scale` to 0, which is Android's reduced motion,

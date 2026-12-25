@@ -69,9 +69,9 @@ export function Composer(props: {
 }) {
   const styles = useStyles();
   const bottom = useBottom();
-  const { below } = useRoom();
   const frame = useFrame();
-  const { subject } = usePlace();
+  const { subject, floating } = usePlace();
+  const { below } = useRoom(floating);
   const now = useSession((s) => compose(s.state, subject, s.online));
   const online = useSession((s) => s.online);
   const { state, perform, show, toast } = useActions();

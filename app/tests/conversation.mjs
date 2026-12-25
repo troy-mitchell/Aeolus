@@ -17,7 +17,7 @@ import {
   reply,
   turn,
 } from "./conversation-data.mjs";
-import { settled as shown } from "../../tests/browser-client.mjs";
+import { enter, settled as shown, swipe } from "../../tests/browser-client.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots, only] = process.argv.slice(2);
@@ -536,6 +536,7 @@ const cases = {
     const id = "notes";
     await item("projects").click();
     await page.getByRole("button", { name: "Field notes" }).click();
+    await enter(page, "Field notes");
     await ui.settled();
     await page.getByText("Reply notes999 ends here.").waitFor();
     const { left, rows } = await place();
@@ -674,16 +675,26 @@ const cases = {
     });
     for (let i = 0; i < 2; i++)
       await still(middle, "a fold in the middle", () => item(middle).click());
-    // The excerpt of the reply unfolds as well. Then the reply is what stays.
-    const entry = middle.replace("fold-ask", "entry-reply");
-    await still(entry, "a press on the text", () =>
-      item(entry).getByText("begins here").click(),
-    );
-    await page.getByText(`Reply ${entry.slice(12)} begins here.`).waitFor();
     ok("the pressed row stays while its turn unfolds and folds");
 
-    // The turn survives a visit to another conversation, with its place.
+    // The excerpt of the reply opens the project there. The turn stays folded.
     const before = await ui.top(middle);
+    const name = middle.replace("fold-ask-", "");
+    await item("open-reply-" + name).click();
+    const float = item("float");
+    await float.getByText(`Reply ${name} begins here.`).waitFor();
+    await page.keyboard.press("Escape");
+    await float.waitFor({ state: "detached" });
+    assert.equal(await item(middle).getAttribute("aria-expanded"), "false");
+    assert.equal(await ui.top(middle), before);
+    ok("the result of a turn opens its project and moves nothing");
+
+    // The turn survives a visit to another conversation, with its place.
+    await item(middle).click();
+    await until(
+      async () => (await item(middle).getAttribute("aria-expanded")) === "true",
+      "the turn unfolds",
+    );
     await ui.open("notes");
     await ui.open("main");
     assert(Math.abs((await ui.top(middle)) - before) <= 1);
@@ -709,6 +720,13 @@ const cases = {
     // A turn of the console itself has no source. Its mark is beside the
     // first line, not above it.
     data.exchange("own", "Which checks are open?", "None of them.");
+    data.entries({
+      id: "reply-own",
+      subject: "main",
+      run: "own",
+      role: "Aeolus",
+      text: "None of them.",
+    });
     const own = item("fold-ask-own");
     await own.waitFor();
     const beside = async (label) => {
@@ -739,6 +757,12 @@ const cases = {
     );
     assert.equal(await beside("the folded mark"), open);
     ok("the mark of a turn without a source needs no line");
+    // Its result leads nowhere, so it unfolds the turn and is what stays.
+    await still("entry-reply-own", "a press on the text", () =>
+      item("entry-reply-own").getByText("None of them.").click(),
+    );
+    assert.equal(await own.getAttribute("aria-expanded"), "true");
+    ok("the result of the console itself unfolds its turn");
     await ui.close();
   },
 
@@ -1626,17 +1650,20 @@ const cases = {
       await item("fold-ask-notes990").getAttribute("aria-expanded"),
       "true",
     );
-    // The source leads from the console to the same reply in its project.
+    // The source leads from the console to the same request in its project.
+    await item("highlight").waitFor({ state: "detached" });
     await item("entry-ask-notes990")
       .getByRole("link", { name: /Field notes/ })
       .click();
-    await ui.settled();
-    await ui.rest(200);
+    const float = item("float");
+    await float.getByText("Reply notes990 begins here.").waitFor();
     assert.match(
-      await item("draft").getAttribute("placeholder"),
+      await float.getByTestId("draft").getAttribute("placeholder"),
       /Field notes/,
     );
-    assert.equal(await item("highlight").count(), 1);
+    await float.getByTestId("highlight").waitFor();
+    await enter(page);
+    await ui.settled();
     ok("a source opens its entry in the other conversation");
 
     // An entry that no longer exists.
@@ -2591,7 +2618,7 @@ const cases = {
     const covers = {
       sheet: [() => item("more").click(), () => page.keyboard.press("Escape")],
       drawer: [
-        () => item("projects").click(),
+        () => swipe(page, [10, 420], [250, 0]),
         () => page.keyboard.press("Escape"),
       ],
       focus: [

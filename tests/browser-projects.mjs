@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
   connect,
+  enter,
   navigate,
   openDrawer,
   settled,
@@ -16,6 +17,8 @@ async function open(browser, width, dark = false) {
   const page = await browser.newPage({
     viewport: { width, height: 852 },
     reducedMotion: "reduce",
+    // Inside a project of a narrow page only a finger opens the list.
+    hasTouch: width <= 800,
   });
   page.setDefaultTimeout(6000);
   const errors = [];
@@ -228,6 +231,7 @@ async function workers(browser, f, listen, width) {
   await item("project-title").fill("Reader " + width);
   await item("project-text").fill("select");
   await item("create").click();
+  await enter(page, "Reader " + width);
   await item("action-answer").waitFor();
   // Keep a draft bound to the question another client may resolve.
   await draft.fill("answer draft");
@@ -296,12 +300,14 @@ async function workers(browser, f, listen, width) {
   await f.until((s) => !s.inbox.some((i) => i.id === reply.id));
   await source(peer[0]).click();
   await item("highlight").waitFor();
+  await enter(page);
   await go("main-link");
   await folded(false);
   await toggle.click();
   await folded(true);
   const first = snapshot.entries.find((e) => e.subject === project.id);
   await source(first).click();
+  await enter(page);
   assert.equal(await draft.inputValue(), "local draft");
 
   // Feed the browser through the real worker and snapshot stream so
@@ -348,6 +354,7 @@ async function workers(browser, f, listen, width) {
   // No card stands outside of a turn.
   assert.equal(await entries.getByTestId(/^cancel-/).count(), 0);
   await source(later).click();
+  await enter(page);
   await page.getByText(/Other active sessions 1/).waitFor();
   await go("main-link");
   // The rows are drawn before the list has found its place.
@@ -360,6 +367,7 @@ async function workers(browser, f, listen, width) {
   assert(Math.abs(after.y - before.y) < 2, "the pressed row moved");
   await check("timeline-expanded");
   await source(request).click();
+  await enter(page);
   await text(team, card).waitFor();
   assert.doesNotMatch(
     await card.innerText(),

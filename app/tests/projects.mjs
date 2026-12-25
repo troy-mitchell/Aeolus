@@ -13,7 +13,7 @@ import { language, tr, translations } from "../../client/text.js";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
-import { openDrawer } from "../../tests/browser-client.mjs";
+import { enter, openDrawer } from "../../tests/browser-client.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots] = process.argv.slice(2);
@@ -196,12 +196,15 @@ async function scenario(options) {
   const focused = () =>
     page.evaluate(() => document.activeElement.dataset.testid);
   const box = (id) => item(id).boundingBox();
-  const heading = (title) =>
-    page.waitForFunction(
+  /** The project is open in full, also if it floated first. */
+  const heading = async (title) => {
+    await enter(page, title);
+    await page.waitForFunction(
       (title) =>
         document.querySelector('[data-testid="title"]').textContent === title,
       title,
     );
+  };
   const drawer = async () => {
     if (phone) await openDrawer(page);
     await item("project-list").waitFor();
@@ -214,6 +217,7 @@ async function scenario(options) {
       .first()
       .waitFor();
     await row(id).click();
+    await enter(page);
     await item("conversation").waitFor();
   }
   async function capture(part) {
@@ -680,6 +684,7 @@ async function scenario(options) {
   await drawer();
   await row(reader).getByTestId("off-mark").waitFor();
   await row(reader).click();
+  await enter(page);
   await item("conversation").click();
   let release = hold();
   answer = lost;

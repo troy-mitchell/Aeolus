@@ -3,7 +3,7 @@
 // it sent. A warning or an error of the page fails the scenario on close.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { opened, openDrawer } from "../../tests/browser-client.mjs";
+import { enter, opened, openDrawer } from "../../tests/browser-client.mjs";
 
 /** A device with its own storage, connected to the daemon. */
 export async function device(
@@ -60,12 +60,15 @@ export async function device(
     item: (id) => page.getByTestId(id),
     gone: (id) => page.getByTestId(id).waitFor({ state: "detached" }),
     shows: (text) => page.getByText(text, { exact: true }).last().waitFor(),
-    heading: (title) =>
-      page.waitForFunction(
+    /** The conversation is open in full, also if it floated first. */
+    async heading(title) {
+      await enter(page, title);
+      await page.waitForFunction(
         (title) =>
           document.querySelector("[data-testid=title]")?.textContent === title,
         title,
-      ),
+      );
+    },
     async drawer() {
       const open = await d.item("hide-projects").isVisible();
       if (phone && !open) await openDrawer(page);
@@ -158,4 +161,18 @@ export const red = (locator) =>
       .color.match(/\d+/g)
       .map(Number);
     return r > g + 60 && r > b + 60;
+  });
+
+/**
+ * What the screens of a page call, for a moment that no press can meet.
+ * @param {import("playwright-core").Page} page
+ */
+export const actions = (page) =>
+  page.evaluateHandle(() => {
+    const node = document.getElementById("root").firstElementChild;
+    const key = Object.keys(node).find((k) => k.startsWith("__reactFiber"));
+    for (let fiber = node[key]; fiber; fiber = fiber.return) {
+      const { actions } = fiber.memoizedProps?.value ?? {};
+      if (actions) return actions;
+    }
   });

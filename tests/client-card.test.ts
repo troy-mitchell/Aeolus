@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inChinese } from "./client-language.ts";
 // @ts-expect-error Shared modules run directly without a compilation step.
-import { card, outcome } from "../client/card.js";
+import { card, leads, outcome } from "../client/card.js";
 // @ts-expect-error Shared modules run directly without a compilation step.
 import { date } from "../client/text.js";
 
@@ -301,4 +301,18 @@ test("a turn that is over has one line, which says why it failed", () => {
     undefined,
     "Exit code 1",
   ]);
+});
+
+test("a turn leads to its conversation, and inside that to its details", () => {
+  const state = {
+    runs: [
+      { id: "turn", subject: "one" },
+      { id: "job", subject: "one", parent: "turn" },
+    ],
+  };
+  assert.equal(leads(state, "main", { run: "turn" }), "one");
+  assert.equal(leads(state, "two", { run: "turn", attempt: "a" }), "one");
+  assert.equal(leads(state, "one", { run: "turn" }), undefined);
+  // Its row can be older than the snapshot. The details say what is left.
+  assert.equal(leads(state, "main", { run: "gone" }), undefined);
 });

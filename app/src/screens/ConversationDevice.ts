@@ -127,8 +127,11 @@ export const folded = (label: string): PressableProps => ({
 
 // A mouse, a keyboard and a wide window need the following only in a browser.
 
-/** Free room above the first row and below the composer. */
-export const useRoom = () => ({ above: 16, below: 10 });
+/**
+ * Free room above the first row and below the composer. A `floating`
+ * conversation is as narrow as on a phone.
+ */
+export const useRoom = (_floating?: boolean) => ({ above: 16, below: 10 });
 /** The composer's border while something in it has the focus. */
 export const useFrame = (): ViewStyle | undefined => undefined;
 /**

@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -23,7 +24,13 @@ import type { Saved } from "../../client/saved.js";
 import type { State } from "../../client/snapshot.js";
 import { stored } from "../../client/stored.js";
 import { language, tr, translations } from "../../client/text.js";
-import { exists, home as root, same, type Place } from "../../client/trail.js";
+import {
+  exists,
+  floats,
+  home as root,
+  same,
+  type Place,
+} from "../../client/trail.js";
 import chinese from "../../ui/zh-CN.json";
 import { access, type Door, type Outcome } from "./access";
 import { newRequestId, platform } from "./platform";
@@ -80,6 +87,8 @@ export type View = {
   subject: string;
   /** The entry open() asked for. A new `seq` asks again. */
   entry?: { id: string; visit: boolean; seq: number };
+  /** The project that floats above the console, or above one of its pages. */
+  float?: { subject: string; entry?: View["entry"] };
   /** Fold or unfold every turn. A new `seq` asks again. */
   fold?: { folded: boolean; seq: number };
   /** The user came back to this place. */
@@ -103,6 +112,7 @@ const nothing: State = {
 const home = {
   ...root,
   entry: undefined,
+  float: undefined,
   fold: undefined,
   returned: false,
   drawer: undefined,
@@ -134,6 +144,8 @@ function createSession() {
     return true;
   });
   let count = 0;
+  const asked = (id: string | undefined, visit: boolean) =>
+    id ? { id, visit, seq: ++count } : undefined;
   const sheet = <Name extends keyof Sheets>(name: Name, params: Sheets[Name]) =>
     ({ key: ++count, name, params }) as OpenSheet;
   /** What a place shows at first. An old address also opens the usage. */
@@ -255,19 +267,24 @@ function createSession() {
           live.store.follow(state);
           turns.keep(state);
           way.prune((place) => exists(state, place));
-          const { state: shown, online, page, subject } = view.get();
+          const { state: shown, online, page, subject, float } = view.get();
           if (shown === state && online) return;
-          // The open project can disappear.
-          const gone = page === "chat" && !exists(state, { page, subject });
+          // The open project can disappear, and the one that floats.
+          const lost = (subject: string) =>
+            !exists(state, { page: "chat", subject });
+          const gone = page === "chat" && lost(subject);
+          const sinks = !!float && lost(float.subject);
           if (gone) way.clear();
+          const left = sinks ? float.subject : gone ? subject : undefined;
           // Another client or the daemon did it.
-          if (gone && moving !== subject && resting(state, subject))
+          if (left && moving !== left && resting(state, left))
             toast(tr("This conversation is archived. Its draft is kept."));
           update({
             state,
             online: true,
             problem: undefined,
             ...(gone && { ...root, entry: undefined }),
+            ...(sinks && { float: undefined }),
           });
         },
         offline(error) {
@@ -365,15 +382,26 @@ function createSession() {
   /** Bring a conversation back to the list or, with `show`, to the screen. */
   async function restore(subject: string, show = false) {
     if (!(await shelve(subject, "restore"))) return false;
-    if (show) open(subject);
+    if (show) peek(subject);
     else toast(tr("Restored") + " · " + title(view.get().state, subject));
     return true;
   }
+  /** See actions.open(). */
   function open(subject: string, entry?: string, visit = false) {
     const next: Place = { page: "chat", subject };
-    if (!exists(view.get().state, next)) return;
-    enter(next, {
-      entry: entry ? { id: entry, visit, seq: ++count } : undefined,
+    if (exists(view.get().state, next))
+      enter(next, { entry: asked(entry, visit) });
+  }
+  /** See actions.peek(). */
+  function peek(subject: string, entry?: string, visit = false) {
+    const now = view.get();
+    if (!floats(now, subject)) return open(subject, entry, visit);
+    if (!exists(now.state, { page: "chat", subject })) return;
+    const same = now.float?.subject === subject && !entry;
+    update({
+      drawer: undefined,
+      sheets: [],
+      float: same ? now.float : { subject, entry: asked(entry, visit) },
     });
   }
 
@@ -427,17 +455,40 @@ function createSession() {
        */
       open,
       /**
+       * Show a conversation that the user pressed, with the arguments of
+       * open(). Every press uses this one, and it alone decides how: from the
+       * console a project floats above it, and anywhere else it takes the
+       * place. A floating project gives way to the next one, so there is
+       * never a second one above it.
+       */
+      peek,
+      /** Show the floating project in full, at the same place. */
+      expand() {
+        const { float } = view.get();
+        if (!float) return;
+        const { subject, entry } = float;
+        enter({ page: "chat", subject }, { entry });
+      },
+      /** Close the floating project. The console is where it was. */
+      land: () => update({ float: undefined }),
+      /** The place below everything else right now, for an event. */
+      place: (): Place => {
+        const { page, subject } = view.get();
+        return { page, subject };
+      },
+      /**
        * Take a conversation out of the list without a question, because the
-       * toast can undo it. One that was on the screen returns there.
+       * toast can undo it. One that was on the screen returns there, or floats
+       * again.
        */
       async archive(subject: string) {
-        const { page, state, subject: shown } = view.get();
+        const { float, page, state, subject: below } = view.get();
+        const shown = float?.subject ?? (page === "chat" && below);
         const name = title(state, subject);
         if (!(await shelve(subject, "archive"))) return;
         toast(tr("Archived") + " · " + name, {
           label: tr("Undo"),
-          run: () =>
-            void restore(subject, page === "chat" && shown === subject),
+          run: () => void restore(subject, shown === subject),
         });
       },
       restore,
@@ -521,6 +572,36 @@ export function useSession<T>(select: (view: View) => T): T {
     return value;
   }
   return useSyncExternalStore(view.subscribe, read, read);
+}
+
+/**
+ * Keeps what is inside as it is while `still` says so of the next view. It
+ * selects and draws nothing then, and catches up once at the end. `shown` is
+ * the view on the screen.
+ */
+export function Still(props: {
+  still: (next: View, shown: View) => boolean;
+  children: ReactNode;
+}) {
+  const session = useContext(Current)!;
+  const { view } = session;
+  const latest = useRef(props.still);
+  const [gate] = useState(() => {
+    const own = store(view.get());
+    const pass = () => {
+      const next = view.get();
+      if (!latest.current(next, own.get())) own.set(next);
+    };
+    return { own, pass, session: { ...session, view: own } };
+  });
+  useLayoutEffect(() => view.subscribe(gate.pass), [view, gate]);
+  useLayoutEffect(() => {
+    latest.current = props.still;
+    gate.pass();
+  }, [gate, props.still]);
+  return (
+    <Current.Provider value={gate.session}>{props.children}</Current.Provider>
+  );
 }
 
 /** What a component does. The functions never change. */

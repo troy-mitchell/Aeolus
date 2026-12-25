@@ -192,9 +192,9 @@ export function carry(
   if (focused) queueMicrotask(() => resume(field));
 }
 
-export function useRoom() {
+export function useRoom(floating?: boolean) {
   const { width, height } = useWindowDimensions();
-  if (width < docked.left) return { above: 16, below: 12 };
+  if (floating || width < docked.left) return { above: 16, below: 12 };
   return { above: Math.max(16, Math.min(44, height * 0.052)), below: 28 };
 }
 export function useFrame() {

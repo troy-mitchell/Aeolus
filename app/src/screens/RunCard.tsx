@@ -2,6 +2,7 @@ import { memo, useCallback, useState } from "react";
 import { View } from "react-native";
 import {
   card,
+  leads,
   outcome,
   type Outcome,
   type Target,
@@ -9,6 +10,7 @@ import {
 import { finished } from "../../../client/model.js";
 import type { Action } from "../../../client/run.js";
 import type { Run } from "../../../client/snapshot.js";
+import { usePlace } from "../place";
 import { useActions, useSession } from "../session";
 import { Button, Text, themed } from "../ui";
 import { still, useRepaint } from "./RunCardLines";
@@ -18,6 +20,22 @@ import { OutcomeView, RunCardView } from "./RunCardView";
 export function useDetails() {
   const { show } = useActions();
   return useCallback((target: Target) => show("AttemptDetail", target), [show]);
+}
+
+/**
+ * Opens a turn: its conversation, or its details where that is on the screen
+ * already. See leads().
+ */
+export function useTurn(here: string) {
+  const { peek, show, state } = useActions();
+  return useCallback(
+    (target: Target) => {
+      const subject = leads(state(), here, target);
+      if (subject) peek(subject);
+      else show("AttemptDetail", target);
+    },
+    [here, peek, show, state],
+  );
 }
 
 /** A turn wherever it is shown: a card until it is over, then one line. */
@@ -36,7 +54,8 @@ export const RunCard = memo(function RunCard(props: {
 function Running(props: { run: Run; previewAbove?: boolean }) {
   const { run, previewAbove } = props;
   const styles = useStyles();
-  const open = useDetails();
+  const open = useTurn(usePlace().subject);
+  const details = useDetails();
   const view = useSession((s) => {
     const { head, ...rest } = card(s.state, run);
     return {
@@ -50,6 +69,7 @@ function Running(props: { run: Run; previewAbove?: boolean }) {
       id={run.id}
       card={view}
       onOpen={open}
+      onDetails={details}
       previewAbove={previewAbove}
     >
       {view.actions.length > 0 && (
@@ -78,7 +98,7 @@ export function RunOutcome(props: {
   outcome: Outcome;
   told?: boolean;
 }) {
-  return <OutcomeView {...props} onOpen={useDetails()} />;
+  return <OutcomeView {...props} onOpen={useTurn(usePlace().subject)} />;
 }
 
 export function JobName(props: { name?: string; category?: string }) {

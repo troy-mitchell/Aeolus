@@ -18,6 +18,16 @@ export const home = Object.freeze({
 export const same = (a, b) =>
   a.page === b.page && (a.page !== "chat" || a.subject === b.subject);
 
+/**
+ * Whether a conversation opens above the present place instead of taking it.
+ * From the console and the pages reached from it every project floats, so
+ * that nobody leaves it to look at one. Inside a project a press changes the
+ * project, and the console itself never floats.
+ * @param {Pick<Place, "subject">} now @param {string} subject
+ */
+export const floats = (now, subject) =>
+  now.subject === home.subject && subject !== home.subject;
+
 /** Whether a place exists. @param {import("./snapshot.js").State} state @param {Place} place */
 export const exists = (state, { page, subject }) =>
   page !== "chat" || known(state, subject);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // @ts-expect-error Shared modules run directly without a compilation step.
 import * as trail from "../client/trail.js";
 
-const { home, passed, place, address, exists, same } = trail;
+const { home, passed, place, address, exists, floats, same } = trail;
 const page = (page: string) => ({ page, subject: "main" });
 const project = (subject: string) => ({ page: "chat", subject });
 
@@ -52,6 +52,18 @@ test("a place exists as long as its project or its page does", () => {
   assert.equal(exists(state, project("two")), false);
   assert.equal(exists(state, page("inbox")), true);
   assert.equal(exists(state, page("settings")), true);
+});
+
+test("a project floats above the console and nowhere else", () => {
+  assert.equal(floats(home, "one"), true);
+  // The inbox and the settings are a step from the console.
+  assert.equal(floats(page("inbox"), "one"), true);
+  // Inside a project the list changes the project, also from a page.
+  assert.equal(floats(project("two"), "one"), false);
+  assert.equal(floats({ page: "inbox", subject: "two" }, "one"), false);
+  // The console takes the page, wherever it is chosen.
+  assert.equal(floats(home, "main"), false);
+  assert.equal(floats(project("one"), "main"), false);
 });
 
 test("the last conversation makes no other page of a page", () => {
