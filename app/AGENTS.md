@@ -179,6 +179,9 @@ Android differs from a browser where no scenario in Chromium shows it:
   field instead, or nowhere for what the app sends by itself. `settle(path,
   body)` returns the whole outcome without a message, for a sheet that shows
   it, and replaces an unconfirmed request of the same path.
+  `draft(id)` is the text of a conversation with its messages on their way, see
+  `client/draft.js`. Only a composer changes or sends it. What the user sees of
+  the messages is `sent` in the view, which belongs to the state beside it.
   `api(path)` reads and rejects with a `ConnectionError`.
   `archive(subject)` and `restore(subject, show?)` move a conversation, say what
   happened and know which one this client is moving. Restoring shows it with
@@ -323,6 +326,7 @@ browser's history, `tests/float.mjs` a project above the console,
 `tests/deletion.mjs` deleting conversations on two devices and
 `tests/archive.mjs` archiving and restoring them. Both use `tests/device.mjs`,
 a browser that signs in, moves around and reads what it stores.
+`tests/sending.mjs` holds answers and snapshots back while messages leave.
 `tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
 with a release build. Its `floating` case opens a project above the console.

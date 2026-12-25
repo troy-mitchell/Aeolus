@@ -63,7 +63,8 @@ export function Conversation() {
   // The rows on display stay while the reader is not at the end.
   const display = useRef(handed?.display);
   const select = useCallback(
-    (s: Session) => pages.view(s.state, subject, display.current, reader),
+    (s: Session) =>
+      pages.view(s.state, subject, display.current, reader, s.sent[subject]),
     [pages, subject, changes, shown, reader],
   );
   const { rows, news, last, more, empty } = useSession(select);

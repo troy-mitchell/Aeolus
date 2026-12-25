@@ -48,7 +48,13 @@ function rig(
   {
     token = "secret",
     page,
-  }: { token?: string; page?: ReturnType<typeof tab> } = {},
+    open,
+  }: {
+    token?: string;
+    page?: ReturnType<typeof tab>;
+    /** The commands that nobody has confirmed. */
+    open?: string[];
+  } = {},
 ) {
   let now = 0,
     nextTimer = 1,
@@ -123,7 +129,11 @@ function rig(
     },
     token,
     {
-      render: (s: any) => events.push(["render", s.throughSeq]),
+      render: (s: any, receipts?: object) =>
+        events.push(
+          open ? ["render", s.throughSeq, receipts] : ["render", s.throughSeq],
+        ),
+      ...(open && { requests: () => open }),
       offline: (e?: any) => events.push(["offline", e?.kind]),
       logout: () => events.push(["logout"]),
       ...(page && { loading: () => events.push(["loading"]) }),
@@ -641,4 +651,45 @@ test("closing stops timers, reads and late answers", async (t) => {
   assert.deepEqual(r.seen(), []);
   assert.equal(r.sockets.length, 0);
   assert.equal(r.timers.size, 0);
+});
+
+test("a snapshot is asked about every unconfirmed command", async (t) => {
+  const open: string[] = [];
+  const { client, requests, sockets, seen, settle } = rig(t, { open });
+  const asked = () => requests.at(-1).init.headers["X-Aeolus-Requests"];
+  const answer = async (seq: number, receipts?: object) => {
+    requests.at(-1).answer(200, {
+      revision: revision(seq),
+      ...(receipts && { receipts }),
+      state: state(seq),
+    });
+    await settle();
+  };
+  assert.equal(asked(), undefined);
+  // It leaves while the snapshot is under way. The state can have its message
+  // already, so nobody sees it before the answer to another question.
+  open.push("one");
+  await answer(1);
+  assert.deepEqual(seen(), []);
+  assert.equal(requests.length, 2);
+  assert.equal(asked(), "one");
+  assert.ok(requests[1].url.endsWith("?since=" + revision(1)));
+  await answer(2, { one: { inputId: "i" } });
+  assert.deepEqual(seen(), [["render", 2, { one: { inputId: "i" } }]]);
+  assert.equal(requests.length, 2);
+
+  open.push("two");
+  void client.update();
+  assert.equal(asked(), "one,two");
+  // An older daemon says nothing.
+  await answer(3);
+  assert.deepEqual(seen(), [["render", 3, undefined]]);
+  // A heartbeat asks nothing, and no other request names them.
+  sockets[0].onopen();
+  sockets[0].onmessage({ data: "3" });
+  sockets[0].onmessage({ data: "3" });
+  await settle();
+  assert.deepEqual(seen(), [["render", 3, undefined]]);
+  void client.api("mainstage/send", { text: "hi" }).catch(() => {});
+  assert.equal(asked(), undefined);
 });

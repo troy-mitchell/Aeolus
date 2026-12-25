@@ -1,8 +1,8 @@
 // The rows of an open conversation. A folded turn is one line for its request
 // and one for what came of it.
 import { outcome } from "./card.js";
-import { release } from "./compose.js";
 import { told } from "./archive.js";
+import { answered, release } from "./compose.js";
 import { receipt as consoleReceipt, unanswered } from "./live.js";
 import { flatten, inline, plainText } from "./markdown.js";
 import {
@@ -15,6 +15,7 @@ import {
   replyPreview,
   title,
 } from "./model.js";
+import { withPending } from "./pending.js";
 import { LINE, own, unseen } from "./position.js";
 import { published } from "./progress.js";
 import { date, excerpt, tr } from "./text.js";
@@ -31,9 +32,12 @@ import { date, excerpt, tr } from "./text.js";
  * it. A source link or a search result leaves the message to be read.
  * @typedef {{ id: string, entry?: string, visit?: boolean }} Place
  *
- * @typedef {object} Action One of `question`, which opens its decision, or a request.
- * @property {"release" | "answer" | "read"} key
+ * @typedef {object} Action One of `question`, which opens its decision,
+ *   `pending` or a request.
+ * @property {"release" | "answer" | "read" | "again" | "edit"} key
  * @property {string} label
+ * @property {string} [pending] The message to send again or to take back. Its
+ *   draft does both.
  * @property {Notice} [question]
  * @property {Request} [request]
  * @property {string} [input] The held message. Pass it through release() first.
@@ -54,6 +58,10 @@ import { date, excerpt, tr } from "./text.js";
  * @property {string} [excerpt] Of a folded message.
  * @property {string} [unread] Marks a folded message.
  * @property {string} [receipt] How far the message got.
+ * @property {boolean} [plain] No line stands there later, so this one takes no
+ *   room.
+ * @property {boolean} [still] The user has just sent it, so it is there at once.
+ * @property {string} [stands] It takes the place of the row with this key.
  * @property {string} [reason] Why it was not delivered.
  * @property {{ key: string | null | undefined, label: string }} [turn] Starts a turn that a press folds or unfolds.
  * @property {{ label: string, open: Place }} [source] The conversation it came from.
@@ -73,13 +81,17 @@ import { date, excerpt, tr } from "./text.js";
  * @property {string} [stands] It takes the place of the row with this key.
  *
  * @typedef {object} Working What the console does with a message that has no
- *   answer yet. `work` in `live.js` says what it shows. Whatever comes of the
- *   message stands in its place, and the card of a turn has its height.
+ *   answer yet, or that a message is on its way which starts a turn. `work` in
+ *   `live.js` says what it shows. Whatever comes of the message stands in its
+ *   place, and the card of a turn has its height.
  * @property {"work"} kind
  * @property {string} key
  * @property {string} id The exchange, which names its live turn.
- * @property {string} status
+ * @property {string} status That of the exchange, or "sending" or "behind".
  * @property {number} [at] When the message was sent.
+ * @property {string} [agent] Who works on it, if it is not the console.
+ * @property {boolean} [still] See Message.
+ * @property {string} [stands]
  *
  * @typedef {object} Folded What came of a folded turn, or where it is.
  * @property {"folded"} kind
@@ -192,7 +204,7 @@ function message(state, id, e, key) {
         ? agentName(actor)
         : e.architect || role || "";
   const unread = folded && notice && !notice.needs ? tr("Unread") : undefined;
-  const progress = receipt(e, input);
+  const progress = e.sending ? e.note : receipt(e, input);
   /** @type {Action[]} */
   const actions = [];
   const next =
@@ -204,6 +216,11 @@ function message(state, id, e, key) {
       input: input?.id,
       request: next,
     });
+  if (e.sending === "unconfirmed")
+    actions.push({ key: "again", label: tr("Send again"), pending: e.request });
+  // What waits for another one can be taken back as well.
+  if (e.sending && e.sending !== "sending")
+    actions.push({ key: "edit", label: tr("Edit"), pending: e.request });
   if (notice?.questionId)
     actions.push({ key: "answer", label: tr("Answer"), question: notice });
   if (notice && !notice.needs && !folded)
@@ -233,6 +250,9 @@ function message(state, id, e, key) {
       : undefined,
     unread,
     receipt: progress,
+    plain: e.plain && e.sending !== "unconfirmed" ? true : undefined,
+    still: e.sending && true,
+    stands: e.stands,
     reason: input?.reason,
     turn: e.first
       ? { key: e.turn, label: folded ? tr("Expand turn") : tr("Fold turn") }
@@ -246,7 +266,16 @@ function message(state, id, e, key) {
 /** @param {State} state @param {string} id @param {Row} e @param {string} key @returns {Message | Previous | Progress | Working} */
 function row(state, id, e, key) {
   if (e.work)
-    return { kind: "work", key, id: e.work, status: e.stage ?? "", at: e.at };
+    return {
+      kind: "work",
+      key,
+      id: e.work,
+      status: e.stage ?? "",
+      at: e.at,
+      agent: e.actor,
+      still: ["sending", "behind"].includes(e.stage ?? "") || undefined,
+      stands: e.stands,
+    };
   if (e.previous) {
     const { actor, id, superseded, elapsed } = e.previous;
     const text = [
@@ -477,9 +506,12 @@ export function transcript() {
      * @param {{ has(key: string): boolean }} [mounted] The rows on display,
      * for a reader who is not at the end. New entries then push none out.
      * @param {import("./position.js").Reader} [reader] What they have seen.
+     * @param {import("./draft.js").Sent} [sent] The messages on their way.
      */
-    view(state, id, mounted, reader) {
-      const all = messages(state, id, toggles);
+    view(state, id, mounted, reader, sent) {
+      const all = withPending(state, id, toggles, sent);
+      // The question of an answer that is under way waits for nothing.
+      state = answered(state, sent?.messages);
       const first = mounted
         ? all.findIndex((e) => !!e.id && mounted.has(e.id))
         : -1;

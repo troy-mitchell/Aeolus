@@ -12,6 +12,7 @@ import { number, tr } from "./text.js";
  * @typedef {object} Work
  * @property {import("./run.js").Head} head
  * @property {boolean} waits Its turn has not begun, so the sign stands still.
+ * @property {string} said What a screen reader says once.
  * @property {string} text Untrusted plain text. Show its last two lines as
  *   they are drawn, never as Markdown.
  * @property {string} [count] Stands in place of a text.
@@ -65,12 +66,34 @@ function count(tokens) {
 }
 
 /**
- * @param {{ status: string, at?: number }} message Its state in the snapshot,
- *   and when it was sent.
+ * What stands there until the daemon has a message.
+ * @param {string} status See Working in transcript.js
+ * @param {string} agent
+ * @returns {Work}
+ */
+function sending(status, agent) {
+  const word =
+    status === "behind" ? tr("Waiting for the message above") : tr("Sending…");
+  const label = agent + " · " + word;
+  return {
+    head: { mark: "running", agent, word, label, clock: undefined },
+    waits: true,
+    said: word,
+    text: "",
+    count: undefined,
+  };
+}
+
+/**
+ * @param {{ status: string, at?: number, agent?: string }} message Its state
+ *   in the snapshot, and when it was sent. `agent` works on it, if it is not
+ *   the console.
  * @param {LiveTurn} [turn] From an older daemon there is none.
  * @returns {Work}
  */
-export function work({ status, at }, turn) {
+export function work({ status, at, agent: actor }, turn) {
+  if (status === "sending" || status === "behind")
+    return sending(status, actor ?? tr("Console"));
   const phase = turn?.phase ?? (status === "queued" ? "received" : undefined);
   const label = step(phase);
   const [agent, word = ""] = label.split(" · ");
@@ -86,6 +109,7 @@ export function work({ status, at }, turn) {
       clock: since ? { text: "", since } : undefined,
     },
     waits: status === "queued" && phase === "received",
+    said: tr("Console is working"),
     text,
     count: text ? undefined : count(turn?.tokens),
   };

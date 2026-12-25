@@ -929,5 +929,13 @@
   "Undo": "撤销",
   "A conversation is archived after {days} day without activity. Set archive.afterDays in config.json to change this.": "会话 {days} 天没有活动后会自动归档。可在 config.json 中通过 archive.afterDays 修改。",
   "A conversation is archived after {days} days without activity. Set archive.afterDays in config.json to change this.": "会话 {days} 天没有活动后会自动归档。可在 config.json 中通过 archive.afterDays 修改。",
-  "No conversation is archived by itself. Set archive.afterDays in config.json to change this.": "会话不会自动归档。可在 config.json 中通过 archive.afterDays 修改。"
+  "No conversation is archived by itself. Set archive.afterDays in config.json to change this.": "会话不会自动归档。可在 config.json 中通过 archive.afterDays 修改。",
+  "Sending…": "发送中…",
+  "Not confirmed": "未确认送达",
+  "Waiting for the message above": "等待上方消息",
+  "Waiting for the message below": "等待下方消息",
+  "Not sent yet. It leaves this device when the task begins.": "尚未发出，任务开始后从本设备发送。",
+  "Send again": "重新发送",
+  "Edit": "编辑",
+  "This message may have arrived. Check the conversation before you send it again.": "这条消息可能已送达，重新发送前请先查看会话。"
 }

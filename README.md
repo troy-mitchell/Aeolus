@@ -165,6 +165,7 @@ the system and links to the component specifications. See the
 - [x] [Turn delegation off](docs/guide/delegation.md#turn-delegation-off-for-one-conversation) for one conversation, also while its jobs are running.
 - [x] Offer the conversation's delegation switch [in the browser](docs/guide/web.md#configure-a-conversation).
 - [x] [Stop a run](docs/guide/terminal.md#stop-a-run) from the subject list, the inbox or an empty draft.
+- [ ] Keep a message to a turn that has not begun in the daemon, so that it does not depend on the device that sent it.
 - [x] [Configure a conversation](docs/guide/terminal.md#configure-a-conversation) and [start another](docs/guide/terminal.md#start-another-conversation-in-the-same-directory) in the same directory.
 
 ### Mobile app
@@ -173,7 +174,7 @@ the system and links to the component specifications. See the
 - [x] Build a [signed Android package](docs/development/mobile-release.md) for test branches and stable releases.
 - [x] Open [project conversations, activity, the inbox and settings](docs/guide/mobile.md#find-your-way).
 - [x] [Change a working connection](docs/guide/mobile.md#change-the-connection) in the app.
-- [x] Keep [unsent and unconfirmed messages](docs/guide/mobile.md#use-the-console) when the app is closed.
+- [x] Keep [unsent and unconfirmed messages](docs/guide/mobile.md#send-a-message) when the app is closed.
 - [x] Draw the app and the browser with [one set of components](docs/specs/17-native-client.md).
 - [ ] Test the [iOS code](docs/development/mobile-release.md#ios).
 

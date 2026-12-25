@@ -117,10 +117,8 @@ phone's light or dark mode and the daemon's language until you choose.
 ## Use the console
 
 The console shows the same messages as the terminal and the browser. A
-message from another client appears by itself. **Response not confirmed**
-means that the daemon may or may not have received your message. Send the
-unchanged text again. The daemon records it once, even if the app has been
-closed in between. An unsent draft also stays.
+message from another client appears by itself. Your own stands there as soon as
+you have [sent it](#send-a-message).
 
 Until the console answers, a block below your message shows its
 [current step](web.md#watch-the-console-work), the time and the end of what the
@@ -173,9 +171,29 @@ or in a code block copies all of it. Links open in your browser.
 ### Send a message
 
 Each conversation keeps its own draft on the phone, even if the app ends or
-you sign out. The draft goes only after the daemon has confirmed the
-message. Enter starts a new line. Ctrl+Enter or Cmd+Enter of a hardware
-keyboard sends the message.
+you sign out. Enter starts a new line. The button beside the text sends it, and
+so does Ctrl+Enter or Cmd+Enter of a hardware keyboard. The field is empty at
+once and the keyboard stays, so you can write the next message.
+
+Your message stands in the conversation with a note below it until the daemon
+has it:
+
+| Note | What it means |
+| --- | --- |
+| **Sending…** | The message is on its way. |
+| **Not confirmed** | The daemon does not know the message or does not answer. **Send again** repeats it, and the daemon runs it once in any case. **Edit** puts the text back into the field. Look at the conversation before you send it, because the message may have arrived. |
+| **Waiting for the message above** | It leaves once you have decided about the one above. **Edit** takes it back. |
+| **Not sent yet. It leaves this device when the task begins.** | The task waits for other work in its directory or for its quota. Until it begins only your phone has the message. **Edit** takes it back. |
+
+A message that has not been sent needs the open app. If the task began while the
+app was closed or offline, the message leaves as soon as the app is open and
+connected again. If you stop the task before it begins, the message starts a new
+one, so take it back first if you don't want that.
+
+These messages are still there after the app has ended. The app never repeats one
+without you. If the daemon refuses a message, the text returns to the field in
+front of what you typed meanwhile, with the reason. Without a connection the text
+stays in the field.
 
 While a project works, more buttons can stand beside the send button:
 

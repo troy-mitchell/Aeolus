@@ -193,11 +193,15 @@ export function ConversationList(props: {
     let unseen = latest.current.unseen;
     let joined: string[] = [];
 
-    /** The card of a turn takes the place of what the console did for it. */
+    /**
+     * It takes the place of another row, such as the card of a turn that of
+     * what the console did for it, or the user has just sent it.
+     */
     const stands = (row: RowModel) =>
-      row.kind === "progress" &&
-      row.stands !== undefined &&
-      at.index(row.stands) !== undefined;
+      ("still" in row && row.still) ||
+      ("stands" in row &&
+        row.stands !== undefined &&
+        at.index(row.stands) !== undefined);
     const size = () => head + at.total + TAIL;
     const end = () => Math.max(0, size() - height);
     /**

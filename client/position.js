@@ -41,8 +41,8 @@ const NAME = 400;
 
 /**
  * Whether a message stays, so that a position can name it. The preview of a
- * reply, the note that a request was passed on and what the console is doing
- * with one make room for something else.
+ * reply, the note that a request was passed on, what the console is doing with
+ * one and a message that is on its way make room for something else.
  * @param {Row} e
  */
 export const lasting = (e) =>
@@ -52,6 +52,7 @@ export const lasting = (e) =>
   !e.previous &&
   !e.preview &&
   !e.passed &&
+  !e.sending &&
   !e.id.startsWith("answer:");
 
 /** Whether the user wrote a message to this conversation. @param {Row} e */

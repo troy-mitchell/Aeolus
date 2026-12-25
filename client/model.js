@@ -34,8 +34,16 @@ import { tr } from "./text.js";
  *   on. The turn shows the work itself.
  * @property {{ actor?: string, id: string, superseded: boolean, elapsed: number }} [previous]
  * @property {Run} [progress]
- * @property {string} [work] The exchange that the console is working on.
- * @property {string} [stands] The row of that work. This one takes its place.
+ * @property {string} [work] The exchange that the console is working on, or
+ *   the message that starts a turn.
+ * @property {string} [actor] Who works on it, if it is not the console.
+ * @property {string} [stands] The row whose place this one takes.
+ * @property {import("./draft.js").Message["status"]} [sending] Of a message
+ *   that the daemon has not confirmed. See pending.js.
+ * @property {string} [request] Its ID.
+ * @property {string} [note] How far it got.
+ * @property {boolean} [plain] No line follows below it, so the note takes no
+ *   room.
  */
 
 const names = new Map([

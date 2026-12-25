@@ -153,11 +153,21 @@ const posts = [];
 // daemon has closed an idle one.
 const requests = new Set();
 const peers = new Set();
+/** What the daemon does not get for now. @type {Set<import("node:net").Socket> | undefined} */
+let held;
+const release = () => {
+  for (const upstream of held) upstream.uncork();
+  held = undefined;
+};
 const proxy = createServer((peer) => {
   const upstream = connect(port, "127.0.0.1");
   peers.add(peer);
   peer.on("close", () => peers.delete(peer));
   peer.on("data", (data) => {
+    if (held && data.includes("POST /v1/")) {
+      upstream.cork();
+      held.add(upstream);
+    }
     for (const [, path, id] of data
       .toString("latin1")
       .matchAll(/^POST \/v1\/(\S+) HTTP[^]*?"requestId":"([^"]+)/gm))
@@ -820,6 +830,30 @@ const cases = {
       [`subjects/${created.subjectId}/send`],
     );
     ok("Ctrl+Enter of a hardware keyboard sends once");
+
+    // The message leaves the field before the daemon has it.
+    const later = "Check the second limit";
+    input(later);
+    await draft(later);
+    await until("the keyboard", keyboard);
+    held = new Set();
+    await tap("send");
+    await find("the mark", (n) => /Sending…/.test(n.text + n.label));
+    assert(keyboard(), "Sending closed the keyboard");
+    input("And the third");
+    await draft("And the third");
+    capture("sending");
+    await wait(500);
+    const own = await byText(later);
+    await still("the daemon's own entry", own, release);
+    await gone("mark", (n) => /Sending…/.test(n.text + n.label));
+    await finished(3);
+    await draft("And the third");
+    assert(keyboard(), "The answer closed the keyboard");
+    assert.equal(posts.filter((path) => path.endsWith("/send")).length, 2);
+    shell("input", "keycombination", 113, 29);
+    shell("input", "keyevent", 67);
+    ok("a message leaves the field at once and keeps its place");
 
     input("Kept in the dark");
     await draft("Kept in the dark");

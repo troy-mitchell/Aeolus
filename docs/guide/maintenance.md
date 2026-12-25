@@ -576,6 +576,20 @@ Keep the token private even while the listener is disabled. A previous
 daemon can ignore a per-subject reasoning preference. Check the configured
 effort before resuming work on an older release.
 
+A snapshot can tell a client [what became of its
+commands](../specs/07-event-delivery.md#ask-for-receipts). It reads the records
+that every version has kept, so nothing is converted and a downgrade loses
+nothing. Only the answer to an inspection question now records the ID of its
+message as well. An earlier daemon ignores the question of a newer app, which
+then waits for the ordinary answer. An earlier app does not ask.
+
+The browser and the app keep a message in their own storage until the daemon has
+it, apart from the draft. A newer client takes over an unconfirmed message that
+an earlier one left. An earlier client does not show those of a newer one, so
+settle every message marked **Not confirmed** before a downgrade. They stay in
+the storage and appear again after the next update, unless you sign out of the
+browser.
+
 The optional [remembered browser](web.md#remember-a-browser) registry
 `web.devices.json` belongs to the Web listener. Version 1 readers and
 writers support the same private file format. It is created only on

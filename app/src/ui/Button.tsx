@@ -156,6 +156,8 @@ export function CompactButton(
     hint?: string;
     /** Whether it is the chosen one of several. */
     pressed?: boolean;
+    /** A press leaves the focus in the field that has it. */
+    keepsFocus?: boolean;
   },
 ) {
   const { kind = "default", busy = false } = props;
@@ -173,6 +175,7 @@ export function CompactButton(
       aria-pressed={props.pressed}
       aria-disabled={disabled}
       aria-busy={busy}
+      {...(props.keepsFocus && unfocusing)}
       disabled={disabled}
       onPress={props.onPress}
       style={styles.around}

@@ -34,6 +34,7 @@
  * @property {number} at
  * @property {string} [run] The exchange's ID for a console entry.
  * @property {string} [inputId]
+ * @property {string} [answerTo] The question that it answers.
  * @property {string} [architect]
  * @property {boolean} [pendingAnswer]
  *

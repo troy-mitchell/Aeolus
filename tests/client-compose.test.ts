@@ -140,11 +140,15 @@ test("a draft stays bound to the question that was open when it was started", ()
   assert.equal(draft(muted).address, "");
 });
 
-test("a sent draft is used up only if nothing was typed meanwhile", () => {
-  const sent = { text: "go", address: "" };
-  assert.equal(web.delivered({ ...sent }, sent), true);
-  assert.equal(web.delivered({ text: "go on", address: "" }, sent), false);
-  assert.equal(web.delivered(null, sent), false);
+test("a question with an answer on its way asks for nothing more", () => {
+  const state = project({ status: "waiting" }, { inbox: [question] });
+  const answer = { path: `inbox/${question.id}/answer` };
+  const next = web.answered(state, [answer]);
+  assert.equal(web.compose(next, "p", true).question, undefined);
+  assert.equal(draft(next).address, "");
+  // Every other message leaves it open, and the state as it is.
+  assert.equal(web.answered(state, [{ path: "subjects/p/send" }]), state);
+  assert.equal(web.answered(state, undefined), state);
   assert.notEqual(web.draftKey("p"), web.draftKey("main"));
 });
 

@@ -57,12 +57,18 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   `trail.js` names each place and the way back, and `floats` in it decides
   which conversation opens above the console. `leads` in `card.js` decides
   where a press on a turn goes. `position.js` decides where a conversation
-  opens and what is new there. Take both from it and keep no second memory. `draft.js` owns
-  the text of a composer and its way to the daemon. Keep one object for each
-  conversation, because two composers can show it and only one may write.
-  Submit every request through `commands.js`, which repeats an unconfirmed one
-  under its own ID. Only `move()` in `archive.js` does not, because the receipt
-  of a lost request would answer a later press for the same change.
+  opens and what is new there. Take both from it and keep no second memory.
+- `draft.js` owns the text of a conversation from the composer until the daemon
+  has it: the draft, the messages on their way and their order. Keep one object
+  for each conversation, because two composers can show it and only one may
+  write. Pass a new state to `follow()` before anything draws it. `pending.js`
+  turns those messages into rows where the daemon's own entries will stand.
+  Match them by the receipt and never by the text.
+- Submit every request through `commands.js`, the only owner of request IDs. A
+  message takes `deliver()`, which asks the daemon after a lost answer. Anything
+  else keeps its ID for the same request, which the user repeats. Only `move()`
+  in `archive.js` does not use it, because the receipt of a lost request would
+  answer a later press for the same change.
 - What a client keeps passes two modules, and each rule has one owner.
   `stored.js` knows conversations. It wraps the device's storage and drops what
   belongs to a deleted one. Name the subject in the key of anything new that a

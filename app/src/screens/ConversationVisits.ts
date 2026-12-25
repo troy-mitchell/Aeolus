@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "react";
-import { drafting } from "../../../client/draft.js";
+import type { Drafting } from "../../../client/draft.js";
 import type { Reader } from "../../../client/position.js";
 import { receipts } from "../../../client/reading.js";
 import { transcript } from "../../../client/transcript.js";
@@ -34,7 +34,7 @@ type Visit = {
 type Shared = {
   pages: ReturnType<typeof transcript>;
   reads: ReturnType<typeof receipts>;
-  draft: ReturnType<typeof drafting>;
+  draft: Drafting;
   mounted: Set<Visit>;
   /** Called once the newest visit shows its place. */
   waiting: Set<() => void>;
@@ -61,7 +61,7 @@ function remember(store: Store) {
  * with it and starts with what it `handed` over.
  */
 export function useVisit(subject: string) {
-  const { drafts, state } = useActions();
+  const { draft, drafts } = useActions();
   const [visit] = useState(() => {
     const memory = remember(drafts);
     let shared = memory.shared.get(subject);
@@ -69,7 +69,7 @@ export function useVisit(subject: string) {
       shared = {
         pages: transcript(),
         reads: receipts(),
-        draft: drafting(drafts, subject, state),
+        draft: draft(subject),
         mounted: new Set(),
         waiting: new Set(),
       };

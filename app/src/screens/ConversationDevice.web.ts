@@ -180,8 +180,12 @@ export const useKeys = ({
     }
   },
 });
-export const resume = (field: TextInputInstance | null) =>
+const focus = (field: TextInputInstance | null) =>
   (field as unknown as HTMLElement | null)?.focus({ preventScroll: true });
+/** On a touch screen this would open a keyboard that the user has closed. */
+export function resume(field: TextInputInstance | null) {
+  if (!typing()) focus(field);
+}
 export function carry(
   field: TextInputInstance | null,
   { focused, selection }: Cursor,
@@ -189,7 +193,7 @@ export function carry(
   const node = field as unknown as HTMLTextAreaElement | null;
   if (selection) node?.setSelectionRange(selection.start, selection.end);
   // The other one goes in the same moment and gives the focus back first.
-  if (focused) queueMicrotask(() => resume(field));
+  if (focused) queueMicrotask(() => focus(field));
 }
 
 export function useRoom(floating?: boolean) {

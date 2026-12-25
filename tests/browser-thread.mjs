@@ -558,10 +558,11 @@ async function keys(test) {
   const { page, state, posts, item, name, publish, go, frames } = test;
   const draft = item("draft");
   const text = () => draft.inputValue();
-  const cleared = () =>
-    page.waitForFunction(
-      () => !document.querySelector('[data-testid="draft"]').value,
-    );
+  /** The field is empty with the press, and the daemon has the message. */
+  const cleared = async () => {
+    assert.equal(await text(), "");
+    await page.getByTestId(/^entry-pending:/).waitFor({ state: "detached" });
+  };
   const bodies = () => posts.splice(0).map(({ body }) => body);
   const enter = test.touch ? "Control+Enter" : "Enter";
   await go("subject-payment");
@@ -633,19 +634,21 @@ async function keys(test) {
     assert.deepEqual(bodies(), [{ text: "go " + key, mode, ...target }]);
   }
 
-  // A lost answer keeps the draft, and the same key sends the same request.
+  // Without an answer the message stays in sight, and sending it again repeats
+  // the same request.
   test.refuse = (route) => route.abort();
   await page.keyboard.type("lost");
   await page.keyboard.press(enter);
-  await page.getByText("Response not confirmed").waitFor();
-  assert.equal(await text(), "lost");
+  await item("action-again").waitFor();
+  assert.equal(await text(), "");
   test.refuse = undefined;
-  await page.keyboard.press(enter);
+  await item("action-again").click();
   await cleared();
   const [first, second] = posts.splice(0);
   assert.deepEqual(first, second, name("the same request again"));
+  await draft.click();
 
-  // The mouse leaves the field for the button, and the field gets it back.
+  // The mouse leaves the focus in the field.
   await page.keyboard.type("by mouse");
   await item("send").click();
   await cleared();

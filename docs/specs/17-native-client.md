@@ -52,13 +52,14 @@ with a list of connections, although this version uses exactly one.
   or host (403) and an unexpected server. Do not discard a token because of
   a network failure.
 - Close the socket in the background. On return read the snapshot before
-  resuming the stream. Drafts and unconfirmed sends keep their request ID
+  resuming the stream. Unconfirmed messages and answers keep their request ID
   across process death.
-- Keep drafts, unconfirmed sends and [reading positions](#reading-position) in
-  the app's private storage under the daemon's origin. Changing the connection
-  or signing out drops the old state from the screen and leaves them for the
-  same daemon. The [deletion of a conversation](#delete-a-conversation) ends
-  those that belong to it.
+- Keep drafts, [messages on their way](#messages-on-their-way), unconfirmed
+  answers and [reading positions](#reading-position) in the app's private
+  storage under the daemon's origin. Changing the connection or signing out
+  drops the old state from the screen and leaves them for the same daemon. The
+  [deletion of a conversation](#delete-a-conversation) ends those that belong to
+  it.
 
 ## Sign-in of a browser
 
@@ -70,7 +71,7 @@ address. An export contains the form of the phone only when it is built with
 | --- | --- | --- |
 | The primary token, `aeolus.token` | The tab's session storage | The tab closes, someone signs out or the daemon refuses it |
 | A device proof, `aeolus.device` | Local storage, useless without an HttpOnly cookie | 30 days, sign-out or revocation |
-| Drafts, answers and unconfirmed sends, `aeolus.*` | The tab's session storage, with a copy in local storage if the browser keeps them | The tab closes or signs out. The copy: any tab signs out or the daemon refuses the device. Both: their conversation is deleted |
+| Drafts, answers and messages on their way, `aeolus.*` | The tab's session storage, with a copy in local storage if the browser keeps them | The tab closes or signs out. The copy: any tab signs out or the daemon refuses the device. Both: their conversation is deleted |
 | Reading positions, `aeolus.places` | Local storage if the browser keeps them, else the tab's session storage | As above |
 | `aeolus.theme`, `aeolus.language`, `aeolus.left` and `aeolus.right` | Local storage | Changed |
 
@@ -92,12 +93,14 @@ has used before. Keep them, or a user is signed out or loses a draft.
 - A tab reads its own drafts first. Without one it shows the copy and follows
   the tab that changes it. A tab that sends or clears a draft removes the copy
   too, unless another tab has written its own text there. That tab keeps it.
-- An unconfirmed send keeps its request ID in every tab, so the daemon runs it
-  once wherever it is repeated.
+- A [message on its way](#messages-on-their-way) belongs to the tab that sent
+  it. Only a tab that loads takes over what the browser keeps, never one that is
+  open already. Its request ID is the same in both, so the daemon runs it once.
+- An unconfirmed answer keeps its request ID in every tab as well.
 - Signing out in any tab, a refused device and a revocation erase drafts,
-  answers, unconfirmed sends and positions in every tab. Remove the proof first,
-  so that no other tab adds to the copy. A page that asks for a sign-in without
-  a credential erases what an older page has left.
+  answers, messages on their way and positions in every tab. Remove the proof
+  first, so that no other tab adds to the copy. A page that asks for a sign-in
+  without a credential erases what an older page has left.
 - [Deleting a conversation](#delete-a-conversation) erases what belongs to it in
   every tab and in the copy, whichever tab wrote it. A
   [detached](12-session-management.md#detach-and-delete) one can return and
@@ -221,8 +224,9 @@ tab of a browser that [keeps drafts](#sign-in-of-a-browser).
   line after the width or the size of the text has changed.
 - An open conversation follows the same rule when the phone turns, the window
   gets another size or a panel appears beside it. The reader stays at the line,
-  also through several changes, until they scroll. A reader at the end stays at
-  the end, and one further up never becomes one, however near the end comes.
+  also through several changes, until they scroll or send a message. A reader at
+  the end stays at the end, and one further up never becomes one, however near
+  the end comes.
 - A message is new if someone else wrote it after the newest one the reader has
   seen, by the daemon's time. A card that changes is not. What the reader has
   not reached is new again at the next visit.
@@ -417,6 +421,67 @@ no screen has to.
   to where it was, also to a button that was busy meanwhile. A project that
   moves to another group takes the focus along.
 
+## Messages on their way
+
+A press on the button to send empties the field at once. The field keeps the
+focus and the keyboard. The message stands where the daemon's own entry will
+stand, in its final form and with a quiet **Sending…**. A message that starts a
+turn has a block with the height of a card below it, which says the same.
+[One module](../../client/draft.js) owns the text of a conversation from the
+first letter until the daemon has it.
+[Another one](../../client/pending.js) decides the rows.
+
+- A question before something stops comes first, and **Back** leaves the text in
+  the field. So does a press while the client is offline.
+- Store the message under its conversation and its request ID before it leaves
+  the draft. At any moment one of the two holds the text.
+- Name every message that has left in each read of the snapshot. The entry of
+  its [receipt](07-event-delivery.md#ask-for-receipts) takes its place in one
+  frame, whether the answer or the snapshot comes first. Nothing around it moves
+  and nothing fades. Never compare texts.
+- If a message leaves while a snapshot is being read, read again before anything
+  shows that state. It can hold the message without its receipt.
+- One message of a conversation is under way at a time. The next ones stand below
+  it, and each one leaves after the answer to the one before.
+- The daemon refuses a message to a turn that has not begun or that waits for its
+  quota. So the client keeps it until a state has the turn at work, which also
+  covers a second message right after the one that starts the turn. An answer
+  and a message with a mode never wait for that. A turn with `queueAfterReview`
+  takes a message at any time.
+- If such a turn waits for another one or for its quota, that can last for hours.
+  The row then says **Not sent yet. It leaves this device when the task begins.**
+  and has **Edit**. A press shows this in its first frame. The row changes its
+  height once, when the message leaves.
+- If the device was away or offline when the turn began, the message leaves with
+  the first state after that, also in a new process and without an open
+  conversation. If the turn is stopped before it begins, the message starts the
+  next one.
+- If the daemon refuses a message, its row goes. The text returns in front of
+  what was typed meanwhile, with the reason. Several return in the order in
+  which they were sent.
+- If the answer is lost, read the snapshot. The row says **Not confirmed** if
+  the daemon does not know the message or cannot be asked. **Send again** repeats
+  it under its own ID, and **Edit** takes it back into the field and says that it
+  may have arrived. The client never repeats it by itself.
+- What stands behind an unconfirmed message says **Waiting for the message
+  above** and leaves once the user has decided. It has **Edit** as well.
+- A message outlives a reload, the end of the process and, in a browser that
+  [keeps drafts](#sign-in-of-a-browser), the tab. The next process asks the
+  daemon about those that had left. One that had never left goes in its turn.
+- A question that it answers asks no more. While a message is on its way, the
+  button never offers to stop the turn.
+- It is no news, no [place to return to](#reading-position) and no unread reply,
+  and nothing counts it. Another tab or device sees the daemon's entry only.
+- [Archiving](#archive-and-restore) or detaching the conversation returns the
+  text of what has not arrived to its draft, in the order of the messages. If a
+  message is under way at that moment, its text follows once the answer is lost.
+  A restore sends nothing, on this device or on another one.
+  [Deleting](#delete-a-conversation) the conversation erases the text.
+- An older daemon returns no receipts. A row then goes with the answer and the
+  entry. If the entry comes first, both can be there until the answer.
+
+The sheet of a question keeps the answer in its field until the daemon has it.
+
 ## Running console turns
 
 Each message to the console without an answer has a block in the place of what
@@ -531,8 +596,8 @@ It appears only if there are any and is off at first.
 A conversation leaves the screen with the snapshot, whoever deleted it. A
 client that had it open shows the console and removes it from the way back. A
 project that floats closes. The snapshot's `deleted` list also ends what the
-client has stored for the conversation: drafts, answers, messages to jobs,
-unconfirmed requests and the reading position.
+client has stored for the conversation: drafts, messages on their way, answers,
+messages to jobs, unconfirmed requests and the reading position.
 [One module](../../client/stored.js) finds them. Some name only a run or an
 inbox item, so it records their conversation when it writes them. Compare the list on
 the first snapshot of a connection and whenever its newest entry changes, in

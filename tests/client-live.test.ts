@@ -103,6 +103,36 @@ test("a block says what the console does, for how long and what it thinks", () =
   }
 });
 
+test("a message on its way stands still and says how far it is", () => {
+  // Whatever a turn of another message says.
+  const turn = {
+    id: "x",
+    phase: "thinking",
+    text: "Hm",
+    since: 1,
+    at: 1,
+    seq: 1,
+  };
+  const own = work({ status: "sending", at: 1 }, turn);
+  assert.deepEqual(own, {
+    head: {
+      mark: "running",
+      agent: "Console",
+      word: "Sending…",
+      label: "Console · Sending…",
+      clock: undefined,
+    },
+    waits: true,
+    said: "Sending…",
+    text: "",
+    count: undefined,
+  });
+  const behind = work({ status: "behind", agent: "Claude" });
+  assert.equal(behind.head.label, "Claude · Waiting for the message above");
+  assert.equal(behind.waits, true);
+  assert.equal(work({ status: "queued" }).said, "Console is working");
+});
+
 test("each step has its Chinese words", () => {
   const word = (phase: string, tokens?: number) =>
     inChinese(() => {
