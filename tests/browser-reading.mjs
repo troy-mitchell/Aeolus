@@ -61,9 +61,13 @@ export async function readingScenarios(browser, listen) {
       page.evaluate(async () => {
         for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
       });
+    // A pause begins with a painted frame, which a busy machine paints late.
+    // Between the steps of the clock it can still begin and end.
     const rest = async () => {
-      await frames();
-      await page.clock.runFor(1500);
+      for (let i = 0; i < 3; i++) {
+        await frames();
+        await page.clock.runFor(500);
+      }
       await frames();
     };
     // The daemon's heartbeat. A stream that stays silent counts as lost, which
