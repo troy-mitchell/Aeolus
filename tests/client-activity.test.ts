@@ -8,7 +8,7 @@ import {
   // @ts-expect-error Shared modules run directly without a compilation step.
 } from "../client/activity.js";
 // @ts-expect-error Shared modules run directly without a compilation step.
-import { card } from "../client/run.js";
+import { date } from "../client/text.js";
 
 const now = 1_790_000_000_000;
 const run = {
@@ -44,12 +44,13 @@ test("details describe one attempt or say that it was replaced", () => {
   };
   const view = details(state(job), job, now);
   assert.deepEqual(
-    [view.title, view.agent, view.status, view.text],
-    ["Checkout", "worker", "Running", "Check it"],
+    [view.title, view.head.label, view.status, view.text],
+    ["Checkout", "worker · Running", "Running", "Check it"],
   );
   assert.deepEqual(
     view.facts.map((l: any) => [l.label, l.text]),
     [
+      [undefined, "Workers 0/2"],
       ["Model", "sample-model"],
       ["Limits (global/project/account)", "3/2/1"],
       ["Serial", "Focused revision"],
@@ -63,11 +64,10 @@ test("details describe one attempt or say that it was replaced", () => {
     text: "Tests pass",
   });
   assert.equal(view.result, "Done");
-  assert.equal(details(state(run), run, now).agent, "Claude");
-  assert.equal(details(state(run), run, now).notice, undefined);
-  // It offers what the card offers and leads to the conversation.
   const open = details(state(run), run, now);
-  assert.deepEqual(open.actions, card(state(run), run, false, now).actions);
+  assert.equal(open.head.agent, "Claude");
+  assert.equal(open.notice, undefined);
+  // It offers what the card leaves out and leads to the conversation.
   assert.deepEqual(
     open.actions.map((a: any) => a.key),
     ["cancel"],
@@ -90,7 +90,75 @@ test("details describe one attempt or say that it was replaced", () => {
   assert.equal(sameAttempt(undefined, undefined), false);
 });
 
-test("history pairs tool calls and keeps the daemon's order", () => {
+test("the details have every fact that a card leaves out, in one order", () => {
+  const busy = {
+    ...run,
+    status: "delegated",
+    parallel: {
+      limits: { global: 3, project: 2, account: 1 },
+      running: 0,
+      quota: 1,
+      peak: 2,
+    },
+    activity: { gap: true, timing: { modelMs: 2000, toolMs: 400 } },
+    group: { jobs: ["one", "two"] },
+    supervision: {
+      attempt: "a",
+      quietThreshold: now - 5000,
+      excessMs: 0,
+      checkAt: now + 3,
+      reason: "Still building",
+    },
+  };
+  const job = (id: string, change: object) => ({
+    ...run,
+    id,
+    parent: "r",
+    status: "waiting_quota",
+    ...change,
+  });
+  const holder = { resource: "board", name: "writer", job: "12345678-rest" };
+  const one = job("one", {
+    resourceHolders: [holder],
+    member: { name: "one" },
+  });
+  const all = { ...state(busy), runs: [busy, one, job("two", {})] };
+  const facts = (run: any) =>
+    details(all, run, now).facts.map((l: any) => [l.label, l.text]);
+  assert.deepEqual(facts(busy), [
+    ["Model time (partial)", "2s"],
+    ["Tool time (partial)", "0s"],
+    [undefined, "Workers 0/2 · Peak 2 · Waiting for quota 1"],
+    ["Open jobs", "2"],
+    ["Next check", date(now + 3, true)],
+    [undefined, "Still building"],
+    ["Limits (global/project/account)", "3/2/1"],
+    ["Run", "r"],
+  ]);
+  const view = details(all, busy, now);
+  assert.equal(new Set(view.facts.map((l: any) => l.key)).size, 8);
+  assert.deepEqual(
+    [view.head.mark, view.reason, view.jobs.rows.length, view.jobs.more],
+    ["waiting", "Workers 0/2 · Waiting for quota 1", 2, undefined],
+  );
+  assert.deepEqual(facts(one), [
+    ["Blocked by", "board · writer · 12345678"],
+    ["Run", "one"],
+  ]);
+  // The idle limit counts, and shows, only once it has passed.
+  const early = {
+    ...run,
+    supervision: { attempt: "a", quietThreshold: now + 5000 },
+  };
+  const [limit] = details(state(early), early, now).facts;
+  assert.deepEqual([limit.key, limit.after], ["Beyond idle limit", now + 5000]);
+  // A failure is told by its result. Only a wait has a line of its own.
+  const failed = { ...run, status: "failed", result: "Exit code 1" };
+  const end = details(state(failed), failed, now);
+  assert.deepEqual([end.reason, end.result], [undefined, "Exit code 1"]);
+});
+
+test("history pairs tool calls and shows the newest first", () => {
   const history = activityHistory(run);
   history.observe(run);
   assert.equal(history.begin(), "runs/r/activity");
@@ -128,19 +196,19 @@ test("history pairs tool calls and keeps the daemon's order", () => {
   assert.deepEqual(
     events.map((e: any) => [e.key, e.text, e.state]),
     [
-      ["tool:3", "Read", "Completed"],
-      ["update:4", "Progress · Testing it", undefined],
-      ["tool:6", "Subagent call", "Started"],
-      ["tool:8", "Editing file", "Failed"],
       ["tool:9", "bash", "timeout"],
+      ["tool:8", "Editing file", "Failed"],
+      ["tool:6", "Subagent call", "Started"],
+      ["update:4", "Progress · Testing it", undefined],
+      ["tool:3", "Read", "Completed"],
     ],
   );
   const testing = { type: "strong", children: ["Testing"] };
-  assert.deepEqual(events[1].nodes, ["Progress · ", testing, " it"]);
-  assert.match(events[0].time, /^\d\d:\d\d:\d\d$/);
-  assert.notEqual(events[0].date, "");
+  assert.deepEqual(events[3].nodes, ["Progress · ", testing, " it"]);
+  assert.match(events[4].time, /^\d\d:\d\d:\d\d$/);
+  assert.notEqual(events[4].date, "");
   // An unusable time is left out, the event stays.
-  assert.deepEqual([events[4].time, events[4].date], ["", ""]);
+  assert.deepEqual([events[0].time, events[0].date], ["", ""]);
   assert.equal(note, undefined);
   assert.deepEqual(
     [tools.label, tools.text],

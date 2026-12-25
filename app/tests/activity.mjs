@@ -96,6 +96,9 @@ async function open(name, options = {}) {
     /** In a sheet with another one above it. */
     below: (id) => page.getByTestId(id).last(),
     labelled: (label) => front(page.getByLabel(label)),
+    /** The state at the top of the details. */
+    state: (label) =>
+      front(page.getByTestId("attempt").filter({ hasText: label })).waitFor(),
     broken: (path) => broken.add(`http://${served.listen}/v1/${path}`),
     capture: async (part) => {
       assert.equal(
@@ -342,8 +345,7 @@ async function followed(project) {
   await app.capture("panel");
   await work.getByRole("button").first().click();
   await app.item("panel-right").waitFor({ state: "hidden" });
-  const heading = app.item("attempt");
-  await heading.getByText("Claude · Running").waitFor();
+  await app.state("Claude · Running");
   await app
     .labelled(/^#1 · Reading · Explore · Tools 3 · 11,085 tokens$/)
     .waitFor();
@@ -355,7 +357,7 @@ async function followed(project) {
   await app.text("Completed 0 · Failed 0").waitFor();
   await app.capture("attempt");
   writeFileSync(f.dir + "/fixture-native-1", "");
-  await heading.getByText("Claude · Completed").waitFor();
+  await app.state("Claude · Completed");
   await app.labelled(/^#1 · Completed .* · 21,007 tokens$/).waitFor();
   await app.labelled(/ · Subagent #4 · Stopped$/).waitFor();
   await app.text("Completed 4 · Failed 0").waitFor();
@@ -368,7 +370,7 @@ async function followed(project) {
   await app.item("activity-history").click();
   await app
     .item("run-" + runId)
-    .getByText("Claude · Completed")
+    .getByRole("button", { name: "Claude · Completed" })
     .waitFor();
   assert.deepEqual(app.writes, []);
   await app.page.close();
@@ -413,15 +415,20 @@ async function batch(project) {
   );
   const job = async (id) => (await f.api()).runs.find((r) => r.id === id);
   await app.history();
+  // From the turn to its jobs, one sheet above the other.
   const parent = app.item("run-" + runId);
-  for (const text of ["Workers 1/3", "Peak 1", "Queued 2"])
-    await parent.getByText(text, { exact: true }).waitFor();
-  await app
-    .item("run-" + probe.id)
-    .getByText("test-rig · writer · " + writer.id.slice(0, 8))
+  await parent.getByRole("button").click();
+  await app.text("Workers 1/3 · Peak 1 · Queued 2").waitFor();
+  const line = (id) => app.item("job-" + id);
+  await line(probe.id)
+    .getByText(/Waiting for shared resource$/)
     .waitFor();
-  const card = app.item("run-" + consumer.id);
-  await card.getByText("Waiting for prerequisites").waitFor();
+  await line(probe.id).click();
+  await app.text("test-rig · writer · " + writer.id.slice(0, 8)).waitFor();
+  await app.closeSheet();
+  await line(consumer.id).click();
+  await app.state("Waiting for prerequisites");
+  const request = app.item("request");
 
   // Closing the sheet by accident and a refusal both keep the message.
   const amend = app.item("amend-" + consumer.id);
@@ -442,7 +449,7 @@ async function batch(project) {
   });
   // Now below the sheet with the message.
   await app
-    .below("run-" + consumer.id)
+    .below("request")
     .getByText(/From another client/)
     .waitFor();
   app.broken(`runs/${consumer.id}/amend`);
@@ -455,7 +462,7 @@ async function batch(project) {
   await amend.click();
   await app.item("job-send").click();
   await field.waitFor({ state: "detached" });
-  await card.getByText(/Cover <b>every<\/b> boundary/).waitFor();
+  await request.getByText(/Cover <b>every<\/b> boundary/).waitFor();
   assert.equal((await job(consumer.id)).member.revision, 2);
   await amend.click();
   assert.equal(await field.inputValue(), "");
@@ -466,7 +473,8 @@ async function batch(project) {
   const cancel = app.item("cancel-" + consumer.id);
   const sent = () => app.writes.filter((w) => w.path === path);
   await cancel.click();
-  await app.text("Cancel job · consumer?").waitFor();
+  await app.text("Stop job “consumer”?").waitFor();
+  assert.equal(await app.item("dismiss").innerText(), "Back");
   await app.item("dismiss").click();
   await app.item("dismiss").waitFor({ state: "detached" });
   assert.equal(sent().length, 0);
@@ -479,21 +487,20 @@ async function batch(project) {
   assert.equal((await job(consumer.id)).status, "queued");
   await cancel.click();
   await app.item("confirm").last().click();
-  await card.getByText(/· Cancelled$/).waitFor();
+  await app.state("Cancelled");
   assert.equal(sent().length, 2);
   assert.deepEqual(sent()[0], sent()[1]);
   assert.equal((await job(writer.id)).status, "running");
   assert.equal(await cancel.count(), 0);
-  // The details offer the same until there is nothing left to stop.
-  await parent.getByRole("button").first().click();
-  const heading = app.item("attempt");
-  await heading.getByText(/^Claude · /).waitFor();
+  await app.closeSheet();
+  // The details offer to stop the turn until there is nothing left to stop.
+  await app.state(/^Claude · /);
   const stop = app.item("cancel-" + runId);
   await stop.click();
-  await app.text("Cancel run?").waitFor();
+  await app.text(/^Stop task “.+”\?$/).waitFor();
   const { status, attempt } = await job(runId);
   await app.item("confirm").last().click();
-  await heading.getByText("Claude · Cancelled").waitFor();
+  await app.state("Claude · Cancelled");
   await stop.waitFor({ state: "detached" });
   const { path: stopped, body } = app.writes.at(-1);
   assert.equal(stopped, `runs/${runId}/cancel`);
@@ -502,9 +509,9 @@ async function batch(project) {
     [status, attempt],
   );
   await app.closeSheet();
-  await parent.getByText("Claude · Cancelled").waitFor();
+  await parent.getByRole("button", { name: "Claude · Cancelled" }).waitFor();
   await app.page.close();
-  step("a job and its run are cancelled after a question, and only once");
+  step("a job and its task are stopped after a question, and only once");
 }
 
 /** Every part of a card, from runs that the daemon does not have. */
@@ -532,11 +539,11 @@ async function synthetic() {
   assert.notEqual(await clock.innerText(), before);
   assert.equal(app.snapshots, snapshots);
   await app.item("step-writer").click();
-  await app.item("attempt").getByText("Neon · Waiting externally").waitFor();
+  await app.state("Neon · Waiting externally");
   await app.capture("job-details");
-  // What the card offers, with the danger at the other end.
+  // The danger stands at the other end.
   const [redirect, cancel, sheet] = await Promise.all(
-    ["redirect-writer", "cancel-writer", "attempt"].map((id) =>
+    ["redirect-writer", "cancel-writer", "request"].map((id) =>
       app.item(id).boundingBox(),
     ),
   );
@@ -550,35 +557,49 @@ async function synthetic() {
   await app.item("attempt").waitFor();
   assert.equal(await app.item("open-conversation").count(), 0);
   await app.closeSheet();
+  // A card shows what the architect has published before its turn ends.
+  await app.item("projects").click();
+  await app.item("subject-atlas").click();
+  await app
+    .item("run-live")
+    .getByText("submitOrder()", { exact: true })
+    .waitFor();
+  await app.capture("card");
   await app.item("projects").click();
   await app.button("Console").click();
   // The history is one press away while something runs.
   await app.item("activity").click();
   await app.item("activity-history").click();
-  step("details offer what the card does and lead to the conversation");
+  await app.capture("history");
+  step("details offer what can be done and lead to the conversation");
+  await app.item("run-live").getByRole("button").click();
+  await app.state("Claude · Running");
   runs = example(Date.now());
   app.publish();
-  const live = app.item("run-live");
+  const live = app.page.getByRole("dialog").last();
   await app.labelled(/^#1 · Checking concurrent submissions/).waitFor();
   assert.equal(await live.getByText("Beyond idle limit").count(), 0);
   await live.getByText("Beyond idle limit").waitFor();
   await app.labelled(/^#1 · Double-click tests · cargo test/).waitFor();
-  await live.getByText("submitOrder()", { exact: true }).waitFor();
-  await app.capture("history");
+  await app.closeSheet();
   const failed = app.item("run-failed");
+  // The history has one line for a run, which opens the rest.
+  assert.equal(await failed.getByRole("button").count(), 1);
+  await failed.getByRole("button").click();
   for (const text of [
     "Output limit · unknown effects",
     "Architect takeover · No workspace change",
     "Accepted",
   ])
-    await failed.getByText(text, { exact: true }).waitFor();
-  assert.equal(await failed.getByRole("button").count(), 1);
+    await app.text(text).waitFor();
+  await app.closeSheet();
   step("captions expire, lines appear and clocks run without a snapshot");
 
   // The daemon knows none of these runs, so it refuses both commands.
   app.broken("runs/stuck/resolve");
+  await app.item("run-stuck").getByRole("button").click();
   await app.item("resolve-stuck").click();
-  await app.text(/^The daemon stopped while this run was active/).waitFor();
+  await app.text(/^Confirm only after|\nConfirm only after/).waitFor();
   await app.capture("question");
   await app.item("confirm").click();
   await eventually(() => app.writes.length === 1, "a resolved run");
@@ -591,14 +612,16 @@ async function synthetic() {
       requestId: undefined,
     },
   );
+  await app.closeSheet();
   app.broken("subjects/queue/send");
+  await app.item("run-writer").getByRole("button").click();
   await app.item("redirect-writer").click();
   // The run ends below the sheet. It stays with its text.
   await app.item("job-text").fill("Keep the current schedule");
   const batch = runs.find((r) => r.id === "batch");
   batch.cancel = true;
   app.publish();
-  await app.below("run-batch").getByText("Codex · Cancelling").waitFor();
+  await app.below("run-batch").getByText("Cancelling").waitFor();
   assert.equal(await app.page.getByTestId("redirect-writer").count(), 0);
   await app.item("job-send").click();
   await eventually(() => app.writes.length === 2, "a redirected job");
@@ -611,9 +634,8 @@ async function synthetic() {
     await app.item("job-text").inputValue(),
     "Keep the current schedule",
   );
-  await app.closeSheet();
-  await app.closeSheet();
-  step("a card sends the attempt it shows, and a refusal keeps the text");
+  for (let i = 0; i < 3; i++) await app.closeSheet();
+  step("the details send the attempt they show, and a refusal keeps the text");
 
   // One request at a time, and none for counters of subagents.
   const now = Date.now();
@@ -633,7 +655,7 @@ async function synthetic() {
   await app.item("activity").click();
   asked.length = 0;
   await app.item("work-live").getByRole("button").first().click();
-  await app.item("attempt").getByText("Claude · Running").waitFor();
+  await app.state("Claude · Running");
   await eventually(() => release, "a request");
   const run = runs.find((r) => r.id === "live");
   run.activity.completed = 4;
@@ -1044,11 +1066,12 @@ async function looks(name, options) {
   await app.history();
   await app.item("run-batch").scrollIntoViewIfNeeded();
   await app.capture("history");
+  await app.item("run-writer").getByRole("button").click();
+  await app.capture("job");
   await app.item("redirect-writer").click();
   await app.text(t("The architect may stop this job.")).waitFor();
   await app.capture("message");
-  await app.closeSheet();
-  await app.closeSheet();
+  for (let i = 0; i < 3; i++) await app.closeSheet();
   await openUsage(app);
   await app.text("52.4% " + t("left")).waitFor();
   await app.capture("usage");

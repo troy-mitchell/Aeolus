@@ -123,9 +123,16 @@ continues below. The round button at the lower edge returns to the latest
 message, and a dot on it marks new ones. **Earlier messages** at the top
 loads more.
 
-On the console, the turns of your projects are folded to a short preview.
-Tap the preview or the arrow above it to unfold or fold the turn. The name
-beside the arrow opens the same message in its project.
+On the console, the turns of your projects are folded to two lines: the
+request, and the result or the current state. Tap either of them or the arrow
+to unfold or fold the turn. **Fold all** and **Unfold all** in **Actions**
+change every turn and keep your place. The name beside the request opens the
+same message in its project.
+
+A running turn is a card with one line each for its state, its latest update
+and what it does now or waits for. Its subagents or jobs follow, one line
+each. Tap the card or a job to open the details. A turn that is over leaves
+one line with its state. [Follow a turn](web.md#follow-a-turn) explains them.
 
 A reply counts as read once you have scrolled from its beginning to its
 end and paused there for 300 ms, with nothing covering the conversation.
@@ -236,7 +243,8 @@ starts a new native session at the next idle point and asks you first.
 
 The panel on the right shows the current work of all projects, or of the
 project that is open. Each card shows the latest progress with the
-subagents and workers below it. Press a card or a row to open its details:
+subagents and workers below it. Turns that wait follow with their reason.
+Press a card or a row to open its details:
 the task, times, tool calls and the result as far as they are known. The
 details follow the attempt while it runs. If another attempt replaces it,
 a note says so. Close the details and open the current card.
@@ -244,9 +252,10 @@ a note says so. Close the details and open the current card.
 
 **Activity history**, the clock at the top of the panel, lists the latest 20
 runs. **Earlier runs** at its end adds more. The same list is in the menu of
-the header. At the end of a card and of its details you can cancel a run,
-review an interrupted one, or amend, redirect or cancel a
-[delegated job](web.md#inspect-a-batch). The app asks before it cancels.
+the header. Press a run to open its details. At their lower edge you can stop
+a task, review an interrupted one, or amend, redirect or stop a
+[delegated job](web.md#inspect-a-batch). The app names what it is about to
+stop and asks first. **Back** changes nothing.
 A message to a job stays on the phone until the daemon has accepted it,
 even if you close the sheet. If a job has changed in the meantime, the
 daemon refuses the message. Open the action again and send it once more.

@@ -62,10 +62,13 @@ test("the drawer groups conversations and hides an empty waiting group", () => {
   assert.deepEqual(groups[1].rows[0].status, {
     label: "Running",
     waiting: false,
+    reason: undefined,
   });
   assert.deepEqual(groups[2].rows[0].status, {
     label: "Waiting for quota",
     waiting: true,
+    // Stands in the row, not only in its label.
+    reason: "Waiting for quota",
   });
   const quiet = web.sidebar(snapshot({ subjects: [] }), "inbox", "main");
   assert.deepEqual(
@@ -85,6 +88,7 @@ test("the drawer groups conversations and hides an empty waiting group", () => {
     "main",
   );
   assert.equal(running.rows[0].status.waiting, true);
+  assert.match(running.rows[0].status.reason, /^Client retry at /);
 });
 
 test("one row at most is current, and never outside the chat", () => {
@@ -232,6 +236,11 @@ test("the header and the menu describe the open conversation", () => {
   const without = (key: string) => general.filter((k) => k !== key);
   assert.deepEqual(keys(state, "chat", "main"), [general]);
   assert.deepEqual(keys(state, "usage", "two"), [general]);
+  // Only the console has turns to fold, and an older daemon sends none.
+  const turns = snapshot({ timeline: [{ entries: [] }] });
+  assert.deepEqual(keys(turns, "chat", "main"), [["fold", "unfold"], general]);
+  assert.deepEqual(keys(turns, "usage", "main"), [general]);
+  assert.equal(keys(turns, "chat", "two")[0].includes("fold"), false);
   // A page does not lead to itself.
   assert.deepEqual(keys(state, "inbox", "two"), [without("inbox")]);
   assert.deepEqual(keys(state, "settings", "two"), [without("settings")]);
@@ -266,7 +275,11 @@ test("the header and the menu describe the open conversation", () => {
 
 test("history holds the open conversation or everything, the latest first", () => {
   const state = snapshot({
-    runs: [run("one"), run("two"), run("one", { id: "late" })],
+    runs: [
+      run("one"),
+      run("two"),
+      run("one", { id: "late", member: { name: "docs" } }),
+    ],
   });
   const keys = (page: string, id: string) =>
     web.history(state, page, id).map((r: any) => r.key);
@@ -275,8 +288,11 @@ test("history holds the open conversation or everything, the latest first", () =
   assert.deepEqual(keys("inbox", "one"), ["late", "run-two", "run-one"]);
   const latest = web.history(state, "chat", "main", 2);
   assert.deepEqual(
-    latest.map((r: any) => r.key),
-    ["late", "run-two"],
+    latest.map((r: any) => [r.key, r.title]),
+    [
+      ["late", "Project one · docs"],
+      ["run-two", "Project two"],
+    ],
   );
 });
 
@@ -338,6 +354,33 @@ test("a card names its client, its clock and what the attempt does", () => {
     card({ activity, externalWait: { ...wait, attempt: "old" } }).text,
     /Background commands/,
   );
+});
+
+test("what waits follows what works and says why, but is not counted", () => {
+  const state = snapshot({
+    runs: [
+      run("one"),
+      run("two", { status: "waiting_quota" }),
+      run("one", { id: "next", status: "queued", blockedReason: "session" }),
+      run("three", { status: "queued", blockedBy: ["run-one"] }),
+      run("three", { id: "done", status: "completed" }),
+      run("one", { id: "job", status: "queued", parent: "run-one" }),
+    ],
+  });
+  const list = (id: string) =>
+    web
+      .cards(state, "chat", id)
+      .map(({ key, waiting, text }: any) => [key, waiting, text]);
+  assert.deepEqual(list("main"), [
+    ["run-one", false, "Running"],
+    ["run-three", true, "Waiting for workspace · Project one"],
+    ["next", true, "Waiting for session"],
+    ["run-two", true, "Waiting for quota"],
+  ]);
+  assert.deepEqual(list("two"), [["run-two", true, "Waiting for quota"]]);
+  // The mark in the header is about work.
+  assert.equal(web.header(state, "chat", "two").working, false);
+  assert.equal(web.sidebar(state, "chat", "main")[1].count, "1");
 });
 
 test("card lines avoid repeating names and expire with their captions", () => {

@@ -108,6 +108,8 @@ async function client(name, options = {}) {
       const frames = (window.frames_ = new Map());
       const observer = new IntersectionObserver((entries) => {
         for (const { target, time, boundingClientRect } of entries) {
+          // Replaced before it was drawn. The next frame has its successor.
+          if (!target.isConnected) continue;
           const { top, bottom } = boundingClientRect;
           for (const [i, selector] of selectors.entries())
             if (target.matches(selector)) {
@@ -206,6 +208,22 @@ async function client(name, options = {}) {
         tops.every((y) => Math.abs(y - tops[0]) <= 1),
         `${label}: the text moved: ${tops.map(Math.round)}`,
       );
+    },
+    /** Neither edge of these elements moves in any painted frame. */
+    async fixed(ids, label, change, time = 300) {
+      const samples = await frames(
+        ids.map((id) => `[data-testid="${id}"]`),
+        change,
+        time,
+      );
+      for (const [i, id] of ids.entries())
+        for (const edge of ["top", "bottom"]) {
+          const places = samples.map((sample) => sample[i]?.[edge]);
+          assert(
+            places.every((y) => Math.abs(y - places[0]) < 0.1),
+            `${label}: the ${edge} of ${id} moved: ${places}`,
+          );
+        }
     },
     /** The end of the list stays visible in every painted frame. */
     async pinned(label, change, time = 700) {
@@ -514,6 +532,237 @@ const cases = {
     assert.equal(await beside("the folded mark"), open);
     ok("the mark of a turn without a source needs no line");
     await ui.close();
+  },
+
+  /** Folding or unfolding every turn leaves the reader where they are. */
+  async foldingAll() {
+    const ui = await client("folding-all");
+    const { item, place, wheel, still, pinned, rest } = ui;
+    // The first and the last turn of the page.
+    const [first, last] = [988, 999].map((i) => "fold-ask-notes" + i);
+    // The font of code arrives with the first code block and changes its height.
+    await ui.open("notes");
+    await ui.open("main");
+    await item(last).waitFor();
+    const all = async (action) => {
+      await item("more").click();
+      await item("action-" + action).click();
+      await item("action-" + action).waitFor({ state: "detached" });
+    };
+    const open = (id) => item(id).getAttribute("aria-expanded");
+    const height = async () => {
+      await rest(300);
+      return ui.list.evaluate((n) => n.scrollHeight);
+    };
+    // A turn of the console itself starts unfolded.
+    await all("fold");
+    const folded = await height();
+    await pinned("unfolding all at the end", () => all("unfold"));
+    assert.equal(await open(last), "true");
+    const unfolded = await height();
+    assert(unfolded > folded + 3000, `${folded} -> ${unfolded}`);
+    await pinned("folding all at the end", () => all("fold"));
+    assert.equal(await open(last), "false");
+    assert.equal(await height(), folded);
+    ok("the end stays at the end while all turns unfold and fold");
+
+    // In the middle the first request on the screen keeps its place.
+    await wheel(-300);
+    const request = await ui.list.evaluate((list) => {
+      const { top } = list.getBoundingClientRect();
+      return [...list.querySelectorAll('[data-testid^="fold-"]')].find(
+        (n) => n.getBoundingClientRect().top >= top,
+      ).dataset.testid;
+    });
+    assert.notEqual(request, first);
+    await still(request, "unfolding all", () => all("unfold"));
+    assert.equal(await open(request), "true");
+    await ui.shot("unfolded");
+    await still(request, "folding all", () => all("fold"));
+    assert.equal(await open(request), "false");
+    await ui.shot("folded");
+    ok("the request on the screen stays while all turns unfold and fold");
+
+    // Deep in a reply only its request remains, which is then at the top.
+    await all("unfold");
+    await rest();
+    const { height: screen } = await place();
+    const reply = item("entry-reply-notes989");
+    await reply.evaluate((row) => {
+      const list = row.closest('[data-testid="entries"]');
+      const edge = list.getBoundingClientRect().top;
+      list.scrollTop += row.getBoundingClientRect().top - edge + 60;
+    });
+    await rest(300);
+    const { height: tall } = await reply.boundingBox();
+    assert(tall > screen + 60, `${tall} fills ${screen}`);
+    await all("fold");
+    await rest(300);
+    const top = await ui.top("entry-ask-notes989");
+    assert(Math.abs(top) <= 1, "the request is at " + top);
+    // Turns that were not in sight are folded as well.
+    assert.equal(await open(first), "false");
+    ok("a reader deep in a reply ends at its request");
+    await ui.close();
+  },
+
+  /** A running turn has one height while it works, whatever it reports. */
+  async working() {
+    const started = Date.now() - 90000;
+    const says = (text) => ({
+      latest: { seq: 1, kind: "progress", text, at: Date.now() - 5000 },
+    });
+    const uses = (label) => ({
+      current: { tool: "Bash", label, at: Date.now() - 3000 },
+    });
+    // Longer than a line, and as long as an update can be.
+    const long = "Comparing the order of the exported records ".repeat(4);
+    const helper = (slot, change) => ({
+      slot,
+      title: "Part " + slot,
+      status: "running",
+      ...change,
+    });
+    const team = (...items) => ({ subagents: { items } });
+    const job = (id, change) => ({
+      id: "part-" + id,
+      subject: "orders",
+      parent: "busy",
+      executor: "codex",
+      attempt: "one",
+      status: "running",
+      started,
+      text: "Do " + id,
+      member: { name: id },
+      ...change,
+    });
+    const wait = {
+      attempt: "one",
+      reason: "The nightly build",
+      deadline: Date.now() + 3600000,
+    };
+    const batch = {
+      status: "delegated",
+      group: { jobs: ["part-queue", "part-tests"] },
+      parallel: { limits: { global: 3, project: 3 }, running: 2 },
+    };
+    // Whatever comes or goes here is a text on one of the lines of the card.
+    // The first state of a group settles before the frames are measured.
+    const groups = {
+      "a turn": [
+        [{}, "No update yet"],
+        [{ activity: uses("pnpm test") }, "pnpm test"],
+        [{ activity: says("Read the queue") }, "Progress · Read the queue"],
+        [{ activity: { ...says(long), ...uses(long) } }, /^Progress · Comp/],
+        [{ activity: { requestStartedAt: started } }, "Waiting for model"],
+        [{ activity: says("Done"), externalWait: wait }, /^The nightly build/],
+        [{ status: "waiting" }, "Waiting for reply"],
+        [{ nativeQuotaRetryAt: Date.now() + 3600000 }, /^Client retry at/],
+        [{ status: "waiting_quota" }, "Waiting for quota"],
+      ],
+      subagents: [
+        [{ activity: team(helper(1), helper(2)) }, "Part 1"],
+        [
+          {
+            activity: {
+              ...uses("cargo test"),
+              ...team(
+                helper(1, {
+                  step: "command",
+                  tokens: 12400,
+                  title: long.slice(0, 80),
+                }),
+                helper(2, { status: "failed", tokens: 900 }),
+              ),
+            },
+          },
+          "Failed · Part 2",
+        ],
+      ],
+      jobs: [
+        [batch, "Jobs 2 · Workers 2/3", [job("queue"), job("tests")]],
+        [
+          { ...batch, activity: says(long) },
+          "cargo test",
+          [
+            job("queue", { activity: uses(long) }),
+            job("tests", { activity: uses("cargo test") }),
+          ],
+        ],
+        [
+          batch,
+          /^The nightly build/,
+          [job("queue"), job("tests", { externalWait: wait })],
+        ],
+      ],
+    };
+    for (const width of [390, 1360]) {
+      const ui = await client("working-" + width, { width });
+      const card = ui.item("run-busy");
+      let now = {};
+      let jobs = [];
+      await ui.rewrite((state) => {
+        state.subjects.push({ id: "orders", title: "Order queue", cwd: "/o" });
+        const run = state.runs.push({
+          id: "busy",
+          subject: "orders",
+          architect: "claude",
+          attempt: "one",
+          status: "running",
+          started,
+          text: "Check the order queue",
+          ...now,
+        });
+        state.runs.push(...jobs);
+        const asked = (id, text, change) => {
+          state.entries.push({ id, subject: "main", run: id, role: "You" });
+          return (
+            state.exchanges.push({ id, text, status: "done", ...change }) - 1
+          );
+        };
+        state.timeline.push(
+          {
+            exchange: asked("order", "Check the order queue", {
+              kind: "dispatch",
+              subject: "orders",
+              run: "busy",
+              answer: "Dispatched · Order queue · Press Enter to view",
+            }),
+            entries: [],
+            run: run - 1,
+          },
+          {
+            exchange: asked("next", "Which checks are open?", {
+              kind: "status",
+              answer: "Only the nightly one.",
+            }),
+            entries: [],
+          },
+        );
+      });
+      const publish = () => data.subject("signal", fresh("Signal"));
+      const around = ["entry-order", "run-busy", "entry-next"];
+      for (const [name, [first, ...rest]] of Object.entries(groups)) {
+        const show = async ([change, text, parts = []]) => {
+          now = change;
+          jobs = parts;
+          publish();
+          await card.getByText(text, { exact: true }).first().waitFor();
+        };
+        await show(first);
+        await ui.rest(300);
+        await ui.shot(name.replace(" ", "-"));
+        for (const state of [...rest, first])
+          await ui.fixed(around, `${width} ${name}, ${state[1]}`, () =>
+            show(state),
+          );
+      }
+      // The card shows the work, so the note that began it has no room.
+      assert.equal(await ui.page.getByText(/^Dispatched/).count(), 0);
+      await ui.page.getByText("Only the nightly one.").waitFor();
+      await ui.close();
+    }
+    ok("a running card keeps its height while updates and tools change");
   },
 
   /** What news and a press do, and what only comes into sight does not. */
@@ -1140,7 +1389,7 @@ const cases = {
     await item("mode-endAndSend").click();
     await question.waitFor();
     await ui.shot("confirm");
-    await answer("Cancel").click();
+    await answer("Back").click();
     await question.waitFor({ state: "detached" });
     assert.equal(await value(), "One correction");
     assert.deepEqual(asked, []);
@@ -1152,7 +1401,7 @@ const cases = {
     // The held message goes next with its own identity.
     await item("action-release").click();
     await question.waitFor();
-    await answer("Cancel").click();
+    await answer("Back").click();
     await question.waitFor({ state: "detached" });
     assert.equal(asked.length, 1);
     await item("action-release").click();

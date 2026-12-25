@@ -4,47 +4,36 @@ import {
   command,
   inputClosed,
   replyPreview,
-  timeRows,
+  title,
   waitingForClientExit,
 } from "./model.js";
-import { job, jobActions, workers } from "./job.js";
-import { add, clientRetry, elapsed, live, subagents } from "./progress.js";
-import { date, number, tr } from "./text.js";
+import { jobActions, stopping, waits, workers } from "./job.js";
+import { add, clientRetry, elapsed, period } from "./progress.js";
+import { date, excerpt, number, tr } from "./text.js";
 
 /**
  * @typedef {import("./snapshot.js").State} State
  * @typedef {import("./snapshot.js").Run} Run
  * @typedef {import("./progress.js").Line} Line
+ * @typedef {import("./progress.js").Mark} Mark
  * @typedef {{ path: string, body: object }} Request
+ * @typedef {string | { title: string, text?: string }} Question
  * @typedef {object} Action
  * @property {string} key
  * @property {string} label
  * @property {boolean} [danger]
- * @property {string} [confirm] Ask this before sending the request
+ * @property {Question} [confirm] Ask this before sending the request
  * @property {{ title: string, hint: string, limit: number }} [input]
  *   Ask for a message and add it with `withText()` from `job.js`
  * @property {Request} request
  */
 /**
  * @typedef {object} Head
+ * @property {Mark} mark
  * @property {string} agent
- * @property {string} status
- * @property {string} label Both of them, also as the accessible name
+ * @property {string} word The state in a word or two
+ * @property {string} label The agent and the whole state, as the accessible name
  * @property {{ text: string, ms?: number, since?: number }} [clock]
- */
-/**
- * An activity card from top to bottom. A brief card has a head, `live` and
- * either `lines` or `workers`.
- * @typedef {object} Card
- * @property {Head} head
- * @property {import("./job.js").Workers} [workers]
- * @property {Line[]} live
- * @property {import("./progress.js").Children} [children]
- * @property {Line[]} facts
- * @property {import("./job.js").Job} [job]
- * @property {Line[]} lines
- * @property {{ label: string, text: string }} [preview] Markdown
- * @property {Action[]} actions
  */
 
 /**
@@ -62,11 +51,22 @@ export function status(run, now = Date.now()) {
     if (run.blockedReason === "session") return tr("Waiting for session");
     if (run.blockedReason === "uncertain")
       return tr("Waiting for worker recovery");
-    if (run.blockedBy?.length) return tr("Waiting for workspace");
   }
   if (run.status === "queued" || run.status === "waiting_quota") {
-    if (run.slotWait === "account") return tr("Waiting for account slot");
-    if (run.slotWait === "capacity") return tr("Waiting for worker slot");
+    const wait = waits(run.member?.blocked) ?? waits(run.slotWait);
+    if (wait) return wait;
+  }
+  if (run.status === "queued") {
+    if (run.blockedBy?.length) return waits("workspace") ?? "";
+    if (run.reviewing ?? run.review) return tr("Review queued");
+  }
+  if (run.status === "waiting_quota") {
+    if (run.quotaWait?.selector === "pending") return tr("Selecting executor");
+    if (run.parent) return tr("Waiting for executor");
+    if (run.quotaWait?.availability === "setup")
+      return tr("Check architect sign-in and configuration");
+    if (run.quotaWait?.availability === "unknown")
+      return tr("Waiting for architect availability");
   }
   if (
     run.status === "running" &&
@@ -100,6 +100,110 @@ export function status(run, now = Date.now()) {
   );
 }
 
+/** The workers of a batch, and what its jobs wait for. @param {Run} run */
+export function counts(run) {
+  const { total, notes } = workers(run) ?? {};
+  return [
+    total,
+    ...(notes ?? []).flatMap(({ key, text }) =>
+      ["queued", "quota", "uncertain", "reviews"].includes(key) ? text : [],
+    ),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * Whether a turn with an attempt stands still for now.
+ * @param {Run} run
+ * @param {number} now
+ */
+function held(run, now) {
+  const { running, queued, quota, uncertain } = run.parallel ?? {};
+  return (
+    !run.cancel &&
+    !run.directing &&
+    (!!clientRetry(run, now) ||
+      !!externalWait(run) ||
+      (run.status === "delegated" &&
+        running === 0 &&
+        !!(queued || quota || uncertain)))
+  );
+}
+
+/** @param {Run | undefined} run @returns {Mark} */
+export function mark(run, now = Date.now()) {
+  switch (run?.status) {
+    case "completed":
+      return "done";
+    case "cancelled":
+      return "stopped";
+    case "failed":
+      return "failed";
+    case "running":
+    case "delegated":
+      return held(run, now) ? "waiting" : "running";
+    case "queued":
+    case "waiting":
+    case "waiting_quota":
+      return "waiting";
+    case "uncertain":
+      return "alert";
+  }
+  return "unknown";
+}
+
+/** @param {Run | undefined} run @param {number} now */
+function word(run, now) {
+  if (run?.status === "queued") return tr("Queued");
+  return mark(run, now) === "waiting" ? tr("Waiting") : status(run, now);
+}
+
+/** @param {string | undefined} text The first line of it */
+const line = (text) => excerpt(text?.trim().split("\n", 1)[0] ?? "");
+
+/**
+ * Why a run does not go on, or why it failed. The state itself says enough
+ * if there is nothing to add.
+ * @param {State} state
+ * @param {Run} run
+ */
+export function reason(state, run, now = Date.now()) {
+  if (run.status === "failed" || run.status === "uncertain")
+    return line(run.result) || undefined;
+  if (mark(run, now) !== "waiting") return;
+  const wait = externalWait(run);
+  if (wait) return wait.reason + " · " + wait.deadline;
+  const retry = clientRetry(run, now);
+  if (retry)
+    return [
+      tr("Client retry at") + " " + date(retry, true),
+      period(run.nativeQuotaWindowMinutes),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  if (run.status === "delegated") return counts(run);
+  const label = status(run, now);
+  if (label === word(run, now)) return;
+  const check = date(run.quotaWait?.checkAt, true);
+  return [
+    label,
+    ...(label === waits("workspace") ? blockers(state, run) : []),
+    check && tr("Next quota check") + " " + check,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** The conversations that a run waits for. @param {State} state @param {Run} run */
+function blockers(state, run) {
+  const names = (run.blockedBy ?? []).flatMap((id) => {
+    const other = state.runs.find((r) => r.id === id);
+    return other ? title(state, other.subject) : [];
+  });
+  return [...new Set(names)];
+}
+
 /**
  * The adapter or executor at work.
  * @param {State} state
@@ -120,25 +224,24 @@ export function actor(state, run) {
  * @returns {Head}
  */
 export function head(run, agent, now = Date.now()) {
-  const label = status(run, now);
   const { started, ended } = (run && command(run)) ?? {};
   const clock =
     started &&
     (ended ? { ms: Math.max(0, ended - started) } : { since: started });
   return {
+    mark: mark(run, now),
     agent,
-    status: label,
-    label: agent + " · " + label,
+    word: word(run, now),
+    label: agent + " · " + status(run, now),
     clock: clock ? { text: elapsed(clock, now), ...clock } : undefined,
   };
 }
 
 /**
- * How an executor was selected and why it stopped. The details add what the
- * attempt consumed.
+ * How an executor was selected, why it stopped and what it consumed.
  * @param {Run} run
  */
-export function executorFacts(run, details = false) {
+export function executorFacts(run) {
   /** @type {Line[]} */
   const lines = [];
   const { modelId, effort } = run.executorTarget ?? {};
@@ -181,7 +284,7 @@ export function executorFacts(run, details = false) {
       add(lines, "recovery", [action, change].filter(Boolean).join(" · "));
   }
   const { gap, timing } = run.activity ?? {};
-  if (!details || !timing) return lines;
+  if (!timing) return lines;
   /** @type {(key: string, label: string, value?: number) => void} */
   const count = (key, label, value) => {
     if (value !== undefined && Number.isSafeInteger(value) && value >= 0)
@@ -205,8 +308,8 @@ export function executorFacts(run, details = false) {
   return lines;
 }
 
-/** @param {Run} run */
-function externalWait(run) {
+/** What a turn waits for outside of Aeolus. @param {Run} run */
+export function externalWait(run) {
   const wait = run.externalWait;
   if (run.status === "running" && wait && wait.attempt === run.attempt)
     return { reason: wait.reason, deadline: date(wait.deadline, true) };
@@ -216,7 +319,7 @@ function externalWait(run) {
  * Text the client has published before its turn settles.
  * @param {Run} run
  */
-function preview(run) {
+export function preview(run) {
   const reply = replyPreview(run);
   if (!reply) return;
   return {
@@ -228,10 +331,11 @@ function preview(run) {
 }
 
 /**
+ * @param {State} state
  * @param {Run} run
  * @returns {Action | undefined}
  */
-function runAction(run) {
+function runAction(state, run) {
   const expectedAttempt = run.attempt ?? null;
   if (run.status === "uncertain")
     return {
@@ -260,9 +364,9 @@ function runAction(run) {
   )
     return {
       key: "cancel",
-      label: tr("Cancel run"),
+      label: tr("Stop task"),
       danger: true,
-      confirm: tr("Cancel run") + "?",
+      confirm: stopping(title(state, run.subject), false, run.text),
       request: {
         path: "runs/" + run.id + "/cancel",
         body: { expectedAttempt, expectedStatus: run.status },
@@ -278,7 +382,7 @@ function runAction(run) {
  * @returns {Action[]}
  */
 export function actions(state, run) {
-  const own = runAction(run);
+  const own = runAction(state, run);
   return [...jobActions(state, run), ...(own ? [own] : [])];
 }
 
@@ -294,74 +398,4 @@ export function place(state, run) {
     (e) => e.subject === subject && e.run === parent && e.role === "You",
   );
   return { id: subject, entry: asked?.id };
-}
-
-/**
- * @param {State} state
- * @param {Run} run
- * @returns {Card}
- */
-export function card(state, run, brief = false, now = Date.now()) {
-  const wait = externalWait(run);
-  /** @type {Line[]} */
-  const lines = [];
-  const quotaCheck = date(run.quotaWait?.checkAt, true);
-  const common = {
-    head: head(run, agentName(actor(state, run)), now),
-    live: live(run, brief, now),
-    lines,
-  };
-  if (brief) {
-    const quota = run.status === "waiting_quota" && quotaCheck;
-    if (wait) add(lines, "wait", wait.reason + " · " + wait.deadline);
-    else if (quota) add(lines, "quota", tr("Next quota check") + " · " + quota);
-    const delegated = !wait && run.status === "delegated";
-    return {
-      ...common,
-      workers: delegated ? workers(run) : undefined,
-      facts: [],
-      actions: [],
-    };
-  }
-  const facts = run.parent ? executorFacts(run) : [];
-  if (run.group)
-    facts.push({
-      key: "open jobs",
-      label: tr("Open jobs"),
-      text: number(run.group.jobs.length),
-    });
-  for (const { label, ms, since, partial } of timeRows(run))
-    lines.push({
-      key: label,
-      label: tr(label) + (partial ? tr(" (partial)") : ""),
-      text: elapsed({ ms, since }, now),
-      ms,
-      since,
-      // Supervision starts to count once the attempt has been quiet too long.
-      after: label === "Beyond idle limit" && !ms ? since : undefined,
-    });
-  const { completed = 0, failed = 0 } = run.activity ?? {};
-  if (completed || failed)
-    add(
-      lines,
-      "tools",
-      number(completed + failed) + " · " + tr("Failed") + " " + number(failed),
-      tr("Tool calls"),
-    );
-  add(lines, "wait", wait?.reason);
-  add(lines, "deadline", wait?.deadline, tr("Deadline"));
-  if (run.blockedBy?.length && !run.member?.blocked)
-    add(lines, "workspace", tr("Waiting for workspace"));
-  add(lines, "quota", quotaCheck, tr("Next quota check"));
-  add(lines, "check", date(run.supervision?.checkAt, true), tr("Next check"));
-  add(lines, "supervision", run.supervision?.reason);
-  return {
-    ...common,
-    workers: workers(run),
-    children: subagents(run, now),
-    facts,
-    job: job(run),
-    preview: preview(run),
-    actions: actions(state, run),
-  };
 }

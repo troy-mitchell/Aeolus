@@ -13,6 +13,11 @@ import { date, number, tr } from "./text.js";
  * @typedef {import("./snapshot.js").Subagent} Subagent
  */
 /**
+ * What a run, a job or a subagent is up to, for a sign with a shape and a
+ * color of its own. The state in words always stands beside it.
+ * @typedef {"running" | "waiting" | "alert" | "failed" | "done" | "stopped" | "unknown"} Mark
+ */
+/**
  * One line of text, or a caption and its value if there is a label. A clock
  * runs while `since` is set. Repeat `elapsed()` to advance its text.
  * @typedef {object} Line
@@ -29,7 +34,7 @@ import { date, number, tr } from "./text.js";
  * @property {string} key
  * @property {string} label
  * @property {string} text
- * @property {"current" | "error"} [tone]
+ * @property {Mark} mark
  * @property {string} detail
  * @property {string} tokens
  * @property {string} accessible
@@ -276,7 +281,7 @@ export function currentAction(run) {
  * The newest public update, unless it belongs to an earlier command.
  * @param {Run} run
  */
-function published(run) {
+export function published(run) {
   const latest = run.activity?.latest;
   return latest?.at && latest.at >= (command(run).started || 0)
     ? milestone(latest)
@@ -296,8 +301,8 @@ export function toolCounts(a) {
   );
 }
 
-/** @param {Run} run */
-function takeover(run) {
+/** How far turning delegation off is. @param {Run} run */
+export function takeover(run) {
   const step = {
     finishing:
       tr("Finishing executor jobs") + " " + number(run.parallel?.running ?? 0),
@@ -309,12 +314,12 @@ function takeover(run) {
 }
 
 /**
- * What the current attempt is doing. The brief form also sums up the
- * subagents. The full form belongs above the list from `subagents()`.
+ * What the current attempt is doing, for its details. It belongs above the
+ * list from `subagents()`.
  * @param {Run | undefined} run Undefined once the attempt was replaced
  * @returns {Line[]}
  */
-export function live(run, brief = false, now = Date.now()) {
+export function live(run, now = Date.now()) {
   if (!run) return [];
   const a = run.activity ?? {};
   /** @type {Line[]} */
@@ -342,13 +347,8 @@ export function live(run, brief = false, now = Date.now()) {
     );
     const update = run.parent ? undefined : published(run);
     if (update) lines.push({ key: "update", ...update });
-    const { children, total, running, earlier, more } = childGroups(run);
-    if (brief) {
-      add(lines, "subagents", total && total + " · " + running);
-      add(lines, "previous", earlier);
-      add(lines, "more", more && tr("More subagents not shown"));
-    } else if (a.current) {
-      if (a.current.tool !== "subagent" || !children.length)
+    if (a.current) {
+      if (a.current.tool !== "subagent" || !childGroups(run).children.length)
         lines.push({
           key: "tool",
           label: a.current.tool,
@@ -364,11 +364,7 @@ export function live(run, brief = false, now = Date.now()) {
       });
     }
   }
-  if (
-    !brief &&
-    a.lastProgressAt &&
-    a.lastProgressAt >= (command(run).started || 0)
-  )
+  if (a.lastProgressAt && a.lastProgressAt >= (command(run).started || 0))
     add(lines, "progress", date(a.lastProgressAt, true), tr("Last progress"));
   return lines;
 }
@@ -412,17 +408,19 @@ export function subagents(run, now = Date.now()) {
     ]
       .filter(Boolean)
       .join(" · ");
-    /** @type {Child["tone"]} */
-    const tone = active
-      ? "current"
-      : child.status === "failed"
-        ? "error"
-        : undefined;
+    /** @type {Mark} */
+    const mark = active
+      ? "running"
+      : child.status === "completed"
+        ? "done"
+        : child.status === "failed" || child.status === "stopped"
+          ? child.status
+          : "unknown";
     return {
       key: String(child.slot),
       label,
       text: resumed ? "↻ " + caption.text : caption.text,
-      tone,
+      mark,
       detail,
       tokens,
       accessible: [label, caption.text, detail, tokens]

@@ -76,7 +76,7 @@ async function open(browser, listen, width, runs, answer) {
     inputs: [],
     exchanges: [],
     entries: [{ ...entry, id: "ask", role: "You", text: "Check the routing" }],
-    // The folded turn has a brief card in the console.
+    // The turn is folded in the console, down to its request and one line.
     timeline: [{ target: 0, entries: [0], run: 0 }],
   };
   const publish = await simulate(page, state, answer);
@@ -86,9 +86,9 @@ async function open(browser, listen, width, runs, answer) {
     state,
     errors,
     item: (id) => page.getByTestId(id),
-    // The same run in the conversation and in the history above it.
-    brief: page.getByTestId("entries").getByTestId("run-parent"),
-    card: page.getByTestId("run-parent").last(),
+    // The line of the folded turn, and its card once it is open.
+    card: page.getByTestId("entries").getByTestId("run-parent"),
+    unfold: () => page.getByTestId("fold-ask").click(),
     show(...runs) {
       state.runs = runs;
       publish();
@@ -124,11 +124,12 @@ async function reminders(browser, listen, width) {
     if (request.method() === "POST") writes.push(path);
     return {};
   });
-  const { page, item, brief } = app;
+  const { page, item, card } = app;
   const quiet = "Quiet · Check background work";
-  await brief.getByText("Planner · Reviewing", { exact: true }).waitFor();
-  await brief.getByText("Input closed", { exact: true }).waitFor();
-  await brief.getByText(quiet, { exact: true }).waitFor();
+  await card.getByText("Reviewing", { exact: true }).waitFor();
+  await app.unfold();
+  await card.getByRole("button", { name: "Planner · Reviewing" }).waitFor();
+  await card.getByText(quiet, { exact: true }).waitFor();
 
   // The reminder is no unread reply. It addresses its own message.
   if (width <= 800) await item("projects").click();
@@ -149,17 +150,26 @@ async function reminders(browser, listen, width) {
   // One state of each rule. The unit tests hold every combination.
   const status = async (change, label) => {
     app.show({ ...closed, reviewing: false, ...change });
-    await full.getByText("Planner · " + label, { exact: true }).waitFor();
+    await full.getByRole("button", { name: "Planner · " + label }).waitFor();
   };
   await status({}, "Running");
   await status(
     { activity: {}, canStopAndSend: true },
     "Waiting for client exit",
   );
-  await status({ activity: { backgroundCommands: 2 } }, "Background work");
+  // A reminder has the place of the step, until the user dismisses it.
+  await full.getByText(quiet, { exact: true }).waitFor();
+  const plain = { quietReview: undefined, takeover: undefined };
+  await status(
+    { ...plain, activity: { backgroundCommands: 2 } },
+    "Background work",
+  );
   await full.getByText("Background commands 2", { exact: true }).waitFor();
   assert.equal(await full.getByText(/Subagents/).count(), 0);
-  await status({ activity: { backgroundCommands: 1, gap: true } }, "Running");
+  await status(
+    { ...plain, activity: { backgroundCommands: 1, gap: true } },
+    "Running",
+  );
   assert.equal(await full.getByText(/Background commands/).count(), 0);
   // Older clients may send only a category or an unrecognized tool.
   const steps = ["read", "edit", "write", "search", "new_tool"];
@@ -169,15 +179,22 @@ async function reminders(browser, listen, width) {
     step,
   }));
   app.show({ ...run, activity: { subagents: { items } } });
-  await full.getByText("Subagents 5", { exact: true }).waitFor();
-  assert.deepEqual(
-    (await helpers(full).allInnerTexts()).map((text) => text.split("\n")[1]),
-    ["Reading", "Editing", "Writing", "Searching", "Running"],
-  );
+  await full.getByText("Subagents 5 · Running 5", { exact: true }).waitFor();
+  const captions = async (place) =>
+    (await helpers(place).allInnerTexts()).map((text) =>
+      text.split("\n").findLast((part) => !/tokens|^#/.test(part)),
+    );
+  const names = ["Reading", "Editing", "Writing", "Searching", "Running"];
+  assert.deepEqual(await captions(full), names.slice(0, 4));
+  // The details have those that find no room on the card.
+  await full.getByRole("button", { name: "+1 more" }).click();
+  await helpers(sheet(page)).nth(4).waitFor();
+  assert.deepEqual(await captions(sheet(page)), names);
   await app.close();
 }
 
-const helpers = (card) => card.getByLabel(/^#\d+ · /);
+/** Rows of subagents, on a card or in the details. */
+const helpers = (place) => place.getByLabel(/(^|· )#\d+ · /);
 
 async function eventually(check, label) {
   for (let i = 0; i < 300; i++) {
@@ -200,7 +217,7 @@ async function attempts(browser, listen, width) {
     (path) =>
       new Promise((resolve) => requests.push({ path, answer: resolve })),
   );
-  const { page, item, brief, card, show } = app;
+  const { page, item, card, show } = app;
   const update = "Progress · Checking web/app.js, observe() and --json";
   const line = (place, text) => place.getByText(text, { exact: true });
   // Every part of the line that has a style of its own, which has to be bold.
@@ -224,12 +241,12 @@ async function attempts(browser, listen, width) {
   });
 
   // A corrected turn does not repeat the update of the earlier command.
-  await line(brief, update).waitFor();
+  await line(card, update).waitFor();
   const segments = [{ id: "fix", started: Date.now() + 1 }];
   show({ ...run, interruptTimeline: { attempt: "a", segments } });
-  await gone(brief, update);
+  await gone(card, update);
   show(run);
-  await line(brief, update).waitFor();
+  await line(card, update).waitFor();
 
   if (width > 800) {
     // A number alone names its unit to a mouse. The row around it says more.
@@ -240,7 +257,7 @@ async function attempts(browser, listen, width) {
     assert.match(step, /Check routing.*Inspecting the build/);
   }
 
-  await app.history();
+  await app.unfold();
   await line(card, update).waitFor();
   const head = () => card.getByRole("button", { name: /^Planner · / });
   const press = () => head().click();
@@ -288,19 +305,18 @@ async function attempts(browser, listen, width) {
   const active = [2, 3].map((slot) => ({ ...one, slot, resumed: true }));
   const previous = "Previous session · 1 unfinished";
   show(recovered([earlier, ...active]));
-  await line(brief, "Subagents 2 · Running 2").waitFor();
-  await line(brief, previous).waitFor();
+  await line(card, "Subagents 2 · Running 2 · " + previous).waitFor();
+  await line(d, previous).waitFor();
+  await line(d, "#1 ○ Not resumed · Check earlier changes").waitFor();
   for (const place of [card, d]) {
-    await line(place, previous).waitFor();
-    await line(place, "#1 ○ Not resumed · Check earlier changes").waitFor();
     assert.equal(await helpers(place).count(), 2);
     assert.equal(await place.getByText(/tokens$/).count(), 2);
     assert.equal(await place.getByText(/Unconfirmed/).count(), 0);
   }
   const unsafe = { ...earlier, title: "hidden\u202e" };
   show(recovered([unsafe], true));
-  await line(brief, "More subagents not shown").waitFor();
-  assert.equal(await brief.getByText(/Subagents \d|Running \d/).count(), 0);
+  await line(card, previous).waitFor();
+  assert.equal(await card.getByText(/Subagents \d|Running \d/).count(), 0);
   await line(d, "#1 ○ Not resumed").waitFor();
   await line(d, "More subagents not shown").waitFor();
   assert.equal(await helpers(d).count(), 0);
@@ -312,11 +328,11 @@ async function attempts(browser, listen, width) {
   show(recovered([earlier, ...active]));
   await line(d, previous).waitFor();
   show(recovered([{ ...one, resumed: true }, ...active]));
-  await line(brief, "Subagents 3 · Running 3").waitFor();
+  await line(card, "Subagents 3 · Running 3").waitFor();
+  await gone(d, previous);
   for (const place of [card, d]) {
-    await gone(place, previous);
     assert.equal(await helpers(place).count(), 3);
-    assert.equal(await place.getByLabel(/^#1 · /).count(), 1);
+    assert.equal(await place.getByLabel(/(^|· )#1 · /).count(), 1);
   }
   await asked(1);
   await focused();
@@ -429,12 +445,13 @@ async function attempts(browser, listen, width) {
     (await events.allInnerTexts()).map((text) =>
       text.replace(/^\d\d:\d\d:\d\d\n/, "").replaceAll("\n", " · "),
     ),
+    // The newest one is first.
     [
-      update,
-      "Read · Completed",
-      "Subagent #1 · Completed",
-      "Architect started another tool",
       "Reasoning summary · Reviewing public changes",
+      "Architect started another tool",
+      "Subagent #1 · Completed",
+      "Read · Completed",
+      update,
     ],
   );
   assert.doesNotMatch(await d.innerText(), /hidden|\*/);
@@ -516,9 +533,19 @@ async function attempts(browser, listen, width) {
   requests[7].answer(reply({ tail: [{ label: "late" }] }));
   await page.keyboard.press("Escape");
   await line(page, lost).waitFor({ state: "detached" });
+  assert.equal(requests.length, 8);
+
+  // The history has one line for each run, which opens the same details.
+  await app.history();
   await line(d, "No activity").waitFor();
   assert.doesNotMatch(await d.innerText(), /late/);
-  assert.equal(requests.length, 8);
+  show({ ...run, status: "failed", ended: Date.now(), result: "Exit code 1" });
+  const past = d.getByTestId("run-parent");
+  await line(past, "Exit code 1").waitFor();
+  await past.getByRole("button", { name: "Planner · Failed" }).click();
+  await asked(9);
+  await item("attempt").waitFor();
+  await item("reason").getByText("Exit code 1", { exact: true }).waitFor();
   await app.close();
 }
 

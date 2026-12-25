@@ -83,8 +83,10 @@ test("console rows keep project names and translate only known roles", (t) => {
     ],
     timeline: [{ target: 3, entries: [0, 1, 2] }],
   });
+  const talk = web.transcript();
+  talk.toggle("entry:c");
   assert.deepEqual(
-    rows(state, "main").map((r: any) => r.name),
+    talk.view(state, "main").rows.map((r: any) => r.name),
     // The daemon wrote the first role from the project's title.
     ["Console", "主台", "架构师"],
   );
@@ -179,25 +181,25 @@ test("a folded turn shows a short excerpt and hides what must be read first", ()
   state.entries[1].text = long;
   const talk = web.transcript();
   const [ask, reply] = talk.view(state, "main").rows;
-  assert.deepEqual(ask.turn, { key: "entry:ask", label: "Expand turn" });
-  assert.equal(reply.turn, undefined);
-  assert.equal(reply.folded, true);
-  assert.equal(reply.excerpt, "𝒜 b " + "字".repeat(175) + "…");
+  const expand = { key: "entry:ask", label: "Expand turn" };
+  assert.deepEqual(ask.turn, expand);
+  assert.deepEqual(reply.turn, expand);
+  assert.deepEqual([reply.kind, reply.key], ["folded", "reply"]);
+  assert.equal(reply.text, "𝒜 b " + "字".repeat(175) + "…");
   // Markers of a reply are no text, also without the closing one. What the
   // user wrote stays as it is.
   for (const entry of state.entries) entry.text = "Check **once** in __init__";
   const [own, plain] = talk.view({ ...state }, "main").rows;
   assert.equal(own.excerpt, "Check **once** in __init__");
-  assert.equal(plain.excerpt, "Check once in __init__");
+  assert.equal(plain.text, "Check once in __init__");
   state.entries[1].text = "**" + long;
   assert.equal(
-    talk.view({ ...state }, "main").rows[1].excerpt,
+    talk.view({ ...state }, "main").rows[1].text,
     "𝒜 b " + "字".repeat(173) + "…",
   );
   assert.equal(reply.unread, "Unread");
-  assert.match(reply.label, / · Unread$/);
+  assert.match(reply.label, /^Architect · Unread · 𝒜/);
   assert.deepEqual(reply.actions, []);
-  assert.equal(reply.source, undefined);
   talk.toggle(ask.turn.key);
   const open = talk.view(state, "main").rows;
   assert.equal(open[0].turn.label, "Fold turn");
@@ -212,7 +214,7 @@ test("a folded turn shows a short excerpt and hides what must be read first", ()
   assert.equal(talk.view(state, "p").rows[1].source, undefined);
 });
 
-test("a console row links to the exact message, which stays unread", () => {
+test("a turn names its project once, at the request", () => {
   const state = folded();
   const talk = web.transcript();
   talk.toggle("entry:ask");
@@ -221,9 +223,19 @@ test("a console row links to the exact message, which stays unread", () => {
     label: "atlas · Parser",
     open: { id: "p", entry: "ask" },
   });
-  assert.deepEqual(reply.source.open, { id: "p", entry: "reply" });
+  assert.equal(reply.source, undefined);
   state.subjects = [];
   assert.equal(talk.view(state, "main").rows[0].source.label, "Subject");
+  // A request that names none leaves the link to the first row with one.
+  state.exchanges = [{ id: "x", text: "Both", status: "done" }];
+  state.entries.push({ ...state.entries[1], id: "second" });
+  for (const e of [...state.entries])
+    state.entries.push({ ...e, subject: "main" });
+  state.timeline = [{ exchange: 0, entries: [4, 5] }];
+  assert.deepEqual(
+    talk.view(state, "main").rows.map((r: any) => r.source?.open.entry),
+    [undefined, "reply", undefined],
+  );
 });
 
 test("paging never splits a turn or drops a row the reader still sees", () => {
@@ -260,6 +272,7 @@ test("paging never splits a turn or drops a row the reader still sees", () => {
     target: t * 10,
     entries: Array.from({ length: 10 }, (_, i) => t * 10 + i),
   }));
+  talk.foldAll(state, "main", false);
   const page = talk.view(state, "main").rows;
   assert.equal(page.length, 40);
   assert.equal(page[0].turn.key, "entry:e60");
@@ -274,38 +287,308 @@ test("opening an entry pages back to it and unfolds its turn once", () => {
   }));
   const state = snapshot({ entries });
   const talk = web.transcript();
-  assert.equal(talk.show(state, "p", "gone"), false);
+  assert.equal(talk.show(state, "p", "gone"), undefined);
   assert.equal(talk.view(state, "p").rows.length, 36);
-  assert.equal(talk.show(state, "p", "e10"), true);
+  assert.equal(talk.show(state, "p", "e10"), "e10");
   assert.equal(talk.view(state, "p").rows[0].key, "e10");
   const turns = folded();
   for (let i = 0; i < 2; i++) {
-    assert.equal(talk.show(turns, "main", "reply"), true);
-    assert.equal(talk.view(turns, "main").rows[1].folded, false);
+    assert.equal(talk.show(turns, "main", "reply"), "reply");
+    assert.equal(talk.view(turns, "main").rows[1].kind, "message");
   }
   // Another conversation starts at its end. The fold stays as it was left.
   talk.leave();
   assert.equal(talk.view(state, "p").rows.length, 36);
-  assert.equal(talk.view(turns, "main").rows[1].folded, false);
+  assert.equal(talk.view(turns, "main").rows[1].kind, "message");
 });
 
-test("a run shows its jobs only while its card is open", () => {
-  const run = { id: "r", subject: "p", status: "delegated", child: "j" };
-  const job = { id: "j", subject: "p", parent: "r", status: "running" };
-  const state = folded({ runs: [run, job] });
-  state.timeline[0].run = 0;
+// A request that the console passed on, with the console's own note.
+function passed(status: string, change: object = {}): any {
+  return snapshot({
+    exchanges: [
+      {
+        id: "x",
+        text: "Fix it",
+        status: "done",
+        kind: "dispatch",
+        subject: "p",
+        run: "r",
+      },
+    ],
+    entries: [
+      { id: "asked", subject: "main", run: "x", role: "You", text: "Fix it" },
+      {
+        id: "note",
+        subject: "main",
+        run: "x",
+        role: "Console",
+        text: "Dispatched · Parser",
+      },
+    ],
+    runs: [{ id: "r", subject: "p", status, architect: "claude", text: "Fix" }],
+    timeline: [{ exchange: 0, entries: [1], run: 0 }],
+    ...change,
+  });
+}
+const kinds = (rows: any[]) => rows.map((r) => [r.kind, r.key]);
+
+test("the note that passed a request on gives way to the work", () => {
+  const state = passed("running");
+  const shown = () => kinds(rows(state, "main"));
+  const both = [
+    ["message", "asked"],
+    ["progress", "progress:r"],
+  ];
+  assert.deepEqual(shown(), both);
+  // The wording decides nothing.
+  state.entries[1].text = "任意内容";
+  assert.deepEqual(shown(), both);
+  // An older entry can be gone. Then the exchange has the note.
+  state.exchanges[0].answer = "Dispatched · Parser";
+  state.timeline[0].entries = [];
+  assert.deepEqual(shown(), both);
+  // Without the work it is the only answer.
+  delete state.timeline[0].run;
+  assert.deepEqual(shown(), [
+    ["message", "asked"],
+    ["message", "answer:x"],
+  ]);
+  // Opening the note leads to its request.
   const talk = web.transcript();
-  const card = (id: string) => {
-    const { kind, compact, children } = talk.view(state, id).rows.at(-1);
-    assert.equal(kind, "progress");
-    return [compact, children.length];
+  assert.equal(talk.show(passed("running"), "main", "note"), "asked");
+});
+
+test("every other answer of the console stays", () => {
+  const others = {
+    // To a turn that works already: queued, held, sending or rejected.
+    exchange: { inputId: "i" },
+    // Nothing was passed on.
+    kind: { kind: "direct" },
+    run: { run: undefined },
   };
-  assert.deepEqual(card("main"), [true, 0]);
-  assert.deepEqual(card("p"), [false, 1]);
-  talk.toggle("entry:ask");
-  assert.deepEqual(card("main"), [false, 1]);
-  run.status = "completed";
-  assert.deepEqual(card("main"), [true, 0]);
+  for (const change of Object.values(others)) {
+    const state = passed("running");
+    Object.assign(state.exchanges[0], change);
+    assert.equal(kinds(rows(state, "main"))[1][1], "note");
+  }
+  // One that the inbox lists can still be read.
+  const inbox = [{ id: "note", subject: "main", kind: "unread" }];
+  const listed = passed("running", { inbox });
+  assert.equal(kinds(rows(listed, "main"))[1][1], "note");
+});
+
+test("a turn that failed says why in place of a reply", () => {
+  const over = (status: string, id: string, result: string) => {
+    const state = passed(status);
+    Object.assign(state.runs[0], { result, started: 1000, ended: 6000 });
+    state.entries.push(
+      { id: "e", subject: "p", run: "r", role: "Aeolus", text: result },
+      { id: "e", subject: "main", run: "r", role: "Parser", text: result },
+    );
+    state.timeline[0].entries = [1, 3];
+    const all = rows(state, id);
+    assert.equal(all.filter((r: any) => r.kind === "progress").length, 0);
+    const { key, name, text, label, outcome } = all.at(-1);
+    assert.equal(key, "e");
+    const { mark, word, clock } = outcome.head;
+    return [name && text, mark, word, clock.text, label];
+  };
+  const why = "The client exited.\nExit code 1";
+  for (const id of ["main", "p"]) {
+    assert.deepEqual(over("failed", id, why), [
+      why,
+      "failed",
+      "Failed",
+      "5s",
+      "Claude · Failed",
+    ]);
+    // The line says it already.
+    assert.equal(over("cancelled", id, "Cancelled")[0], "");
+  }
+  // A reply with the same text, or a note about something else, is no end.
+  for (const change of [
+    { architect: "claude" },
+    { text: "Another note" },
+    { run: "gone" },
+  ]) {
+    const state = passed("failed");
+    state.runs[0].result = why;
+    state.entries = [
+      { id: "e", subject: "p", run: "r", text: why, role: "Aeolus", ...change },
+    ];
+    assert.equal(rows(state, "p")[0].outcome, undefined);
+  }
+});
+
+test("each finished turn of a project has one line below its last message", () => {
+  const entry = (id: string, run: string, role = "Architect") => ({
+    id,
+    subject: "p",
+    run,
+    role,
+    text: id,
+  });
+  const state = snapshot({
+    runs: [
+      { id: "one", subject: "p", status: "completed" },
+      { id: "two", subject: "p", status: "completed" },
+      { id: "job", subject: "p", parent: "two", status: "completed" },
+      { id: "now", subject: "p", status: "running" },
+    ],
+    entries: [
+      entry("a", "one", "You"),
+      entry("b", "one"),
+      entry("c", "two", "You"),
+      entry("d", "two"),
+      entry("e", "now", "You"),
+    ],
+  });
+  const all = rows(state);
+  assert.deepEqual(
+    all.map((r: any) => r.key),
+    ["a", "b", "progress:one", "c", "d", "progress:two", "e", "progress:now"],
+  );
+  assert.deepEqual(
+    all
+      .filter((r: any) => r.kind === "progress")
+      .map((r: any) => [r.outcome?.head.mark, r.outcome?.jobs]),
+    [
+      ["done", undefined],
+      ["done", "Jobs 1"],
+      [undefined, undefined],
+    ],
+  );
+});
+
+test("a folded turn is its request and one line of what came of it", () => {
+  const talk = web.transcript();
+  talk.toggle("exchange:x");
+  const line = (state: any) => {
+    const [ask, now, ...rest] = talk.view(state, "main").rows;
+    assert.deepEqual(
+      [ask.key, ask.folded, ask.excerpt],
+      ["asked", true, "Fix it"],
+    );
+    assert.deepEqual(rest, []);
+    if (!now) return [];
+    assert.equal(now.kind, "folded");
+    assert.equal(now.turn.key, "exchange:x");
+    const { key, mark, name, word, text, tone, jobs } = now;
+    return [key, mark, name, word, text, tone, jobs];
+  };
+  const latest = { kind: "progress", text: "Reading **it**", at: 5 };
+  const batch = {
+    status: "delegated",
+    group: { jobs: ["one", "two"] },
+    activity: { latest },
+  };
+  const working = passed("delegated");
+  Object.assign(working.runs[0], batch);
+  for (const id of ["one", "two"])
+    working.runs.push({ id, subject: "p", parent: "r", status: "running" });
+  assert.deepEqual(line(working), [
+    "progress:r",
+    "running",
+    "Claude",
+    "Delegating",
+    "Progress · Reading it",
+    undefined,
+    "Jobs 2",
+  ]);
+  assert.deepEqual(line(passed("waiting_quota")).slice(1, 6), [
+    "waiting",
+    "Claude",
+    undefined,
+    "Waiting for quota",
+    "amber",
+  ]);
+  const reply = (status: string, text: string, architect?: string) => {
+    const state = passed(status);
+    state.runs[0].result = text;
+    state.entries.push({
+      id: "e",
+      subject: "main",
+      run: "r",
+      role: "Parser",
+      architect,
+      text,
+    });
+    state.timeline[0].entries = [1, 2];
+    return line(state);
+  };
+  assert.deepEqual(reply("completed", "**Done** now", "claude"), [
+    "e",
+    "done",
+    "Claude",
+    undefined,
+    "Done now",
+    undefined,
+    undefined,
+  ]);
+  assert.deepEqual(reply("failed", "Exit code 1").slice(1, 6), [
+    "failed",
+    "Claude",
+    "Failed",
+    "Exit code 1",
+    "red",
+  ]);
+  assert.deepEqual(reply("cancelled", "Cancelled").slice(1, 5), [
+    "stopped",
+    "Claude",
+    "Cancelled",
+    "",
+  ]);
+  // The console has not answered yet, and the request says so itself.
+  const early = passed("running", { runs: [], entries: [] });
+  early.entries = [passed("running").entries[0]];
+  early.exchanges[0].status = "running";
+  early.timeline = [{ exchange: 0, entries: [] }];
+  assert.deepEqual(line(early), []);
+});
+
+test("a folded turn still asks its question", () => {
+  const question = { id: "e", subject: "p", needs: true, questionId: "q" };
+  const state = passed("waiting", { inbox: [question] });
+  state.entries.push(
+    { id: "e", subject: "p", run: "r", role: "Architect", text: "Which?" },
+    { id: "e", subject: "main", run: "r", role: "Parser", text: "Which?" },
+  );
+  state.timeline[0].entries = [1, 3];
+  const talk = web.transcript();
+  talk.toggle("exchange:x");
+  const { word, text, actions } = talk.view(state, "main").rows[1];
+  assert.deepEqual([word, text], [undefined, "Waiting for reply"]);
+  assert.deepEqual(
+    actions.map((a: any) => a.key),
+    ["answer"],
+  );
+});
+
+test("all turns fold and unfold at once, whatever each one was", () => {
+  const state = passed("completed");
+  // A turn from the terminal starts folded, one from the console does not.
+  state.entries.push(
+    { id: "ask", subject: "p", run: "old", role: "You", text: "ask" },
+    { id: "reply", subject: "p", run: "old", role: "Architect", text: "done" },
+  );
+  state.timeline.push({ target: 2, entries: [2, 3] });
+  const talk = web.transcript();
+  const folded = () =>
+    talk
+      .view(state, "main")
+      .rows.filter((r: any) => r.kind === "message" && r.turn)
+      .map((r: any) => r.folded);
+  assert.deepEqual(folded(), [false, true]);
+  for (const all of [true, true, false, false, true]) {
+    talk.foldAll(state, "main", all);
+    assert.deepEqual(folded(), [all, all]);
+  }
+  // One of them can be opened again.
+  talk.toggle("exchange:x");
+  assert.deepEqual(folded(), [false, true]);
+  // A project has no turns to fold.
+  talk.foldAll(state, "p", true);
+  assert.deepEqual(folded(), [false, true]);
 });
 
 test("a full live reply has one measurable row only in an open turn", () => {
@@ -482,7 +765,6 @@ test("an older daemon's console lists live work after the messages", () => {
   assert.equal(more, false);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].run.id, "r");
-  assert.equal(rows[0].children.length, 1);
   assert.deepEqual(rows[0].source, { label: "Parser", open: { id: "p" } });
   state.timeline = [];
   assert.deepEqual(talk.view(state, "main").rows, []);

@@ -4,10 +4,12 @@ import { inChinese } from "./client-language.ts";
 import {
   actions,
   actor,
-  card,
   executorFacts,
   head,
+  mark,
   place,
+  preview,
+  reason,
   status,
   // @ts-expect-error Shared modules run directly without a compilation step.
 } from "../client/run.js";
@@ -28,15 +30,15 @@ const state = {
   runs: [run],
   subjects: [{ id: "s", title: "Checkout", adapter: "codex" }],
 };
-const show = (change: object, brief = false) =>
-  card(state, { ...run, ...change }, brief, now);
+const top = (change: object) => head({ ...run, ...change }, "Claude", now);
 const pairs = (lines: any[]) =>
   lines.map((l) => (l.label === undefined ? l.text : [l.label, l.text]));
 
 test("the head names the worker and counts from the current command", () => {
-  assert.deepEqual(show({}).head, {
+  assert.deepEqual(top({}), {
+    mark: "running",
     agent: "Claude",
-    status: "Running",
+    word: "Running",
     label: "Claude · Running",
     clock: { text: "1m 1s", since: run.started },
   });
@@ -46,18 +48,19 @@ test("the head names the worker and counts from the current command", () => {
       segments: [{ id: "fix", started: now - 5000 }],
     },
   };
-  assert.equal(show(corrected).head.clock.since, now - 5000);
+  assert.equal(top(corrected).clock.since, now - 5000);
   const stale = { ...corrected, attempt: "b" };
-  assert.equal(show(stale).head.clock.since, run.started);
-  assert.deepEqual(show({ ended: now - 1000 }).head.clock, {
+  assert.equal(top(stale).clock.since, run.started);
+  assert.deepEqual(top({ ended: now - 1000 }).clock, {
     text: "1m 0s",
     ms: 60_000,
   });
-  assert.equal(show({ started: undefined }).head.clock, undefined);
+  assert.equal(top({ started: undefined }).clock, undefined);
   // A list can outlive the attempt it shows.
   assert.deepEqual(head(undefined, "Claude", now), {
+    mark: "unknown",
     agent: "Claude",
-    status: "Unconfirmed",
+    word: "Unconfirmed",
     label: "Claude · Unconfirmed",
     clock: undefined,
   });
@@ -65,7 +68,7 @@ test("the head names the worker and counts from the current command", () => {
   assert.equal(actor({ runs: [] }, { subject: "s" }), "Architect");
   assert.equal(actor(state, { ...run, parent: "p" }), "Executor");
   assert.equal(
-    inChinese(() => show({}).head.label),
+    inChinese(() => top({}).label),
     "Claude · 运行中",
   );
 });
@@ -128,91 +131,157 @@ test("only the live attempt of an architect waits for a client", () => {
   }
 });
 
-test("a brief card names the reason it waits, or counts its workers", () => {
-  const parallel = {
-    limits: { global: 3, project: 2, account: 1 },
-    running: 1,
+test("a wait names its reason once, beside a short word for the state", () => {
+  const wait = (change: object, others: object[] = []) => {
+    const waiting = { ...run, attempt: undefined, ...change };
+    const all = { ...state, runs: [waiting, ...others] };
+    const { mark, word, label } = head(waiting, "Claude", now);
+    assert.equal(label, "Claude · " + status(waiting, now));
+    return [mark, word, reason(all, waiting, now)];
   };
-  const wait = { attempt: "a", reason: "CI checks", deadline: now + 60_000 };
-  const brief = (change: object) => {
-    const { lines, workers, facts, actions, children } = show(change, true);
-    assert.deepEqual([facts, actions, children], [[], [], undefined]);
-    return [pairs(lines), workers?.total];
-  };
-  assert.deepEqual(brief({ parallel, externalWait: wait }), [
-    ["CI checks · " + date(now + 60_000, true)],
-    undefined,
+  const queued = { status: "queued" };
+  const quota = { status: "waiting_quota" };
+  const blocked = (blocked: string) => ({
+    parent: "p",
+    member: { name: "tests", blocked },
+  });
+  const cases: [change: object, word: string, reason?: string][] = [
+    [queued, "Queued", undefined],
+    [{ ...queued, blockedReason: "session" }, "Queued", "Waiting for session"],
+    [
+      { ...queued, blockedReason: "uncertain" },
+      "Queued",
+      "Waiting for worker recovery",
+    ],
+    [{ ...queued, slotWait: "account" }, "Queued", "Waiting for account slot"],
+    [{ ...queued, slotWait: "capacity" }, "Queued", "Waiting for worker slot"],
+    [{ ...queued, reviewing: true }, "Queued", "Review queued"],
+    ...[
+      ["dependencies", "Waiting for prerequisites"],
+      ["resources", "Waiting for shared resource"],
+      ["capacity", "Waiting for worker slot"],
+      ["account", "Waiting for account slot"],
+      ["review", "Waiting for review"],
+      ["workspace", "Waiting for workspace"],
+    ].map(([key, reason]): [object, string, string] => [
+      { ...queued, ...blocked(key) },
+      "Queued",
+      reason,
+    ]),
+    [quota, "Waiting", "Waiting for quota"],
+    [
+      { ...quota, quotaWait: { checkAt: now + 60_000 } },
+      "Waiting",
+      "Waiting for quota · Next quota check " + date(now + 60_000, true),
+    ],
+    [
+      { ...quota, parent: "p", quotaWait: { selector: "pending" } },
+      "Waiting",
+      "Selecting executor",
+    ],
+    [{ ...quota, parent: "p" }, "Waiting", "Waiting for executor"],
+    [
+      { ...quota, quotaWait: { availability: "setup" } },
+      "Waiting",
+      "Check architect sign-in and configuration",
+    ],
+    [
+      { ...quota, quotaWait: { availability: "unknown" } },
+      "Waiting",
+      "Waiting for architect availability",
+    ],
+    [{ status: "waiting" }, "Waiting", "Waiting for reply"],
+  ];
+  for (const [change, word, reason] of cases)
+    assert.deepEqual(wait(change), ["waiting", word, reason]);
+  // The conversations in the way, each once and only those that are known.
+  const other = (id: string) => ({ id, subject: "s", status: "running" });
+  assert.deepEqual(
+    wait({ ...queued, blockedBy: ["a", "b", "gone"] }, [
+      other("a"),
+      other("b"),
+    ]),
+    ["waiting", "Queued", "Waiting for workspace · Checkout"],
+  );
+  assert.deepEqual(wait({ ...queued, blockedBy: ["gone"] }), [
+    "waiting",
+    "Queued",
+    "Waiting for workspace",
   ]);
-  const stale = { ...wait, attempt: "b" };
-  assert.deepEqual(brief({ parallel, externalWait: stale }), [[], undefined]);
-  const quota = { status: "waiting_quota", quotaWait: { checkAt: now + 1 } };
-  assert.deepEqual(brief({ parallel, ...quota }), [
-    ["Next quota check · " + date(now + 1, true)],
-    undefined,
-  ]);
-  assert.deepEqual(brief({ parallel, status: "delegated" }), [
-    [],
-    "Workers 1/2",
-  ]);
-  // An older daemon counts no workers.
-  assert.deepEqual(brief({ status: "delegated" }), [[], undefined]);
 });
 
-test("a full card keeps the order of its lines", () => {
-  const { lines, facts, preview } = show({
-    activity: {
-      completed: 3,
-      failed: 1,
-      gap: true,
-      timing: { modelMs: 2000, toolMs: 400 },
-    },
-    group: { jobs: ["one", "two"] },
-    quotaWait: { checkAt: now + 1 },
-    externalWait: { attempt: "a", reason: "Build", deadline: now + 2 },
-    supervision: {
-      attempt: "a",
-      quietThreshold: now + 5000,
-      checkAt: now + 3,
-      reason: "Still building",
-    },
-    blockedBy: ["other"],
-    interimReply: { attempt: "a", text: "So far", truncated: true },
-  });
-  assert.deepEqual(pairs(facts), [["Open jobs", "2"]]);
-  assert.deepEqual(pairs(lines), [
-    ["Model time (partial)", "2s"],
-    ["Tool time (partial)", "0s"],
-    ["Beyond idle limit", "0s"],
-    ["Tool calls", "4 · Failed 1"],
-    "Build",
-    ["Deadline", date(now + 2, true)],
-    "Waiting for workspace",
-    ["Next quota check", date(now + 1, true)],
-    ["Next check", date(now + 3, true)],
-    "Still building",
+test("a turn with an attempt can stand still, and says for what", () => {
+  const wait = (change: object) => {
+    const waiting = { ...run, ...change };
+    return [mark(waiting, now), reason(state, waiting, now)];
+  };
+  const external = { attempt: "a", reason: "CI checks", deadline: now + 1 };
+  assert.deepEqual(wait({ externalWait: external }), [
+    "waiting",
+    "CI checks · " + date(now + 1, true),
   ]);
-  assert.equal(new Set(lines.map((l: any) => l.key)).size, lines.length);
-  // The idle limit counts, and shows, only once it has passed.
-  assert.deepEqual(lines.map((l: any) => l.after).filter(Boolean), [
-    now + 5000,
+  assert.equal(top({ externalWait: external }).word, "Waiting");
+  const running = ["running", undefined];
+  assert.deepEqual(
+    wait({ externalWait: { ...external, attempt: "b" } }),
+    running,
+  );
+  const retry = {
+    nativeQuotaRetryAt: now + 60_000,
+    nativeQuotaWindowMinutes: 300,
+  };
+  assert.deepEqual(wait(retry), [
+    "waiting",
+    "Client retry at " + date(now + 60_000, true) + " · 5h",
   ]);
-  assert.deepEqual(preview, {
-    label: "Reply preview · truncated",
-    text: "So far",
-  });
+  assert.deepEqual(wait({ ...retry, cancel: true }), running);
+  // A batch stands still only while none of its jobs works.
+  const batch = (parallel: object) =>
+    wait({
+      status: "delegated",
+      parallel: { limits: { global: 3, project: 2 }, ...parallel },
+    });
+  assert.deepEqual(batch({ running: 0, queued: 1, quota: 1, peak: 2 }), [
+    "waiting",
+    "Workers 0/2 · Queued 1 · Waiting for quota 1",
+  ]);
+  assert.deepEqual(batch({ running: 1, quota: 1 }), running);
+  assert.deepEqual(batch({ running: 0 }), running);
+  // An older daemon counts no workers.
+  assert.deepEqual(wait({ status: "delegated" }), running);
+});
+
+test("every state has a sign of its own, and an end says why it failed", () => {
+  const end = (status: string, result?: string) => {
+    const ended = { ...run, status, result, ended: now };
+    return [mark(ended, now), reason(state, ended, now)];
+  };
+  const text = "\nThe client exited.\nExit code 1";
+  assert.deepEqual(end("failed", text), ["failed", "The client exited."]);
+  assert.deepEqual(end("failed"), ["failed", undefined]);
+  assert.deepEqual(end("uncertain", text), ["alert", "The client exited."]);
+  assert.deepEqual(end("completed", text), ["done", undefined]);
+  assert.deepEqual(end("cancelled", text), ["stopped", undefined]);
+  assert.equal(end("later")[0], "unknown");
 });
 
 test("a posted reply leaves the card without a preview", () => {
-  const card = show({
+  const posted = {
+    ...run,
     activity: { backgroundCommands: 1 },
     interimReply: { attempt: "a", id: "a:0", readId: "id", truncated: false },
-  });
-  assert.equal(card.preview, undefined);
-  assert.equal(card.head.status, "Background work");
+  };
+  assert.equal(preview(posted), undefined);
+  assert.equal(status(posted, now), "Background work");
+  assert.equal(
+    preview({ ...posted, interimReply: { attempt: "a", text: "Here" } })?.text,
+    "Here",
+  );
 });
 
 test("a preview belongs to the newest command of a live attempt", () => {
   const interimReply = { attempt: "a", text: "Earlier" };
+  const text = (change: object) => preview({ ...run, ...change })?.text;
   const line = (preview: string) => ({
     interimReply,
     interruptTimeline: {
@@ -224,23 +293,32 @@ test("a preview belongs to the newest command of a live attempt", () => {
       preview: { id: preview, text: "Newest" },
     },
   });
-  assert.equal(show(line("two")).preview.text, "Newest");
-  assert.equal(show(line("one")).preview.text, "Earlier");
+  assert.equal(text(line("two")), "Newest");
+  assert.equal(text(line("one")), "Earlier");
   for (const change of [
     { cancel: true },
     { status: "completed" },
     { attempt: "b" },
   ])
-    assert.equal(show({ ...line("two"), ...change }).preview, undefined);
+    assert.equal(text({ ...line("two"), ...change }), undefined);
+  assert.equal(
+    preview({ ...run, interimReply: { ...interimReply, truncated: true } })
+      .label,
+    "Reply preview · truncated",
+  );
 });
 
-test("cancelling and resolving pin the attempt on screen", () => {
+test("stopping and resolving pin the attempt on screen", () => {
+  const show = (change: object) => ({
+    actions: actions(state, { ...run, ...change }),
+  });
   assert.deepEqual(show({}).actions, [
     {
       key: "cancel",
-      label: "Cancel run",
+      label: "Stop task",
       danger: true,
-      confirm: "Cancel run?",
+      // The question names the task, and its request tells two of them apart.
+      confirm: { title: "Stop task “Checkout”?", text: "Check it" },
       request: {
         path: "runs/r/cancel",
         body: { expectedAttempt: "a", expectedStatus: "running" },
@@ -248,7 +326,7 @@ test("cancelling and resolving pin the attempt on screen", () => {
     },
   ]);
   const { attempt, ...queued } = { ...run, status: "queued" };
-  assert.deepEqual(card(state, queued, false, now).actions[0].request.body, {
+  assert.deepEqual(actions(state, queued)[0].request.body, {
     expectedAttempt: null,
     expectedStatus: "queued",
   });
@@ -275,7 +353,7 @@ test("cancelling and resolving pin the attempt on screen", () => {
   );
 });
 
-test("a card offers what stops a job after everything else", () => {
+test("what stops a job is offered after everything else", () => {
   const parent = {
     ...run,
     id: "p",
@@ -300,7 +378,6 @@ test("a card offers what stops a job after everything else", () => {
       ["cancel", true],
     ],
   );
-  assert.deepEqual(card({ ...now, features }, job).actions, offered);
   assert.deepEqual(actions(now, job), []);
 });
 
@@ -356,15 +433,14 @@ test("executor facts explain a stop and count only what was measured", () => {
     ["Interrupted", "Output limit · unknown effects"],
     "Architect takeover · No workspace change",
   ];
-  assert.deepEqual(pairs(executorFacts(job)), facts);
-  assert.deepEqual(pairs(executorFacts(job, true)), [
+  assert.deepEqual(pairs(executorFacts(job)), [
     ...facts,
     ["Context", "145 tokens"],
     ["Reasoning used", "0 tokens"],
     ["Last response output", "40 tokens"],
   ]);
   const gap = { ...job, activity: { ...job.activity, gap: true } };
-  assert.deepEqual(pairs(executorFacts(gap, true)).slice(facts.length), [
+  assert.deepEqual(pairs(executorFacts(gap)).slice(facts.length), [
     "Activity incomplete · gap recorded",
     ["Context", "145 tokens"],
     ["Reasoning used", "0 tokens"],
@@ -372,7 +448,7 @@ test("executor facts explain a stop and count only what was measured", () => {
   assert.deepEqual(pairs(executorFacts({ ...run, complexity: "standard" })), [
     ["Task complexity", "Standard"],
   ]);
-  assert.deepEqual(executorFacts(run, true), []);
+  assert.deepEqual(executorFacts(run), []);
   assert.match(
     inChinese(() => executorFacts(job)[4].text),
     /架构师接手/,

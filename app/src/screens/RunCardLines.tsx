@@ -2,6 +2,7 @@ import { memo, useEffect, useReducer, useState } from "react";
 import { View } from "react-native";
 import type { Child, Children, Line } from "../../../client/progress.js";
 import { Elapsed, Emphasis, Text, themed, useTip } from "../ui";
+import { RunMark } from "./RunMark";
 
 /**
  * Draw the calling component again when `at` passes, for a caption that
@@ -104,7 +105,7 @@ const Subagent = memo(function Subagent(props: {
   wide: boolean;
 }) {
   const styles = useStyles();
-  const { label, text, tone, detail, tokens, accessible } = props.child;
+  const { label, text, mark, detail, tokens, accessible } = props.child;
   return (
     <View
       {...useTip(accessible)}
@@ -112,14 +113,15 @@ const Subagent = memo(function Subagent(props: {
       accessibilityLabel={accessible}
       style={styles.child}
     >
+      <View style={styles.mark}>
+        <RunMark mark={mark} size={12} />
+      </View>
       <Text kind="label" tone="muted" style={styles.slot}>
         {label}
       </Text>
       <Text
         lines={1}
-        tone={
-          tone === "current" ? "accent" : tone === "error" ? "red" : undefined
-        }
+        tone={mark === "failed" ? "red" : undefined}
         style={styles.caption}
       >
         {text}
@@ -155,7 +157,8 @@ const useStyles = themed((c) => ({
     borderTopWidth: 1,
     borderBottomWidth: 1,
   },
-  child: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  child: { flexDirection: "row", alignItems: "center", gap: 8 },
+  mark: { width: 14, alignItems: "center" },
   slot: { minWidth: 24, fontVariant: ["tabular-nums"] },
   caption: { flex: 1 },
   detail: { maxWidth: "32%", flexShrink: 0 },

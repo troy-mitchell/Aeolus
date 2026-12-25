@@ -11,6 +11,7 @@ import {
   jobs,
   title,
   waitingForClientExit,
+  waitingRuns,
   workspaceGroups,
 } from "./model.js";
 import {
@@ -20,7 +21,7 @@ import {
   currentAction,
   period,
 } from "./progress.js";
-import { status } from "./run.js";
+import { mark, reason, status } from "./run.js";
 import { date, number, tr } from "./text.js";
 
 /**
@@ -43,7 +44,8 @@ import { date, number, tr } from "./text.js";
  * @property {Notice} [question] Pass it through pending() first.
  * @property {{ mark: "question" | "alert" | "unread", text: string }} [notice]
  * @property {{ label: string, finishing: boolean }} [delegation] Set while it is off.
- * @property {{ label: string, waiting: boolean }} [status]
+ * @property {{ label: string, waiting: boolean, reason?: string }} [status]
+ *   The reason stands in the row of a turn that waits.
  *
  * @typedef {object} Group
  * @property {"inbox" | "running" | "waiting" | "idle"} key The inbox heading opens its page.
@@ -66,6 +68,7 @@ import { date, number, tr } from "./text.js";
  * @typedef {object} Card
  * @property {string} key
  * @property {Run} run
+ * @property {boolean} waiting It does not work. The text says why.
  * @property {string | undefined} actor
  * @property {string} title
  * @property {string} label
@@ -197,11 +200,7 @@ export function sidebar(state, page, id) {
         text: notice.text?.replace(/\s+/g, " ").trim() || (unread ?? ""),
       },
       delegation: delegation ? { label: delegation, finishing } : undefined,
-      status: run && {
-        label: status(run),
-        waiting:
-          !["running", "delegated"].includes(run.status) || !!clientRetry(run),
-      },
+      status: run && turn(state, run),
     };
   }
   /** @param {Group["key"]} key @param {string} label @param {Session[]} rows @param {string} [empty] @returns {Group} */
@@ -232,6 +231,17 @@ export function sidebar(state, page, id) {
       tr("No idle sessions"),
     ),
   ];
+}
+
+/** @param {State} state @param {Run} run @returns {Session["status"]} */
+function turn(state, run) {
+  const label = status(run);
+  const waiting = mark(run) !== "running";
+  return {
+    label,
+    waiting,
+    reason: waiting ? (reason(state, run) ?? label) : undefined,
+  };
 }
 
 /**
@@ -274,7 +284,20 @@ export function menu(state, page, id) {
     ...(subject ? [] : [history]),
     { key: "settings", label: tr("Settings"), icon: "settings" },
   ].filter((row) => row.key !== page);
-  if (!subject) return [{ key: "general", rows: general }];
+  /** @type {MenuGroup[]} */
+  const turns =
+    page === "chat" && id === "main" && state.timeline?.length
+      ? [
+          {
+            key: "turns",
+            rows: [
+              { key: "fold", label: tr("Fold all"), icon: "fold" },
+              { key: "unfold", label: tr("Unfold all"), icon: "unfold" },
+            ],
+          },
+        ]
+      : [];
+  if (!subject) return [...turns, { key: "general", rows: general }];
   const { cwd, adapter, model } = subject;
   return [
     {
@@ -321,7 +344,11 @@ export function history(state, page, id, limit) {
     .filter((r) => page !== "chat" || id === "main" || r.subject === id)
     .reverse()
     .slice(0, limit)
-    .map((run) => ({ key: run.id, title: title(state, run.subject), run }));
+    .map((run) => ({
+      key: run.id,
+      title: join(title(state, run.subject), run.member?.name),
+      run,
+    }));
 }
 
 /**
@@ -418,8 +445,8 @@ function worker(run) {
   };
 }
 
-/** @param {State} state @param {Run} run @param {number} now @returns {Card} */
-function card(state, run, now) {
+/** @param {State} state @param {Run} run @param {boolean} waiting @param {number} now @returns {Card} */
+function card(state, run, waiting, now) {
   const subject = state.subjects.find((s) => s.id === run.subject),
     actor = run.architect || subject?.adapter,
     name = title(state, run.subject),
@@ -439,7 +466,10 @@ function card(state, run, now) {
       agentName(actor),
       subject?.model,
     ),
-    ...progress(run),
+    waiting,
+    ...(waiting
+      ? { text: reason(state, run, now) ?? status(run, now) }
+      : progress(run)),
     since: ended ? undefined : started || undefined,
     elapsed: started && ended ? Math.max(0, ended - started) : undefined,
     until: expiry.length ? Math.min(...expiry) : undefined,
@@ -452,12 +482,19 @@ function card(state, run, now) {
 }
 
 /**
- * The activity panel of the open conversation. The console shows all work.
+ * The activity panel of the open conversation: what works, then what waits.
+ * The console shows all of it.
  * @param {State} state
  * @param {string} page
  * @param {string} id
  */
 export function cards(state, page, id, now = Date.now()) {
   if (page !== "chat") return [];
-  return running(state, id).map((run) => card(state, run, now));
+  const waiting = waitingRuns(state)
+    .filter((r) => id === "main" || r.subject === id)
+    .reverse();
+  return [
+    ...running(state, id).map((run) => card(state, run, false, now)),
+    ...waiting.map((run) => card(state, run, true, now)),
+  ];
 }

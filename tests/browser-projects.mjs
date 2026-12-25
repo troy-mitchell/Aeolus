@@ -119,17 +119,19 @@ async function recoveryCard(browser, listen, width, dark) {
   await connect(page, listen, "synthetic");
   await item("more").click();
   await item("action-history").click();
-  const card = item("run-sample");
-  await card
-    .getByText(t("Architect takeover") + " · " + t("No workspace change"))
-    .waitFor();
-  const compact = await card.innerText();
-  assert.match(compact, /high/);
-  assert.match(compact, /12345678/);
-  assert(!compact.includes("12345678-rest"));
-  await card.getByRole("button").click();
+  // The history names the state. The details say how it came to that.
+  await item("run-sample")
+    .getByRole("button", { name: "worker · " + t("Interrupted") })
+    .click();
   const d = sheet(page);
   await d.getByText("worker · " + t("Interrupted"), { exact: true }).waitFor();
+  await d
+    .getByText(t("Architect takeover") + " · " + t("No workspace change"))
+    .waitFor();
+  const facts = await d.innerText();
+  assert.match(facts, /high/);
+  assert.match(facts, /12345678/);
+  assert(!facts.includes("12345678-rest"));
   const last = d.getByText(t("Last response reasoning"), { exact: true });
   assert.equal(
     (await last.locator("..").innerText()).split("\n").at(-1),
@@ -208,6 +210,13 @@ async function workers(browser, f, listen, width) {
   };
   const run = (id) => entries.getByTestId("run-" + id);
   const head = (card) => card.getByRole("button").first();
+  /** The state at the top of the details. */
+  const became = (word) =>
+    item("attempt")
+      .filter({ hasText: " · " + word })
+      .waitFor();
+  /** A job is a line in the card of its turn and opens its own details. */
+  const job = (id) => entries.getByTestId("job-" + id);
 
   await connect(
     page,
@@ -302,7 +311,8 @@ async function workers(browser, f, listen, width) {
     text: gate,
   });
   const card = run(native.runId);
-  await text("Subagents 4", card).waitFor();
+  const team = "Subagents 4 · Running 2";
+  await text(team, card).waitFor();
   await text("11,085 tokens", card).waitFor();
   const newer = await f.api("subjects/" + other.subjectId + "/send", {
     text: "later request",
@@ -315,14 +325,14 @@ async function workers(browser, f, listen, width) {
   const request = asked(native.runId);
   const later = asked(newer.runId);
   await go("main-link");
-  await card.getByRole("button", { name: /Running/ }).waitFor();
-  await text("Subagents 4 · Running 2", card).waitFor();
+  // A folded turn that works has one line for its state.
+  await text("Running", card).waitFor();
   assert.equal(await card.count(), 1);
+  assert.equal(await text(team, card).count(), 0);
   await entry(later).waitFor();
   // Its result can arrive in a later snapshot, which moves the rows above.
-  await run(newer.runId)
-    .getByText(/ · Completed$/)
-    .waitFor();
+  const answered = live.entries.findLast((e) => e.run === newer.runId);
+  await text("ok later request", entry(answered)).waitFor();
   // The progress stays with its request, above the newer one.
   const order = await entries.evaluate((list) =>
     [
@@ -345,12 +355,12 @@ async function workers(browser, f, listen, width) {
   await settled(page);
   const before = await fold(request).boundingBox();
   await fold(request).click();
-  await text("Subagents 4", card).waitFor();
+  await text(team, card).waitFor();
   const after = await fold(request).boundingBox();
   assert(Math.abs(after.y - before.y) < 2, "the pressed row moved");
   await check("timeline-expanded");
   await source(request).click();
-  await text("Subagents 4", card).waitFor();
+  await text(team, card).waitFor();
   assert.doesNotMatch(
     await card.innerText(),
     /untrusted|private|hidden|Delegating|Workers/,
@@ -384,9 +394,7 @@ async function workers(browser, f, listen, width) {
   await text("21,007 tokens", d).waitFor();
   await text("Stopped · Check output order", rows.nth(3)).waitFor();
   await d.getByLabel(/ · Subagent #4 · Stopped$/).waitFor();
-  await item("attempt")
-    .getByText(/ · Completed$/)
-    .waitFor();
+  await became("Completed");
   await text("Completed 4 · Failed 0", d).waitFor();
   const done = await f.until((s) =>
     s.runs.some((r) => r.id === native.runId && r.status === "completed"),
@@ -408,15 +416,17 @@ async function workers(browser, f, listen, width) {
     // The place read before stays, and only a card near it is drawn.
     if (await item("latest").isVisible()) await item("latest").click();
     const card = run(runId);
-    const retry = (place) => text(t("Client retry at"), place);
+    const retry = (place) =>
+      place.getByText(new RegExp("^" + t("Client retry at"))).first();
     await retry(card).waitFor();
     await f.until((s) =>
       s.runs.some((r) => r.id === runId && r.nativeQuotaRetryAt > Date.now()),
     );
     const words = await card.innerText();
-    assert(words.includes(t("Client quota wait")));
+    assert(words.includes(t("Waiting")));
     assert(!words.includes(t("Waiting for model")));
     await head(card).click();
+    await became(t("Client quota wait"));
     await retry(d).waitFor();
     const first = rows.first();
     await text("200 " + t("tokens"), first).waitFor();
@@ -424,9 +434,7 @@ async function workers(browser, f, listen, width) {
     assert.match(await first.innerText(), /↻.*200/s);
     await check(dark ? "quota-retry-dark" : "quota-retry");
     writeFileSync(f.dir + "/" + gate, "");
-    await item("attempt")
-      .getByText(" · " + t("Completed"))
-      .waitFor();
+    await became(t("Completed"));
     assert.equal(await retry(d).count(), 0);
     assert.equal(await retry(card).count(), 0);
     assert((await first.innerText()).includes(t("Completed")));
@@ -434,11 +442,16 @@ async function workers(browser, f, listen, width) {
   };
   await nativeQuota(false);
 
-  const job = (name, task, more) => ({ name, category: "code", task, ...more });
+  const code = (name, task, more) => ({
+    name,
+    category: "code",
+    task,
+    ...more,
+  });
   const jobs = [
-    job("writer", "Prepare synthetic interface", { resources: ["test-rig"] }),
-    job("consumer", "Check synthetic interface", { after: ["writer"] }),
-    job("probe", "Run synthetic verification", {
+    code("writer", "Prepare synthetic interface", { resources: ["test-rig"] }),
+    code("consumer", "Check synthetic interface", { after: ["writer"] }),
+    code("probe", "Run synthetic verification", {
       verificationOnly: true,
       resources: ["TEST-RIG"],
     }),
@@ -454,16 +467,22 @@ async function workers(browser, f, listen, width) {
   );
   const batch = run(assignment.runId);
   const checkClaims = async () => {
-    for (const count of ["Workers 1/3", "Peak 1", "Queued 2"])
-      await text(count, batch).waitFor();
-    const waiting = run(probe.id);
-    await waiting
-      .getByText(/Verification only.*Waiting for shared resource/)
+    await text("Jobs 3 · Workers 1/3 · Queued 2", batch).waitFor();
+    // The one at work stands first, and the others say what they wait for.
+    assert.deepEqual(
+      await batch
+        .getByTestId(/^job-/)
+        .evaluateAll((rows) => rows.map((row) => row.dataset.testid)),
+      [writer, consumer, probe].map((j) => "job-" + j.id),
+    );
+    await job(probe.id)
+      .getByText(/Waiting for shared resource$/)
       .waitFor();
-    await text(
-      "test-rig · writer · " + writer.id.slice(0, 8),
-      waiting,
-    ).waitFor();
+    // Who holds the resource is a fact for the details.
+    await job(probe.id).click();
+    await d.getByText(/Verification only/).waitFor();
+    await text("test-rig · writer · " + writer.id.slice(0, 8), d).waitFor();
+    await escape();
   };
   await checkClaims();
   await batch.scrollIntoViewIfNeeded();
@@ -473,25 +492,26 @@ async function workers(browser, f, listen, width) {
   await page.emulateMedia({ colorScheme: "light" });
   await head(batch).click();
   await text("3/3/1", d).waitFor();
+  await d.getByText(/Workers 1\/3 · Peak 1 · Queued 2/).waitFor();
   await escape();
-  const dependent = run(consumer.id);
+  const dependent = job(consumer.id);
   await dependent.getByText(/Waiting for prerequisites/).waitFor();
+  assert.equal(await item("amend-" + consumer.id).count(), 0);
+  await dependent.click();
   await item("amend-" + consumer.id).click();
   await item("job-text").fill("Cover <script> strictly as text");
   await item("job-send").click();
-  await closed();
+  // The details below the message stay open.
+  await item("job-text").waitFor({ state: "detached" });
   await f.until(
     (s) => s.runs.find((j) => j.id === consumer.id)?.member?.revision === 1,
   );
-  // The correction is a paragraph of its own. Two lines of a card show it.
-  const goal = dependent.getByText(/Cover <script>/);
-  await goal.waitFor();
-  assert.match(await goal.innerText(), /interface User correction .* Cover/);
-  await head(dependent).click();
-  await d
-    .getByText(/Cover <script>/)
-    .first()
-    .waitFor();
+  // The correction is a part of its request, as text.
+  const corrected = () =>
+    item("request")
+      .getByText(/Cover <script>/)
+      .waitFor();
+  await corrected();
   await escape();
   await check("batch");
 
@@ -526,10 +546,12 @@ async function workers(browser, f, listen, width) {
       "Running\n1",
     ),
   );
-  await run(solo.runId)
-    .getByText(/Serial ×1.*One outcome/)
-    .waitFor();
   await check("waiting");
+  await head(run(solo.runId)).click();
+  await d
+    .getByText(/Serial ×1.*One outcome/)
+    .first()
+    .waitFor();
 
   const cancelling = page.waitForRequest(
     (req) =>
@@ -537,7 +559,7 @@ async function workers(browser, f, listen, width) {
       req.url().endsWith("/runs/" + solo.runId + "/cancel"),
   );
   await item("cancel-" + solo.runId).click();
-  await text("Cancel run?").waitFor();
+  await page.getByText(/^Stop task “.+”\?$/).waitFor();
   await item("confirm").click();
   const stop = (await cancelling).postDataJSON();
   const displayed = held.runs.find((r) => r.id === solo.runId);
@@ -546,6 +568,8 @@ async function workers(browser, f, listen, width) {
   await f.until(
     (s) => s.runs.find((r) => r.id === solo.runId)?.status === "cancelled",
   );
+  await became("Cancelled");
+  await escape();
   await entries
     .getByText(/Waiting for account slot/)
     .first()
@@ -553,9 +577,11 @@ async function workers(browser, f, listen, width) {
   await choose(f.cwd, project.title);
   await f.restart();
   await online();
-  await dependent.getByText(/Cover <script>/).waitFor();
   await checkClaims();
+  await dependent.click();
+  await corrected();
   await item("cancel-" + consumer.id).click();
+  await text("Stop job “consumer”?").waitFor();
   await item("confirm").click();
   const cancelled = await f.until(
     (s) => s.runs.find((j) => j.id === consumer.id)?.status === "cancelled",
@@ -564,6 +590,8 @@ async function workers(browser, f, listen, width) {
     cancelled.runs.find((j) => j.id === writer.id).status,
     "running",
   );
+  await became("Cancelled");
+  await escape();
   assert.equal(await draft.inputValue(), "local draft");
   await f.api("runs/" + assignment.runId + "/cancel", {});
   await f.until(
@@ -611,7 +639,11 @@ async function workers(browser, f, listen, width) {
   await item("action-history").click();
   const past = d.getByTestId("run-" + native.runId);
   await past.waitFor();
-  assert.match(await past.innerText(), /子代理 4.*已完成.*21,007 令牌/s);
+  await past.getByRole("button", { name: / · 已完成$/ }).click();
+  await became("已完成");
+  assert.match(await d.innerText(), /子代理 4.*21,007 令牌/s);
+  await page.keyboard.press("Escape");
+  await item("attempt").waitFor({ state: "detached" });
   await escape();
   await nativeQuota(true);
   await go("main-link");

@@ -44,8 +44,10 @@
  * @property {string} id
  * @property {string} text
  * @property {string} status queued, running or done.
- * @property {string} [kind] How the console answered, such as direct.
+ * @property {string} [kind] How the console answered, such as direct, or
+ *   dispatch if it passed the request on.
  * @property {string} [subject]
+ * @property {string} [run] The turn it was passed to.
  * @property {string} [inputId]
  * @property {string} [answer]
  *
@@ -94,7 +96,9 @@
  * @property {{ state: string, branch: string, base: string }} [isolation]
  * @property {number} [nativeQuotaRetryAt]
  * @property {number} [nativeQuotaWindowMinutes]
- * @property {{ since?: number, checkAt?: number, selector?: string }} [quotaWait]
+ * @property {{ since?: number, checkAt?: number, selector?: string, availability?: string }} [quotaWait]
+ *   `selector` is "pending" while an executor is chosen. `availability` is
+ *   "setup" or "unknown" while no architect can be asked.
  * @property {number} [quotaWaitMs]
  * @property {{ attempt?: string, reason: string, deadline: number }} [externalWait]
  * @property {{ attempt?: string, quietThreshold?: number, excessMs?: number, checkAt?: number, reason?: string }} [supervision]
@@ -150,7 +154,7 @@
  *
  * @typedef {object} Activity
  * @property {PublicLine} [latest]
- * @property {{ tool: string, label: string }} [current]
+ * @property {{ tool: string, label: string, at?: number }} [current]
  * @property {number} [operations]
  * @property {number} [completed]
  * @property {number} [failed]

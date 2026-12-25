@@ -19,10 +19,14 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   from `text.js`. Return an English key for a problem and translate it in
   [ui/zh-CN.json](../ui/AGENTS.md). Keep identifiers and message bodies
   untranslated.
-- Activity cards come from `run.js`, their live lines and subagents from
-  `progress.js`, jobs from `job.js` and the details with their history from
-  `activity.js`. `usage.js`, `decision.js`, `project.js`, `environment.js` and
-  `devices.js` serve one page or dialog each.
+- `card.js` decides what the card of a turn shows and what stays of it once
+  the turn is over. The state, the reason of a wait and the actions of a run
+  come from `run.js`, public updates and subagents from `progress.js`, jobs
+  from `job.js` and the details with their history from `activity.js`. A card
+  has two lines whatever there is to say, because their height must not
+  change. Leave a fact that needs no decision to the details. `usage.js`,
+  `decision.js`, `project.js`, `environment.js` and `devices.js` serve one
+  page or dialog each.
 - Describe the state you read in `snapshot.js` and import its types. Keep one
   description for every module.
 - Draw icons from `icons.js` and replies from the tree of `markdown.js`. Pass

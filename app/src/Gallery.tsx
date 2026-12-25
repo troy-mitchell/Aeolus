@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { language, tr, translations } from "../../client/text.js";
 import chinese from "../../ui/zh-CN.json";
 import { Root } from "./App";
+import { Runs } from "./GalleryRuns";
 import {
   AgentMark,
   Appear,
@@ -488,16 +489,19 @@ function Components() {
             label="Confirm"
             onPress={() =>
               void confirm({
-                title: tr("Cancel run") + "?",
+                title: tr("Stop task “{name}”?").replace("{name}", "Driver"),
                 text: tr(
                   "Confirm only after all related processes have stopped.",
                 ),
-                action: tr("Cancel run"),
+                action: tr("Stop task"),
                 danger: true,
               }).then((yes) => toast(String(yes)))
             }
           />
         </Flow>
+      </Section>
+      <Section title="Turns">
+        <Runs />
       </Section>
       <Section title="Markdown">
         <Markdown text={reply} />

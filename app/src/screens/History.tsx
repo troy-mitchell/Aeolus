@@ -1,11 +1,13 @@
 import { memo, useState } from "react";
 import { View } from "react-native";
+import { outcome } from "../../../client/card.js";
 import { history } from "../../../client/navigation.js";
 import type { Run } from "../../../client/snapshot.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
 import { Button, Empty, Sheet, Text } from "../ui";
-import { RunCard } from "./RunCard";
+import { RunOutcome } from "./RunCard";
+import { still } from "./RunCardLines";
 
 const page = 20;
 
@@ -37,11 +39,20 @@ export function History({ close }: { close: () => void }) {
   );
 }
 
+/** Its state and its way to the details, whether it is over or not. */
 const PastRun = memo(function PastRun(props: { title: string; run: Run }) {
+  const { title, run } = props;
+  const view = useSession((s) => {
+    const { head, ...rest } = outcome(s.state, run);
+    return {
+      ...rest,
+      head: { ...head, clock: head.clock && still(head.clock) },
+    };
+  });
   return (
-    <View style={{ gap: 6 }}>
-      <Text kind="small">{props.title}</Text>
-      <RunCard run={props.run} />
+    <View style={{ gap: 2 }}>
+      <Text lines={1}>{title}</Text>
+      <RunOutcome id={"run-" + run.id} outcome={view} />
     </View>
   );
 });
