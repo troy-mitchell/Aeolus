@@ -589,6 +589,14 @@ export class Store {
       return out;
     });
   }
+  // What a recorded command returned. Nothing for an unknown ID, and nothing
+  // for a command whose conversation was deleted.
+  receipt(key: string): unknown {
+    const row = this.db
+      .prepare("SELECT output FROM receipts WHERE id=?")
+      .get(key);
+    if (row?.output) return JSON.parse(String(row.output));
+  }
   event(topic: string, entity: string) {
     this.db
       .prepare("INSERT INTO events(topic,entity,at) VALUES(?,?,?)")

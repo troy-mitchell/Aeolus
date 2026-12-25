@@ -72,6 +72,45 @@ test("the mobile stub applies the listener's host, origin, token and type rules"
   );
   assert.deepEqual(await statuses(stubListen), real);
 
+  // Which receipts a snapshot has, and whether they name the message in it.
+  async function receipts(listen: string) {
+    const headers = {
+      authorization: "Bearer " + token,
+      origin: "http://" + listen,
+      ...json,
+    };
+    const url = "http://" + listen + "/v1/";
+    await fetch(url + "mainstage/send", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ requestId: "mine", text: "Asked for" }),
+    });
+    const result = [];
+    for (const requests of ["mine,unknown", "unknown", "no id", undefined]) {
+      const answer = (await (
+        await fetch(url + "snapshot", {
+          headers: {
+            ...headers,
+            ...(requests !== undefined && { "x-aeolus-requests": requests }),
+          },
+        })
+      ).json()) as any;
+      const { entries } = answer.state;
+      result.push(
+        answer.receipts &&
+          Object.entries<any>(answer.receipts).map(([id, { exchangeId }]) => [
+            id,
+            entries.find((e: any) => e.run === exchangeId && e.role === "You")
+              ?.text,
+          ]),
+      );
+    }
+    return result;
+  }
+  const named = await receipts(listen);
+  assert.deepEqual(named, [[["mine", "Asked for"]], [], undefined, undefined]);
+  assert.deepEqual(await receipts(stubListen), named);
+
   // Report the sequence, the close code or a refused handshake.
   async function subscribe(listen: string, origin: string, key: string) {
     const ws = new WebSocket(`ws://${listen}/events`, {

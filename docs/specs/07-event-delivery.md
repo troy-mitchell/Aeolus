@@ -298,7 +298,8 @@ HTTP 202 returns a command receipt. Follow the run or exchange to learn
 its outcome. If the response is lost, retry the same URL and exact JSON
 body, including whitespace and field order. The daemon stores the receipt
 with a hash of the URL and raw body. A conflicting reuse of a request ID or
-an invalid command returns HTTP 409.
+an invalid command returns HTTP 409. A client of the browser listener can also
+learn from its next snapshot [what became of a command](#ask-for-receipts).
 
 The administrative endpoint `POST /v1/daemon/stop` bypasses command receipts
 and asks the daemon to exit. It acknowledges shutdown with `stopping`,
@@ -611,6 +612,36 @@ A numeric value in entry `text`, run `text` or `result`, or exchange
 that response. Resolve these references before rendering or applying any
 later patch. They cannot cross snapshots, nest or identify a conversation.
 Deltas and clients without the header keep the original string format.
+
+### Ask for receipts
+
+A client can miss the answer to a command, or get a snapshot with its message
+before that answer. It names such commands in `X-Aeolus-Requests` when it reads
+`/v1/snapshot`, as their request IDs separated by commas. The answer then has
+`receipts` beside `revision`, with the recorded receipt under each ID:
+
+```json
+{ "receipts": { "example-1": { "exchangeId": "..." } }, "revision": "..." }
+```
+
+- The receipts belong to the state in the same answer. That state includes the
+  effect of each command, also in a delta, without a change and from the shared
+  body of a revision. They are no part of the state or of its revision, and no
+  other reader gets them.
+- An ID without a receipt has not been recorded so far. The command was refused,
+  has not arrived or never will. Reading changes nothing and repeats nothing.
+- The receipts of a [deleted conversation](#delete-a-conversation) are gone.
+- The listener reads the first 32 IDs of up to 64 letters, digits, hyphens and
+  underscores. It ignores any other value. Without a valid one the answer has no
+  `receipts`.
+- An older daemon ignores the header, so its answer has no `receipts` either.
+  Take that for "unknown" and never for "not recorded".
+
+The fields of a receipt find the message in `entries`: `exchangeId` is the `run`
+of a console message, `inputId` that of a message to a running turn, `itemId`
+the `id` of the entry itself. A message that starts a turn has only its `runId`.
+The answer to a question of a turn is the entry whose `answerTo` is the ID of
+that question. Never compare texts, because two clients can send the same words.
 
 A browser renders the same [timeline](#read-state) as the terminal. Keep
 the prompt, replies and progress together across paging. Use entry IDs

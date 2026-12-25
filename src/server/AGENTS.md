@@ -9,6 +9,8 @@ health, quota and the event stream. Coordinate payloads with the Rust client.
 - Preserve snapshot capability flags and explicit errors for disabled services.
 - Serve running console turns from `/v1/live` without an event, a snapshot or
   a write. The thinking in it belongs in no log.
+- Read `receipts` in the same step as the state of the answer. Never put them
+  into the state, its revision or a body that another reader shares.
 - Respect stream backpressure and release timers when clients disconnect.
 - Keep event order and resume cursors compatible with the terminal reader.
 - Derive the console timeline from the visible snapshot. References are
@@ -29,7 +31,8 @@ explains how to create one and the API goes on. Keep public files separate
 from local process administration. Authenticate before snapshots, commands and socket
 notifications. Serve the root license verbatim. Test origin denial, cursor
 replacement, reconnects and cleanup in tests/web.test.ts. Test files, their
-headers and a missing or outdated build in tests/web-client.test.ts.
+headers and a missing or outdated build in tests/web-client.test.ts. Test
+what a snapshot says about commands in tests/web-receipts.test.ts.
 Keep device grants in the listener's private registry. Require both
 credential halves and check revocation on open sockets. Run
 `tests/web-devices.test.ts` for credential and file compatibility.

@@ -668,9 +668,9 @@ export class Supervisor {
         "\nAnswer: " +
         text,
     });
-    this.db.entry(r.subject, "You", text, parent.id);
+    const itemId = this.db.entry(r.subject, "You", text, parent.id);
     resumeChecks();
-    return { subjectId: r.subject, runId: parent.id };
+    return { subjectId: r.subject, runId: parent.id, itemId };
   }
 
   // Keep one reminder until new progress or settlement.

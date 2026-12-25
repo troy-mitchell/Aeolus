@@ -62,6 +62,23 @@ function send(
   void packed.then(finish);
 }
 
+// The commands a client has sent without learning what became of them. A
+// malformed ID is as good as none. IDs of the daemon's own commands have a
+// colon and never match.
+function requested(req: IncomingMessage) {
+  const header = req.headers["x-aeolus-requests"];
+  if (typeof header !== "string") return [];
+  return header
+    .split(",", 32)
+    .map((id) => id.trim())
+    .filter((id) => /^[\w-]{1,64}$/.test(id));
+}
+// The body is shared by every reader of a revision, so add to a copy of it.
+function withReceipts(body: Buffer, receipts: Record<string, unknown>) {
+  const own = Buffer.from('{"receipts":' + JSON.stringify(receipts) + ",");
+  return Buffer.concat([own, body.subarray(1)]);
+}
+
 const tailnet = new BlockList();
 tailnet.addSubnet("100.64.0.0", 10);
 export function trustedListener(
@@ -232,8 +249,18 @@ export async function startWeb(d: Dispatcher, listen: string) {
     const match = /^\/v1\/snapshot(?:\?since=([a-f0-9-]{36}))?$/.exec(path);
     if (match && req.method === "GET") {
       try {
+        // A command commits its receipt with its message and an event. Look
+        // for receipts first and never wait in between: the state below then
+        // has the message of each one, whether or not it was read before.
+        const requests = requested(req);
+        const receipts = Object.fromEntries(
+          requests.flatMap((id) => {
+            const receipt = d.db.receipt(id);
+            return receipt === undefined ? [] : [[id, receipt]];
+          }),
+        );
         const data = state(match[1] ?? "");
-        res.setHeader("Vary", "X-Aeolus-Text-Refs");
+        res.setHeader("Vary", "X-Aeolus-Text-Refs, X-Aeolus-Requests");
         let body: Buffer;
         if (data.base !== undefined) body = Buffer.from(JSON.stringify(data));
         else {
@@ -249,6 +276,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
             );
           } else body = full.raw ??= Buffer.from(JSON.stringify(data));
         }
+        if (requests.length) body = withReceipts(body, receipts);
         send(req, res, "application/json", body);
       } catch {
         reject(503);

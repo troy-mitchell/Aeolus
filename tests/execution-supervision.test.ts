@@ -818,7 +818,14 @@ test("an inspection question is answered beside the live job, never into it", as
     () => supervisor.answer(notice, { choices: [0], text: "yes" }),
     /Enter/,
   );
-  supervisor.answer(notice, { text: "Yes, up to two GPUs" });
+  const receipt = supervisor.answer(notice, { text: "Yes, up to two GPUs" });
+  // A client finds its own message by the receipt, not by the text.
+  const said = db
+    .snapshot()
+    .entries.find((e) => "itemId" in receipt && e.id === receipt.itemId)!;
+  assert.equal(said.role, "You");
+  assert.equal(said.text, "Yes, up to two GPUs");
+  assert.equal(said.run, parent.id);
   // The parent stays delegated. The answer waits for its next turn.
   assert.equal(db.run(parent.id).status, "delegated");
   assert.equal(db.run(r.id).status, "running");

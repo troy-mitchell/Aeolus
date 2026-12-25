@@ -21,8 +21,8 @@ export async function startStub({ listen, token }) {
   const readers = new Map();
   let seq = 1,
     revision = randomUUID();
-  function publish(role, text) {
-    entries.push({ id: randomUUID(), subject: "main", role, text });
+  function publish(role, text, run) {
+    entries.push({ id: randomUUID(), subject: "main", role, text, run });
     revision = randomUUID();
     seq++;
   }
@@ -80,20 +80,36 @@ export async function startStub({ listen, token }) {
     if (
       req.method === "GET" &&
       /^\/v1\/snapshot(?:\?since=([a-f0-9-]{36}))?$/.test(req.url)
-    )
-      return reply(200, { revision, entryTextRefs: 1, state: state() });
+    ) {
+      const requests = (req.headers["x-aeolus-requests"] ?? "")
+        .split(",", 32)
+        .map((id) => id.trim())
+        .filter((id) => /^[\w-]{1,64}$/.test(id));
+      const known = requests.filter((id) => receipts.has(id));
+      return reply(200, {
+        ...(requests.length && {
+          receipts: Object.fromEntries(
+            known.map((id) => [id, receipts.get(id).receipt]),
+          ),
+        }),
+        revision,
+        entryTextRefs: 1,
+        state: state(),
+      });
+    }
     if (req.method !== "POST" || req.url !== "/v1/mainstage/send")
       return reply(404, { error: "not found" });
     try {
       const { requestId, text } = JSON.parse(raw);
       if (typeof requestId !== "string") throw Error("missing requestId");
-      if (receipts.has(requestId) && receipts.get(requestId) !== raw)
-        throw Error("requestId reused");
-      if (!receipts.has(requestId)) {
-        receipts.set(requestId, raw);
-        publish("You", text);
+      const known = receipts.get(requestId);
+      if (known && known.raw !== raw) throw Error("requestId reused");
+      if (!known) {
+        const receipt = { exchangeId: randomUUID() };
+        receipts.set(requestId, { raw, receipt });
+        publish("You", text, receipt.exchangeId);
       }
-      reply(202, { id: requestId });
+      reply(202, receipts.get(requestId).receipt);
     } catch (e) {
       reply(409, { error: String(e) });
     }

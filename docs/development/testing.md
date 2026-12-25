@@ -53,7 +53,9 @@ auth tests use a mock clock to cover slow startup and the per-command
 deadline without waiting for a real timeout. Use
 `node --test tests/web-command.test.ts tests/web.test.ts` for saved and
 active settings, the client that the listener really serves and the browser
-API. `node --test tests/daemon-start.test.ts` checks when a start or a restart
+API. `node --test tests/web-receipts.test.ts` follows commands of every kind
+with concurrent reads and requires the message of each receipt in the same
+answer. `node --test tests/daemon-start.test.ts` checks when a start or a restart
 builds the client, and that a failure leaves the running daemon alone.
 Confirm that the browser suite checks readiness and the terminal tests keep
 drafts when setup is incomplete.

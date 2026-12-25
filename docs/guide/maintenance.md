@@ -576,6 +576,13 @@ Keep the token private even while the listener is disabled. A previous
 daemon can ignore a per-subject reasoning preference. Check the configured
 effort before resuming work on an older release.
 
+A snapshot can tell a client [what became of its
+commands](../specs/07-event-delivery.md#ask-for-receipts). It reads the records
+that every version has kept, so nothing is converted and a downgrade loses
+nothing. Only the answer to an inspection question now records the ID of its
+message as well. An earlier daemon ignores the question of a newer app, which
+then waits for the ordinary answer. An earlier app does not ask.
+
 The optional [remembered browser](web.md#remember-a-browser) registry
 `web.devices.json` belongs to the Web listener. Version 1 readers and
 writers support the same private file format. It is created only on
