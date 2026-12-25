@@ -75,6 +75,7 @@ Check the build with `tests/build.mjs`.
 | `src/usage.ts` | The one reader of the usage for the bars in the header and the sheet |
 | `src/storage.ts`, `src/storage.web.ts`, `src/browser.ts` | What stays on the device, and in a browser what its tabs share |
 | `src/Shell.tsx` | Header, side panels, the page and the open sheets |
+| `src/keys.ts`, `src/keys.web.ts` | Who answers a key in a browser. The app has none. |
 | `src/screens/` | One file for each screen and sheet |
 | `src/Gallery.tsx` | Every component in every state, for development |
 
@@ -122,7 +123,8 @@ Import them from `src/ui`. The comments there describe the properties.
   through rows, also from a field above them.
 - `PanelButton` opens and closes a side panel, as a drawer or beside the
   content. `usePanels()` tells which of the two it is and whether it is shown.
-- `useShortcut(key, run)` answers Ctrl or Command with a key in a browser.
+- `shortcut` on an `IconButton`, a `CompactButton` or a `PanelButton` is the key
+  that does the same. Only the tip shows it. Take it from `useHint()`.
 - An `IconButton` with `keepsFocus` leaves the focus in a field, for a press
   after which the user goes on writing.
 
@@ -293,6 +295,18 @@ What only a mouse, a keyboard or a wide window needs in a conversation is in
 `ConversationDevice.web.ts`. Its native counterpart names each part and does
 nothing.
 
+`client/keys.js` declares every key of a browser. A layer of the screen passes
+what its keys do to `useShortcuts()` in `src/keys.web.ts`, which owns the only
+listener. Return false if there is nothing to do, so that the browser gets the
+press. `ConversationKeys.web.ts` moves through a conversation. It uses the
+handle of the list and marks the row itself, because drawing the rows again for
+each step would take longer than the step. `NavigatorKeys.web.ts` moves through
+the list of projects while one of its rows has the focus. `rowKeys` does not fit
+there, because it takes every button and begins again at the other end. A row
+that leads to a place opens it through `useOpening()`, which takes the focus from
+the row. The title in the header is a live region for that. The keys that work
+everywhere and the sheet with all of them are in `Shortcuts.tsx`.
+
 ## Verification
 
 Install with `pnpm install --frozen-lockfile` in this directory, then run
@@ -326,7 +340,8 @@ browser's history, `tests/float.mjs` a project above the console,
 `tests/deletion.mjs` deleting conversations on two devices and
 `tests/archive.mjs` archiving and restoring them. Both use `tests/device.mjs`,
 a browser that signs in, moves around and reads what it stores.
-`tests/sending.mjs` holds answers and snapshots back while messages leave.
+`tests/sending.mjs` holds answers and snapshots back while messages leave, and
+`tests/keys.mjs` presses the keys of a browser.
 `tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
 with a release build. Its `floating` case opens a project above the console.

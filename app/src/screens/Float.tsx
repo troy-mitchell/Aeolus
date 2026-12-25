@@ -15,8 +15,8 @@ import { IconButton, Sheet, themed, useTip } from "../ui";
 import { Conversation } from "./Conversation";
 import { ConversationName } from "./ConversationName";
 import { placed } from "./ConversationVisits";
-import { useSearchKey } from "./Navigator";
 import { RunMark } from "./RunMark";
+import { useEverywhere } from "./Shortcuts";
 
 /**
  * A project above the console: the same conversation as in full, with its
@@ -85,7 +85,7 @@ function Body() {
       clearTimeout(timer);
     };
   }, []);
-  useSearchKey();
+  useEverywhere(true);
   return <View style={styles.fill}>{ready && <Conversation />}</View>;
 }
 

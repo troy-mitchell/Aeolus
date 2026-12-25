@@ -283,6 +283,21 @@ test("shortcuts prefer a stop, explain a closed client and otherwise stay out of
   assert.equal(press(project({}, { features: {} }), "e"), undefined);
 });
 
+test("each button knows the key that does the same", () => {
+  const keys = (run: object, state = {}) =>
+    web.compose(project(run, state), "p", true).keys;
+  const [queue, stop] = ["queue", "interrupt"];
+  assert.deepEqual(keys({}), { queue, interrupt: stop, stop });
+  assert.deepEqual(keys(closed), { queue, endAndSend: stop, stop });
+  assert.deepEqual(keys({ ...closed, canStopAndSend: true }), {
+    queue,
+    stopAndSend: stop,
+    stop,
+  });
+  assert.deepEqual(keys({ canInterrupt: undefined }), { queue, stop });
+  assert.deepEqual(keys({}, { features: {} }), { stop });
+});
+
 test("only the first held message can be released, and only for the attempt shown", () => {
   const held = (...ids: string[]) => ({
     inputs: ids.map((id) => ({ id, status: "held" })),
@@ -372,9 +387,11 @@ test("Ctrl+X without a draft runs a held message next and else stops the turn", 
       confirm: ENDING,
     },
   });
-  // The button still stops the run then, like X in the terminal.
-  const { stop } = web.compose(project(closed, held), "p", true);
+  // The button still stops the run then, like X in the terminal. So the key is
+  // not that of the button.
+  const { stop, keys } = web.compose(project(closed, held), "p", true);
   assert.equal(stop.label, "Stop task");
+  assert.equal(keys.stop, undefined);
   // Nothing waits, or the client offers no end of the turn.
   for (const [run, state] of [
     [closed, {}],

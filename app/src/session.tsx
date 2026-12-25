@@ -59,6 +59,7 @@ export type Sheets = {
   /** `run` and the attempt it showed when it was opened */
   AttemptDetail: { run: string; attempt?: string };
   History: {};
+  Shortcuts: {};
   /** An `action` of the job `run` that asks for a message */
   JobMessage: { run: string; action: Action };
 };
@@ -87,7 +88,7 @@ export type View = {
   sent: Record<string, Sent>;
   /** The language of tr(). Changing it draws every screen again. */
   language: string;
-  preferences: { theme: Theme; language: Language };
+  preferences: { theme: Theme; language: Language; keys: boolean };
   page: Page;
   /** The open conversation, "main" for the console. */
   subject: string;
@@ -140,6 +141,7 @@ function createSession() {
     preferences: {
       theme: preference("theme", ["system", "light", "dark"]),
       language: preference("language", ["default", "en", "zh-CN"]),
+      keys: preference("keys", ["on", "off"]) === "on",
     },
     ...home,
     returns: false,
@@ -559,6 +561,11 @@ function createSession() {
       setLanguage(language: Language) {
         device.set("aeolus.language", language);
         update({ preferences: { ...view.get().preferences, language } });
+      },
+      /** Whether a browser answers keys without Ctrl. See client/keys.js. */
+      setKeys(keys: boolean) {
+        device.set("aeolus.keys", keys ? "on" : "off");
+        update({ preferences: { ...view.get().preferences, keys } });
       },
       toast,
       confirm,

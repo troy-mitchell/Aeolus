@@ -105,7 +105,7 @@ export function mirrored(tab, local, keeps, common = []) {
 }
 
 /** What stays on the device after signing out. */
-const preferences = ["theme", "language", "left", "right"].map(
+const preferences = ["theme", "language", "keys", "left", "right"].map(
   (name) => "aeolus." + name,
 );
 /** Drop everything of a session from an area. @param {Area} area */

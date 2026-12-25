@@ -24,6 +24,7 @@ import {
 } from "../ui";
 import { Composer } from "./Composer";
 import { useRoom } from "./ConversationDevice";
+import { useReadingKeys } from "./ConversationKeys";
 import { ConversationList, type ListHandle } from "./ConversationList";
 import { useOpening, usePosition } from "./ConversationPosition";
 import { useReading } from "./ConversationReading";
@@ -109,6 +110,16 @@ export function Conversation() {
       }),
     [pages],
   );
+  function earlier() {
+    pages.earlier();
+    changed();
+  }
+  const keys = useReadingKeys({
+    list,
+    rows,
+    fold,
+    earlier: more ? earlier : undefined,
+  });
   const asked = useRef(all?.seq);
   useEffect(() => {
     if (!all || all.seq === asked.current) return;
@@ -155,6 +166,7 @@ export function Conversation() {
   }
   return (
     <View
+      {...keys}
       style={styles.screen}
       onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
     >
@@ -177,10 +189,7 @@ export function Conversation() {
                       id="earlier"
                       kind="quiet"
                       label={tr("Earlier messages")}
-                      onPress={() => {
-                        pages.earlier();
-                        changed();
-                      }}
+                      onPress={earlier}
                     />
                   </View>
                 )}

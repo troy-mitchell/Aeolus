@@ -9,6 +9,7 @@ import {
   type Session,
 } from "../../../client/navigation.js";
 import { tr } from "../../../client/text.js";
+import { useHint } from "../keys";
 import { useActions, useSession, type Page } from "../session";
 import {
   bar,
@@ -26,18 +27,18 @@ import {
   Text,
   themed,
   touch,
-  useCovered,
   useDark,
   usePanels,
-  useShortcut,
 } from "../ui";
 import { line } from "../ui/platform";
+import { ListCell, useListKeys, useOpening } from "./NavigatorKeys";
 
 /** The left panel: the console, every project by what it does, and pages. */
 export function Navigator() {
   const styles = useStyles();
   const dark = useDark();
   const { drawer, go, open, setTheme, show } = useActions();
+  const opening = useOpening();
   const { docked } = usePanels().left;
   const inbox = useSession((s) => s.page === "inbox");
   const pages = useSession((s) => links(s.state, s.page, s.subject));
@@ -52,6 +53,10 @@ export function Navigator() {
       })),
     [groups, archive],
   );
+  const visit = (page: Page) =>
+    opening({ page, subject: "main" }, () =>
+      page === "chat" ? open("main") : go(page),
+    );
   const link = ({ key, label, icon, current }: Link) => (
     <Row
       key={key}
@@ -61,14 +66,13 @@ export function Navigator() {
       selected={current}
       low={docked}
       onPress={() =>
-        key === "main"
-          ? open(key)
-          : key === "usage"
-            ? show("Usage")
-            : go(key as Page)
+        key === "usage"
+          ? show("Usage")
+          : visit(key === "main" ? "chat" : (key as Page))
       }
     />
   );
+  useListKeys(pages, sections);
   const [main, ...others] = pages;
   const settings = others.pop();
   return (
@@ -105,6 +109,7 @@ export function Navigator() {
         sections={sections}
         keyExtractor={(row) => row.key}
         stickySectionHeadersEnabled={false}
+        CellRendererComponent={ListCell}
         initialNumToRender={20}
         renderSectionHeader={({ section }) => (
           <Heading
@@ -114,7 +119,7 @@ export function Navigator() {
             unfolded={section.key === "archived" ? archive : undefined}
             onPress={
               section.key === "inbox"
-                ? () => go("inbox")
+                ? () => visit("inbox")
                 : section.key === "archived"
                   ? () => setArchive(!archive)
                   : undefined
@@ -146,26 +151,15 @@ export function Navigator() {
   );
 }
 
-/**
- * Ctrl+K opens the search, as from the menu. A sheet above the caller keeps
- * the keyboard to itself.
- */
-export function useSearchKey() {
-  const { show } = useActions();
-  const covered = useCovered();
-  useShortcut("k", () => {
-    if (!covered) show("Search");
-    return !covered;
-  });
-}
-
 /** In the header if the docked panel can be hidden, otherwise in the panel. */
 export function SearchButton() {
   const { show } = useActions();
+  const shortcut = useHint("search");
   return (
     <IconButton
       id="search-projects"
       label={tr("Search")}
+      shortcut={shortcut}
       icon="search"
       onPress={() => show("Search")}
     />
@@ -183,6 +177,8 @@ function Heading(props: {
 }) {
   const styles = useStyles();
   const { group, low, unfolded, onPress } = props;
+  const key = useHint("inbox");
+  const hint = group.key === "inbox" ? key : undefined;
   const current = props.current && group.key === "inbox";
   const content = (
     <>
@@ -204,6 +200,7 @@ function Heading(props: {
   return (
     <Press
       id={"group-" + group.key}
+      tip={hint && `${group.label} (${hint})`}
       accessibilityRole="button"
       accessibilityLabel={group.label + " " + group.count}
       {...currentRow(current)}
@@ -228,13 +225,17 @@ const SessionRow = memo(function SessionRow(props: {
   low: boolean;
 }) {
   const { drawer, peek, show, state } = useActions();
+  const opening = useOpening();
   const styles = useStyles();
   const { key, title, label, hint, current, notice, ...row } = props.session;
   const { archived, delegation, status, question, open: place } = row;
   function press() {
     if (archived !== undefined)
       return show("ArchivedConversation", { subject: place.id });
-    if (!question) return peek(place.id, place.entry, place.visit);
+    if (!question)
+      return opening({ page: "chat", subject: place.id }, () =>
+        peek(place.id, place.entry, place.visit),
+      );
     // It may have been answered since this row was drawn.
     const now = pending(state(), question);
     if (now) show("Decision", { id: now.id });

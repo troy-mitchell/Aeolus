@@ -78,7 +78,7 @@ jobs:
           cd ..
           node app/tests/web.mjs "$out/gallery" "$out/screenshots"
           node app/tests/access.mjs "$RUNNER_TEMP/aeolus-web/web" "$out/screenshots"
-          for scenario in settings activity conversation sending projects navigation float deletion archive; do
+          for scenario in settings activity conversation projects navigation float deletion archive sending keys; do
             node "app/tests/$scenario.mjs" "$out/app" "$out/screenshots"
           done
 

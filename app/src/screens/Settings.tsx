@@ -11,6 +11,7 @@ import {
 } from "../../../client/environment.js";
 import { tr } from "../../../client/text.js";
 import { dark, light } from "../../../client/theme.js";
+import { useHardware } from "../keys";
 import { fonts, platform } from "../platform";
 import { useActions, useSession } from "../session";
 import {
@@ -28,6 +29,7 @@ import {
   Segments,
   Sheet,
   Spinner,
+  Switch,
   tabKeys,
   Tabs,
   tabStop,
@@ -144,6 +146,7 @@ function General() {
           onChange={setLanguage}
         />
       </Section>
+      <Keyboard />
       <View style={styles.line} />
       <Connection />
       <Devices />
@@ -157,6 +160,38 @@ function General() {
           </Section>
         </>
       )}
+    </>
+  );
+}
+
+/** Only where there is one. Who switched its keys off can take that back. */
+function Keyboard() {
+  const styles = useStyles();
+  const single = useSession((s) => s.preferences.keys);
+  const { setKeys, show } = useActions();
+  const there = useHardware();
+  if (!there && single) return null;
+  return (
+    <>
+      <View style={styles.line} />
+      <Section title={tr("Keyboard")}>
+        <Switch
+          id="keys"
+          label={tr("Single-key shortcuts")}
+          detail={tr(
+            "Turn this off if a screen reader, voice control or an extension needs these keys.",
+          )}
+          value={single}
+          onChange={setKeys}
+        />
+        <View style={styles.start}>
+          <Button
+            id="shortcuts"
+            label={tr("Show shortcuts")}
+            onPress={() => show("Shortcuts")}
+          />
+        </View>
+      </Section>
     </>
   );
 }
@@ -451,6 +486,7 @@ const useStyles = themed((c) => ({
   general: { gap: 18 },
   hidden: { display: "none" },
   line: { height: 1, backgroundColor: c.line },
+  start: { alignItems: "flex-start" },
   samples: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   sample: {
     flex: 1,

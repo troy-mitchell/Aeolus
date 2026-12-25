@@ -32,6 +32,7 @@ import {
   offset,
   selecting,
 } from "./ConversationDevice";
+import { keyed } from "./ConversationKeys";
 import { places, type Range } from "./ConversationPlaces";
 import {
   ConversationRow,
@@ -869,6 +870,7 @@ const Slot = memo(function Slot(props: {
   const [known] = useState(() => props.known(row.key));
   return (
     <View
+      {...keyed(row.key)}
       style={[styles.row, { paddingBottom: after }]}
       onLayout={(event) =>
         props.onHeight(row.key, event.nativeEvent.layout.height)

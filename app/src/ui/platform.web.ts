@@ -135,6 +135,8 @@ export const cut = {
   },
 } as TextProps;
 
+export const spoken: TextProps = { accessibilityLiveRegion: "polite" };
+
 export const tabKeys = {
   onKeyDown(event: Key<HTMLElement>) {
     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[
@@ -204,10 +206,10 @@ export function useFirstFocus(
 // A row can have moved to another group of its list while it was covered.
 function drawn(node: HTMLElement) {
   const { testid } = node.dataset;
-  if (node.isConnected || !testid) return node;
-  const same = `[data-testid="${CSS.escape(testid)}"]`;
-  return document.querySelector<HTMLElement>(same) ?? node;
+  return node.isConnected || !testid ? node : (byId(testid) ?? node);
 }
+const byId = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-testid="${CSS.escape(id)}"]`);
 const focusable = "input, textarea, a[href], [tabindex='0']";
 export function useSurface(covered: boolean, above = false) {
   const node = useRef<HTMLElement>(null);
@@ -264,6 +266,15 @@ export function useHeir(leaves: boolean): ViewProps {
   return { ref: node } as unknown as ViewProps;
 }
 
+export function useHeirs(heirs: (id: string) => string[]) {
+  // The rows were drawn before their list.
+  useLayoutEffect(() => {
+    if (!removed || !unfocused()) return;
+    const next = heirs(removed).flatMap((id) => byId(id) ?? [])[0];
+    if (next) focus(next);
+  });
+}
+
 export const dialog = (title: string): ViewProps => ({
   role: "dialog",
   "aria-modal": true,
@@ -318,18 +329,3 @@ export const slide = {
   transitionDuration: "340ms",
   transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
 } as unknown as ViewStyle;
-
-export function useShortcut(key: string, run: () => boolean) {
-  const latest = useRef(run);
-  latest.current = run;
-  useEffect(() => {
-    const press = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.isComposing) return;
-      if (event.key.toLowerCase() === key && latest.current())
-        event.preventDefault();
-    };
-    // Before a field, as for Escape.
-    document.addEventListener("keydown", press, true);
-    return () => document.removeEventListener("keydown", press, true);
-  }, [key]);
-}

@@ -39,6 +39,10 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   reads it beside the snapshot. The terminal repeats its rules in
   `tui/src/live.rs`. Change `tests/fixtures/console-work.json` with either.
   Never store a record or put one into the state.
+- `keys.js` declares the keys of a browser: the letter, the name and when a
+  press counts. It also decides where the focus goes in the rows of
+  `transcript.js` and in the list of projects. Nobody else compares a key with a
+  letter. The list in `docs/guide/web.md` has the same rows.
 - Describe the state you read in `snapshot.js` and import its types. Keep one
   description for every module.
 - Draw icons from `icons.js` and replies from the tree of `markdown.js`. Pass

@@ -194,7 +194,8 @@ shows the newest draft of each conversation. Once you send or clear it, it's gon
 in every tab that only showed it. A text that you typed in another tab stays
 there. If you repeat an unconfirmed message in two tabs, the daemon runs it once.
 Signing out in one tab erases all of this in every tab, and so does a revoked
-or expired device. The language, the appearance and hidden panels stay.
+or expired device. The language, the appearance, hidden panels and the switch
+for [single keys](#keyboard-shortcuts) stay.
 
 Open **Settings → General** to see how this browser is signed in under
 **Connection**, and its device ID and expiration under **Remembered devices**.
@@ -318,7 +319,8 @@ settings.
 - **Usage** opens from the left panel and from the
   [bars in the header](#see-what-is-left) of the console.
 - **Settings** stores [browser preferences](configuration.md#browser-preferences).
-  Choose **General** for appearance, language and sign-out.
+  Choose **General** for appearance, language, the
+  [single keys](#keyboard-shortcuts) and sign-out.
   About shows daemon version and commit, links to the repository and
   opens the root LICENSE read during daemon startup.
 
@@ -364,6 +366,7 @@ console, at the right edge of a wide window. You read and write there as in
 the full view, and the console stays where it is.
 
 - Press **Close**, the area beside it, Escape or Back to return to the console.
+  In the message field Escape leaves the field first, and the next one closes.
   On a touch screen you can also swipe down on the heading.
 - **Open fully**, the arrow in the heading, gives the project the whole window.
   You stay at the same line, and your draft comes along. Go back for the
@@ -389,6 +392,79 @@ messages below. Press it once for the first of them and again for the end.
 
 A link, the inbox and the search still open the message you selected. The
 browser keeps these places itself and sends none of them to the daemon.
+
+## Keyboard shortcuts
+
+The letters are those of the terminal. Press `?` to see this list in the
+browser. A resting mouse shows the key of a button beside its name.
+
+| Key | What it does |
+| --- | --- |
+| `j` | Next message or project |
+| `k` | Previous message or project |
+| `z` | Fold or unfold the turn |
+| `Enter` | Open the marked message or card |
+| `i` | Write a message |
+| `n` | Inbox |
+| `u` | Usage |
+| `e` | List of projects |
+| `Ctrl+K` | Search |
+| `?` | Keyboard shortcuts |
+| `Escape` | Back to the messages |
+| `Ctrl+E` | Queue the message |
+| `Ctrl+X` | Interrupt with the message, or stop the task |
+| `Ctrl+Enter` | Send the answer to a question |
+
+The keys without Ctrl work while no text field has the focus, except for
+Escape. Command does the same as Ctrl for the search and for an answer. If a
+project is open above the console, the keys belong to the project. While a
+dialog or a question is open, only its own keys and buttons work.
+
+- `j` and `k` bring the beginning of a message to the upper edge and put a frame
+  around it. A folded turn is one step, and so is the card of a running task.
+  `k` also loads earlier messages. A message that you only pass stays unread.
+  A press with the mouse removes the frame.
+- Without a frame on the screen, `j`, `k` and `z` start at the upper edge.
+- Enter on a marked message of the console opens its project there. Enter on a
+  card inside a project opens the details. A message that is already in its
+  place opens nothing.
+- Escape in the message field returns to the marked message. The next Escape
+  closes the project above the console. With text selected in the field, or
+  with the single keys off, the first one closes it.
+- `e` opens the list of projects, also a hidden one, and puts the focus on the
+  open page. If a project is open above the console, it closes.
+- While a row of that list has a frame, `j` and `k` move through the list, from
+  the console to the settings. The arrow keys do the same there, also with the
+  single keys off. `i` goes to the message field. Escape closes the list on a
+  narrow window. Beside a conversation it goes back to the messages.
+- Enter opens the row, and the next key is for what has opened. On the row of
+  the open project it goes back to the messages. `e` leads to the list again.
+  After a project above the console, you are back on its row. With the single
+  keys off, the frame stays on the row.
+- If the marked row goes, for example because a task has ended, the frame moves
+  to another row of the same project, such as its answer in the inbox. Without
+  one it moves to the next row.
+
+**Settings → General → Single-key shortcuts** turns off every key without Ctrl.
+The browser remembers the choice, also after you sign out. Turn the keys off if
+something else needs the letters:
+
+- A screen reader in browse mode keeps single letters for its own commands, so
+  they do not reach Aeolus. They work in focus mode.
+- Voice control can type a word as single keys and set off several of them.
+- An extension with keys like those of vi usually takes a letter first. You can
+  also exclude the address of Aeolus in the extension.
+- Firefox can search the page as soon as you type. It then only gets the
+  letters that do nothing here. Its quick search with `/` and `'` still works.
+
+The letter counts, not the place of the key. With a layout that has no Latin
+letters, such as a Russian one, the letters and Ctrl+K do nothing until you
+change the layout. Enter, Escape and `?` still work. An input method keeps all
+keys while it composes text.
+
+On a phone or a tablet the setting appears once you press a key of an attached
+keyboard outside a text field. The [mobile app](mobile.md#send-a-message) has
+none of these keys.
 
 ## Watch the console work
 

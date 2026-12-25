@@ -172,8 +172,9 @@ or in a code block copies all of it. Links open in your browser.
 
 Each conversation keeps its own draft on the phone, even if the app ends or
 you sign out. Enter starts a new line. The button beside the text sends it, and
-so does Ctrl+Enter or Cmd+Enter of a hardware keyboard. The field is empty at
-once and the keyboard stays, so you can write the next message.
+so does Ctrl+Enter or Cmd+Enter of a hardware keyboard. The
+[other shortcuts](web.md#keyboard-shortcuts) exist only in a browser. The field
+is empty at once and the keyboard stays, so you can write the next message.
 
 Your message stands in the conversation with a note below it until the daemon
 has it:

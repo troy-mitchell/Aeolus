@@ -68,6 +68,8 @@ export const usePress = (
 ): Omit<PressableProps, "style"> => ({});
 /** A Text with fewer lines than its content shows all of it that way. */
 export const cut: TextProps = {};
+/** A screen reader says the text when it changes. */
+export const spoken: TextProps = {};
 /** Let the arrow keys choose between the tabs or radio buttons in this View. */
 export const tabKeys: ViewProps = {};
 /**
@@ -135,7 +137,11 @@ export const panel = (
 export const landmark = (_name: string): ViewProps => ({});
 /** Tells what a button opens or closes. */
 export const controls = (_side: Side, _open: boolean): ViewProps => ({});
+/**
+ * A row can leave its list while it has the focus. `heirs` names who may have
+ * it then, the best one first, unless the row was drawn again elsewhere. Mount
+ * where the list is drawn.
+ */
+export const useHeirs = (_heirs: (id: string) => string[]) => {};
 /** Lets the content follow a docked panel that slides. */
 export const slide: ViewStyle = {};
-/** Call `run` for Ctrl or Command and `key`, unless it returns false. */
-export const useShortcut = (_key: string, _run: () => boolean) => {};

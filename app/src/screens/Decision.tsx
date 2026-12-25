@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useState } from "react";
 import { View } from "react-native";
 import { decisionForm } from "../../../client/decision.js";
+import { submitKey } from "../keys";
 import { useActions } from "../session";
 import { AgentMark, Button, Field, Options, Sheet, Text, themed } from "../ui";
 import { Origin } from "./Origin";
@@ -61,6 +62,7 @@ export function Decision(props: {
       repaint();
     }
   }
+  const primary = form.actions.find((action) => action.primary);
   return (
     <Sheet
       title={form.title}
@@ -90,6 +92,7 @@ export function Decision(props: {
                 else drafts.remove(key);
                 repaint();
               }}
+              {...submitKey(() => primary && void answer(primary.key))}
             />
           )}
           <View style={styles.actions}>

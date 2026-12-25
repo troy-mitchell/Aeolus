@@ -69,11 +69,13 @@ import { date, excerpt, tr } from "./text.js";
  *   its room, so that nothing moves when it does.
  * @property {Action[]} actions
  *
- * @typedef {{ kind: "previous", key: string, text: string }} Previous An interrupted command.
+ * The rows that are no message name the turn that they stand `within`.
+ * @typedef {{ kind: "previous", key: string, within?: string | null, text: string }} Previous An interrupted command.
  *
  * @typedef {object} Progress The work of a turn: its card, or a line once it is over.
  * @property {"progress"} kind
  * @property {string} key
+ * @property {string | null} [within]
  * @property {Run} run
  * @property {Outcome} [outcome] Set once it is over.
  * @property {boolean} [previewAbove] Its public reply has a measurable row.
@@ -86,6 +88,7 @@ import { date, excerpt, tr } from "./text.js";
  *   place, and the card of a turn has its height.
  * @property {"work"} kind
  * @property {string} key
+ * @property {string | null} [within]
  * @property {string} id The exchange, which names its live turn.
  * @property {string} status That of the exchange, or "sending" or "behind".
  * @property {number} [at] When the message was sent.
@@ -265,10 +268,12 @@ function message(state, id, e, key) {
 
 /** @param {State} state @param {string} id @param {Row} e @param {string} key @returns {Message | Previous | Progress | Working} */
 function row(state, id, e, key) {
+  const within = e.turn;
   if (e.work)
     return {
       kind: "work",
       key,
+      within,
       id: e.work,
       status: e.stage ?? "",
       at: e.at,
@@ -284,13 +289,14 @@ function row(state, id, e, key) {
       superseded ? tr("Superseded") : tr("Interrupted"),
       duration(elapsed),
     ].join(" · ");
-    return { kind: "previous", key, text };
+    return { kind: "previous", key, within, text };
   }
   if (!e.progress) return message(state, id, e, key);
   const run = e.progress;
   return {
     kind: "progress",
     key,
+    within,
     run,
     outcome: finished(run) ? outcome(state, run) : undefined,
     stands: e.stands,
@@ -403,6 +409,7 @@ function withPreview(state, id, item) {
     id: p.readId,
     run: run.id,
     subject: run.subject,
+    turn: item.within,
     preview: true,
     text: p.text,
     at: p.at,

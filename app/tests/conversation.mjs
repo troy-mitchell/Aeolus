@@ -714,6 +714,9 @@ const cases = {
     assert.equal(await edge(), x);
     await button.click();
     assert.equal(await edge(), x);
+    // The list holds the pressed row until it has landed. Only then does it
+    // follow what comes next.
+    await item("latest").waitFor({ state: "detached" });
     assert(x - (await ui.list.boundingBox()).x < 24, "left " + x);
     ok("the mark of a turn does not move");
 
