@@ -1,5 +1,10 @@
-import { memo, useState, type ReactNode } from "react";
-import { PixelRatio, ScrollView, View } from "react-native";
+import { memo, useRef, useState, type ReactNode } from "react";
+import {
+  PixelRatio,
+  ScrollView,
+  View,
+  type ScrollViewProps,
+} from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { lexer } from "marked";
 import {
@@ -12,7 +17,7 @@ import {
 import { tr } from "../../../client/text.js";
 import { IconButton } from "./Button";
 import { Icon } from "./Icon";
-import { link, mono, unwrapped } from "./platform";
+import { greedy, link, mono, unwrapped } from "./platform";
 import { radius } from "./sizes";
 import { Span, Text } from "./Text";
 import { themed, type Tone } from "./theme";
@@ -215,19 +220,38 @@ function BlockView({ node, tone }: { node: Block; tone?: Tone }) {
   }
 }
 
+/** Scrolls sideways if the content is wider than its room. */
+function Sideways(props: ScrollViewProps) {
+  const [wide, setWide] = useState(false);
+  const size = useRef({ room: 0, content: 0 }).current;
+  const measure = () => setWide(size.content > size.room + 1);
+  return (
+    <ScrollView
+      {...props}
+      horizontal
+      // Otherwise the swipe that opens a side panel would end here.
+      scrollEnabled={wide || !greedy}
+      onLayout={({ nativeEvent }) => {
+        size.room = nativeEvent.layout.width;
+        measure();
+      }}
+      onContentSizeChange={(width) => {
+        size.content = width;
+        measure();
+      }}
+    />
+  );
+}
+
 function Code({ text }: { text: string }) {
   const styles = useStyles();
   return (
     <View style={[styles.frame, styles.soft]}>
-      <ScrollView
-        horizontal
-        style={styles.content}
-        contentContainerStyle={styles.lines}
-      >
+      <Sideways style={styles.content} contentContainerStyle={styles.lines}>
         <Text selectable style={[styles.code, unwrapped]}>
           {text}
         </Text>
-      </ScrollView>
+      </Sideways>
       <CopyButton text={text} />
     </View>
   );
@@ -247,7 +271,7 @@ function Table({ rows }: { rows: Node[][][] }) {
   });
   return (
     <View style={styles.frame}>
-      <ScrollView horizontal contentContainerStyle={styles.table}>
+      <Sideways contentContainerStyle={styles.table}>
         <View style={styles.rows}>
           {rows.map((row, i) => (
             <View
@@ -278,7 +302,7 @@ function Table({ rows }: { rows: Node[][][] }) {
             </View>
           ))}
         </View>
-      </ScrollView>
+      </Sideways>
     </View>
   );
 }

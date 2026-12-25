@@ -118,8 +118,9 @@ A header holds the project drawer on the left and activity on the right. The
 name of a project between them opens its settings. While the left panel is a
 drawer, a project, the inbox and the settings have an arrow back in its place.
 Dialogs are sheets, and the composer stays above the keyboard. A swipe from
-the edge opens a drawer and a swipe back closes it. A swipe down closes a
-sheet. From 800 points of width a sheet is a dialog, and the actions open below
+the edge opens a drawer and a swipe back closes it. A table or code that fits
+on the screen leaves the swipe to the drawer, and wider code scrolls instead. A
+swipe down closes a sheet. From 800 points of width a sheet is a dialog, and the actions open below
 their button. The left panel stays open from 800 points of width and
 the right one from 1110. Render untrusted Markdown as native text nodes. Open
 only `http` and `https` links, in the system browser.

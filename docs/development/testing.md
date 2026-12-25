@@ -593,8 +593,9 @@ Tailscale connection.
 `app/tests/conversation-emulator.mjs` takes the same arguments. It repeats
 the conversation scenario with the native scroll view, the keyboard, the back
 action, larger text and the dark mode. It returns to a line after the process
-has ended and stays at it when the phone turns. The `sending` case holds a
-message back and requires the empty field, the keyboard and an unmoved row. The
+has ended and stays at it when the phone turns. The `swiping` case opens the
+projects from the edge, also above a table. The `sending` case holds a message
+back and requires the empty field, the keyboard and an unmoved row. The
 `floating` case opens a project above the console, lets a draft grow above the
 keyboard, and closes it with the back action and a swipe. The `liveReading` case
 in both conversation scripts holds a native client open after its public reply.

@@ -54,6 +54,7 @@ function nodes() {
       id: node["resource-id"],
       text: node.text.replaceAll("&#10;", "\n"),
       label: node["content-desc"],
+      sideways: node.class.endsWith("HorizontalScrollView") && node.scrollable,
       left,
       right,
       top,
@@ -122,15 +123,17 @@ async function fling() {
   await wait(250);
 }
 /** A line of text well inside the list, which no edge cuts. */
-function reading() {
+function reading(from, to) {
   const list = nodes();
   const { top, bottom } = list.find((n) => n.id === "entries");
   const room = (bottom - top) / 4;
+  from ??= top + room;
+  to ??= bottom - room;
   const line = list.find(
     (n) =>
       n.text &&
-      n.top > top + room &&
-      n.bottom < bottom - room &&
+      n.top > from &&
+      n.bottom < to &&
       list.filter((other) => other.text === n.text).length === 1,
   );
   assert(line, "No text to follow");
@@ -208,15 +211,17 @@ if (linked) {
   data.entries(...turn("reads", "old", "An older request", reply("old", 6)));
 }
 const add = (id, text) => data.entries(turn("notes", id, "", text)[1]);
+/** Swipe in from the left. The outermost part is Android's own way back. */
+const swipeIn = (y) => {
+  const [from, to] = [50, 300].map((n) => Math.round(n * density));
+  shell("input", "swipe", from, y, to, y, 200);
+};
 /** The list of projects. Only the console has a button for it. */
 const drawer = async () => {
-  const { id } = await find("header", (n) => /^(projects|back)$/.test(n.id));
-  if (id === "projects") await tap(id);
-  else {
-    // Android's own back gesture takes the outermost part of the edge.
-    const [from, to, y] = [50, 300, 400].map((n) => Math.round(n * density));
-    shell("input", "swipe", from, y, to, y, 200);
-  }
+  const head = await find("header", (n) => /^(projects|back)$/.test(n.id));
+  // Code that is wider than the screen keeps a swipe to itself.
+  if (head.id === "projects") press(head);
+  else swipeIn(head.y);
   await byId("panel-left");
   await wait(500);
 };
@@ -335,6 +340,39 @@ const cases = {
     await still("earlier messages", line, () => press(earlier));
     capture("earlier");
     ok("earlier messages appear above the text");
+  },
+
+  async swiping() {
+    await project("notes");
+    await toEnd();
+    const inside = (check) => {
+      const list = nodes();
+      const { top, bottom } = list.find((n) => n.id === "entries");
+      return list.find((n) => check(n) && n.top > top && n.bottom < bottom);
+    };
+    const visible = (label, check) =>
+      until(label, async () => {
+        const found = inside(check);
+        if (!found) await drag(200);
+        return found;
+      });
+    const row = await visible("a table", (n) => n.text === "Duplicates");
+    swipeIn(row.y);
+    await byId("panel-left");
+    await wait(500);
+    back();
+    await gone("drawer", (n) => n.id === "panel-left");
+    assert(
+      inside((n) => n.text === "Duplicates"),
+      "The text has moved",
+    );
+    // Longer lines of code still move.
+    const code = await visible("code", (n) => n.text.startsWith("for (const "));
+    const box = nodes().findLast(
+      (n) => n.sideways && n.top <= code.top && n.bottom >= code.bottom,
+    );
+    assert.equal(box?.sideways, "true", "The code does not scroll");
+    ok("a swipe from the edge opens the projects, also from a table");
   },
 
   async remembering() {
@@ -511,6 +549,8 @@ const cases = {
   async floating() {
     await home();
     await toEnd();
+    // A place just above the end counts as the end, and a keyboard leads there.
+    await drag(-200);
     const row = nodes().findLast((n) => n.id.startsWith("fold-"));
     const of = (id) =>
       until(id + " above the console", () =>
@@ -753,9 +793,7 @@ const cases = {
     await drag(400);
     await drag(400);
     // Follow a line in the upper half, which the keyboard does not cover.
-    let line = nodes().find(
-      (n) => n.text && n.top > (330 * density) / 2 && n.bottom < 330 * density,
-    );
+    let line = reading(165 * density, 330 * density);
     await still("the keyboard", line, async () => {
       await tap("draft");
       await until("the keyboard", keyboard);
