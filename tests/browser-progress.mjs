@@ -26,7 +26,7 @@ function example(time) {
     slot: 2,
     status: "running",
     step: "read",
-    progress: { text: "<script>hidden</script>", at: time },
+    progress: { text: "Reading <linux/gpio.h> && <b>irq[0]</b>", at: time },
     summary: { text: "hidden", at: time + 600000 },
   };
   const run = {
@@ -258,8 +258,11 @@ async function attempts(browser, listen, width) {
   assert((await top(line(d, update))) < (await top(child(1))));
   assert.match(await child(1).innerText(), /Inspecting the build/);
   assert.doesNotMatch(await child(1).innerText(), /cargo/);
-  // Neither markup nor a caption from the future is shown.
-  assert.match(await child(2).innerText(), /Reading/);
+  // Code is text and never markup. A caption from the future is not shown.
+  assert.match(
+    await child(2).innerText(),
+    /Reading <linux\/gpio\.h> && <b>irq\[0\]<\/b>/,
+  );
   assert.doesNotMatch(await d.innerText(), /hidden/);
   const focus = await page.evaluateHandle(() => document.activeElement);
   const focused = async () =>
@@ -294,7 +297,7 @@ async function attempts(browser, listen, width) {
     assert.equal(await place.getByText(/tokens$/).count(), 2);
     assert.equal(await place.getByText(/Unconfirmed/).count(), 0);
   }
-  const unsafe = { ...earlier, title: "<script>hidden</script>" };
+  const unsafe = { ...earlier, title: "hidden\u202e" };
   show(recovered([unsafe], true));
   await line(brief, "More subagents not shown").waitFor();
   assert.equal(await brief.getByText(/Subagents \d|Running \d/).count(), 0);

@@ -71,7 +71,7 @@ export function plain(value, limit) {
     value.length > 2 * limit ||
     Array.from(value).length > limit ||
     !value.trim() ||
-    /[\p{Cc}\p{Cf}\p{Cs}<>{}\u2028\u2029]/u.test(value)
+    /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(value)
   )
     return;
   return value;

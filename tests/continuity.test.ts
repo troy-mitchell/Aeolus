@@ -601,7 +601,7 @@ test("a large review uses the job records and leaves room for the current answer
     db,
     child,
     "completed",
-    "z".repeat(8500) + " token=fixture-pass final outcome",
+    "z".repeat(8500) + " API_TOKEN=fixture-pass final outcome",
   );
   collect(db, child);
   const ready = db.run(r.id);
@@ -757,7 +757,7 @@ test("an oversized interruption keeps recovery instructions and readable evidenc
   });
   child.interruption = interruption(child, {
     error: "timeout",
-    report: "x".repeat(9000) + " token=fixture-pass final partial result",
+    report: "x".repeat(9000) + " API_TOKEN=fixture-pass final partial result",
     workspace: s.key,
     unconfirmed: true,
     resumable: false,
@@ -803,7 +803,7 @@ test("history search pages evidence by intent and literal keyword without granti
       source: kind,
       kind,
       origin: kind === "answer" ? "user" : "author",
-      text: kind + " 进度 100%_done password=secret",
+      text: kind + " 进度 100%_done DB_PASSWORD=secret",
       outcome:
         kind === "correction"
           ? "rejected"

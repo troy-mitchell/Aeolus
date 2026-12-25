@@ -1,3 +1,5 @@
+import { redact } from "./redact.ts";
+
 // Only user-visible statements and operation metadata cross the worker boundary.
 export type Observation = {
   source: string;
@@ -34,21 +36,10 @@ export type Work = {
 };
 
 export function excerpt(text: string, limit = 4096) {
-  const clean = text
-    .replace(
-      /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-      "[redacted]",
-    )
-    .replace(
-      /\b(?:bearer\s+|(?:[\w-]{0,64}(?:token|secret|password|api[_-]?key)|authorization)["']?\s*[:=]\s*["']?)(?:bearer\s+)?[^\s"',;]+/gi,
-      "[redacted]",
-    )
-    .replace(
-      /\b(?:sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|github_pat_[\w-]+)\b/g,
-      "[redacted]",
-    )
-    .replace(/(https?:\/\/)[^\s/]+@/gi, "$1[redacted]@")
-    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+  const shown = redact(text);
+  const plain = shown.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+  // Without its control characters a text can read differently.
+  const clean = plain === shown ? shown : redact(plain);
   return clean.length <= limit ? clean : clean.slice(0, limit) + " [excerpt]";
 }
 

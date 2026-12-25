@@ -9,10 +9,15 @@ implementations. Keep the contract usable without starting a client.
 - Document units and the difference between streaming evidence and terminal results.
 - Check producers, consumers, fixtures and persisted records together.
 - Keep client command lines and provider-specific parsing inside adapters.
+- Mask credentials only in `redact.ts`. It follows a pinned commit of another
+  project. Compare a change with that source, mark a difference with "Unlike
+  Hermes" and keep `redact.LICENSE` and the commit in both files current.
+- Add every new shape to `tests/redact-cases.ts`, with a text beside it that
+  looks similar and has to stay unchanged.
 
 ## Verification
 
-Run `pnpm typecheck` and `node --test tests/contracts.test.ts`.
+Run `pnpm typecheck` and `node --test tests/contracts.test.ts tests/redact.test.ts`.
 Exercise the affected adapter and consumer suites too. Include an older
 record and a client that omits optional fields.
 

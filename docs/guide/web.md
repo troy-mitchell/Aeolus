@@ -325,9 +325,11 @@ overlap. A gap hides the latest response counters.
 
 Tap the architect header to follow public progress updates, plan steps,
 client-provided reasoning summaries and tool calls. Events use local time
-and appear in the order received. Updates can name relative files,
-branches, functions and options. `…` marks text that was withheld, such
-as a command or an absolute path. The dialog follows this attempt until
+and appear in the order received. Updates show names, paths, addresses and
+commands as the client wrote them. `***` stands for a credential and `…` for
+text beyond the length limit. Aeolus masks the known shapes of credentials
+only. One without such a shape, for example a password as a plain word in a
+sentence, can appear. The dialog follows this attempt until
 it closes. If the attempt changes, open the new card. A **Subagent call**
 records a tool invocation. Numbered child events track the helper itself.
 A child can finish while others run. A later architect update or tool

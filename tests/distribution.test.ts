@@ -139,6 +139,53 @@ test("archives retain the matching native helpers and reject foreign ELF files",
   }
 });
 
+test("the archive carries the license of adopted source and refuses to miss it", async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "ae notice-"));
+  const archive = join(tmp, "archive");
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  mkdirSync(join(archive, "notices"), { recursive: true });
+  const [crates, bundled] = ["crates.json", "bundled.json"].map((name) =>
+    join(tmp, name),
+  );
+  writeFileSync(crates, JSON.stringify({ packages: [] }));
+  writeFileSync(bundled, "[]");
+  writeFileSync(
+    join(archive, "build-info.json"),
+    JSON.stringify({
+      target: "linux-x86_64",
+      component: "aeolus",
+      commit: "a".repeat(40),
+    }),
+  );
+  const list = () =>
+    exec("python3", ["scripts/distribution/tree.py", archive, crates, bundled]);
+  // Copy what the build copies, line by line.
+  const build = readFileSync("scripts/distribution/build.sh", "utf8");
+  const copies = [
+    ...build.matchAll(/install -m644 (\S+LICENSE) "\$dst\/(notices\/\S+)"/g),
+  ];
+  assert.deepEqual(
+    copies.map(([, , to]) => to),
+    ["notices/markdown.LICENSE", "notices/redact.LICENSE"],
+  );
+  for (const [, from, to] of copies) {
+    await assert.rejects(list(), (error: { stderr: string }) =>
+      error.stderr.includes("Missing license: " + to),
+    );
+    copyFileSync(from, join(archive, to));
+  }
+  const files = (await list()).stdout.split("\0");
+  const notices = readFileSync(join(archive, "THIRD-PARTY-NOTICES"), "utf8");
+  for (const [, , to] of copies) {
+    assert.ok(files.includes(to));
+    assert.ok(notices.split("\n").some((line) => line.endsWith(": " + to)));
+  }
+  assert.match(
+    readFileSync(join(archive, "notices/redact.LICENSE"), "utf8"),
+    /hermes-agent\nCommit: [\da-f]{40}\n[^]*Copyright \(c\) 2025 Nous Research\n\nPermission is hereby granted[^]*AS IS/,
+  );
+});
+
 test("entry points follow the parent module, including paths with spaces", () => {
   assert.equal(packaged, false);
   assert.equal(nodeCommand, process.execPath);

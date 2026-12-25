@@ -28,14 +28,14 @@ test("provisional titles cannot leak credentials or add lines to a confirmation"
       exchangeId,
       newTopic: {
         title: text.startsWith("Start")
-          ? "Review\ntoken=sample\u202E end"
+          ? "Review\npassword=sample\u202E end"
           : "\u202E",
         cwd: project,
       },
     }),
   );
   const first = await f.ask("Start in " + project);
-  assert.equal(f.db.subject(first.subject!).title, "Review [redacted] end");
+  assert.equal(f.db.subject(first.subject!).title, "Review password=*** end");
   const empty = await f.ask("Open " + project);
   assert.equal(f.db.subject(empty.subject!).title, "New conversation");
 });
@@ -51,7 +51,7 @@ test("automatic naming samples one goal and result without blocking dispatch or 
     });
   });
   const first = await f.ask(
-    "Inspect " + project + " token=test-secret " + "r".repeat(800),
+    "Inspect " + project + " API_TOKEN=test-secret " + "r".repeat(800),
   );
   const s = f.db.subject(first.subject!);
   assert.equal(s.naming, "awaiting");
@@ -231,7 +231,7 @@ test("a failed or interrupted automatic title never starts a retry or a historic
     " title",
     "a".repeat(81),
     "two\nlines",
-    "token=sample",
+    "password=sample",
     "a\u202Eb",
   ])
     assert(!validTitle(bad));

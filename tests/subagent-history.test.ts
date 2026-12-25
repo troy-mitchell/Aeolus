@@ -262,7 +262,8 @@ test("only a verified native project and session can supply the previous public 
   assert.equal(read("../escape"), undefined);
   assert.equal(read("missing"), undefined);
   assert.equal(restoredTitles(cwd, "../other")("native-a"), undefined);
-  label("unsafe", "/private/task");
+  // Nothing is left of a title that is only a credential.
+  label("unsafe", "ghp_" + "aB3dE5fG7h".repeat(3));
   label("large", "x".repeat(9000));
   writeFileSync(file("partial"), "{");
   symlinkSync(file("native-a"), file("alias"));

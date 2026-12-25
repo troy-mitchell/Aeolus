@@ -215,3 +215,4 @@ See the [supervision contract](docs/specs/15-execution-supervision.md).
 
 Aeolus is licensed under the [GNU Affero General Public License v3.0 only](LICENSE).
 The Markdown renderer retains its [MIT license](tui/src/markdown/LICENSE).
+The rules that mask credentials follow Hermes Agent under its [MIT license](src/contracts/redact.LICENSE).

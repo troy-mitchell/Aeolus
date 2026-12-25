@@ -8,14 +8,25 @@ import {
   summary,
   type ActivityRecord,
 } from "../src/contracts/activity.ts";
-import { displayNote, validNote } from "../src/contracts/progress.ts";
-import { excerpt } from "../src/contracts/work.ts";
+// @ts-expect-error Daemon tests do not check the types of the client.
+import { emphasis, plainText } from "../client/markdown.js";
+// @ts-expect-error
+import { milestone } from "../client/progress.js";
+import { displayNote, readNote } from "../src/contracts/progress.ts";
+import { mask, redact } from "../src/contracts/redact.ts";
 import { apply, track } from "../src/modules/supervision/activity.ts";
 import { activityWriter } from "../src/modules/supervision/writer.ts";
 import { nativeAgents } from "../src/modules/architects/subagents.ts";
 import { setup } from "./fixture.ts";
+import {
+  development,
+  harmless,
+  labelled,
+  places,
+  tokens,
+} from "./redact-cases.ts";
 
-test("progress accepts only bounded plain public fields and canonical operations", () => {
+test("a note has a known kind, one line and a bounded length", () => {
   const parse = (note: unknown, kind = "architect.note") =>
     parseActivity(JSON.stringify({ v: 1, at: 10, seq: 1, kind, note }));
   for (const text of [
@@ -24,21 +35,21 @@ test("progress accepts only bounded plain public fields and canonical operations
     "raw \x1b[32m",
     "bad\u202e",
     "bad\ud800",
-    "see ../src/input",
-    "use /tmp/file",
-    "git fetch https://example.com",
-    "TOKEN=abcd",
-    "Bearer xyz",
-    "hello --password secret",
-    '{"report":"opaque"}',
-    "dev@example.com",
-    "<tag>",
-    "`git status`",
-    "abc".repeat(5000),
-  ]) {
-    assert.equal(displayNote("progress", text), undefined);
+    "two\nlines",
+    "two\u2028lines",
+    "x".repeat(201),
+  ])
     assert.equal(parse({ kind: "summary", text }), undefined);
-  }
+  for (const text of [
+    "",
+    " ",
+    "\u202e",
+    "…",
+    "***",
+    "`***`, ***",
+    "x".repeat(8193),
+  ])
+    assert.equal(displayNote("progress", text), undefined);
   for (const note of [
     null,
     undefined,
@@ -50,7 +61,8 @@ test("progress accepts only bounded plain public fields and canonical operations
     { kind: "progress", text: 1 },
     { kind: "title", text: "title" },
     { kind: "action", text: "git diff" },
-    { kind: "action", slot: 1, text: "git diff hidden" },
+    { kind: "action", slot: 1, text: "git diff\nhidden" },
+    { kind: "action", slot: 1, text: "x".repeat(121) },
     { kind: "plan", slot: 1, text: "child" },
     ...[null, 0, 65, 1.5, "3"].map((slot) => ({
       kind: "title",
@@ -60,26 +72,13 @@ test("progress accepts only bounded plain public fields and canonical operations
   ])
     assert(!parse(note));
   assert(!parse({ kind: "progress", text: "update" }, "message.completed"));
-  // A relative name is useful in public prose. Its absolute location is not.
-  assert.deepEqual(displayNote("progress", "Reviewing `private-path` now", 1), {
-    kind: "progress",
+  const command = displayNote("action", "git diff src/*.ts\nprivate", 1);
+  assert.deepEqual(command, {
+    kind: "action",
     slot: 1,
-    text: "Reviewing private-path now",
+    text: "git diff src/*.ts …",
   });
-  assert.deepEqual(
-    displayNote("progress", "Reviewing `/private/path` now", 1),
-    {
-      kind: "progress",
-      slot: 1,
-      text: "Reviewing … now",
-    },
-  );
-  assert.equal(displayNote("progress", "Review ```secret```"), undefined);
-  assert.equal(displayNote("progress", "Review `unclosed"), undefined);
-  assert.equal(displayNote("progress", "`x=data` `more data`"), undefined);
-  const command = displayNote("action", "git diff private-file", 1);
-  assert.deepEqual(command, { kind: "action", slot: 1, text: "git diff …" });
-  assert(parse(command));
+  assert.deepEqual(parse(command)?.note, command);
   for (const [kind, slot, limit] of [
     ["title", 64, 80],
     ["summary", 2, 120],
@@ -88,246 +87,124 @@ test("progress accepts only bounded plain public fields and canonical operations
     const note = displayNote(kind, "🧭".repeat(400), slot)!;
     assert.equal([...note.text].length, limit);
     assert(note.text.endsWith("…"));
-    assert(validNote(note) && parse(note));
+    assert.deepEqual(parse(note)?.note, note);
     assert(!parse({ ...note, text: note.text + "x" }));
   }
 });
 
 const line = (text: string, slot?: number) => {
   const note = displayNote("progress", text, slot);
-  // Every published line must survive the daemon's check unchanged.
-  if (note) assert(validNote(note), JSON.stringify([text, note.text]));
+  // The daemon reads every published line back without a change.
+  if (note) assert.deepEqual(readNote(note), note, JSON.stringify(text));
   return note?.text;
 };
+// What a person sees in the terminal, the browser and the app.
+const seen = (text: string) => plainText(emphasis(line(text) ?? ""));
+const bare = (text: string) => text.replaceAll("\x60", "");
 
-test("public updates name files, branches, functions and options", () => {
+test("public updates show development text as it is", () => {
+  for (const text of [...development, ...harmless]) {
+    // Without its backticks, the word after this header reads as its value.
+    if (text.startsWith("Send the `Authorization: Bearer`")) continue;
+    assert.equal(seen(text), bare(text));
+    const stars = text.match(/\*+/g) ?? [];
+    if (stars.length < 2) assert.equal(line(text), bare(text));
+  }
   for (const name of [
-    "ui/",
-    "web/app.js",
-    "./web/app.js",
-    "src/core/db.ts:12",
-    "src/core/db.ts:12:5",
-    ".github/workflows/ci.yml",
-    "tests/architect-progress.test.ts",
+    "spacemit,bifurcation-gpios",
+    "pcie@ca400000",
+    "&pcie0",
+    "#gpio-cells",
+    "CONFIG_PCIE_SPACEMIT=y",
+    "0xd4280000",
+    "dev->bus->number",
+    "struct pci_dev *pdev",
+    "<linux/gpio.h>",
+    "/var/log/dmesg",
+    "/dev/ttyUSB0",
+    "~/linux/arch/riscv",
+    "../out/riscv",
+    "https://docs.kernel.org/PCI/index.html",
+    "developer@example.org",
+    "make -j32 ARCH=riscv",
+    "dmesg | grep pcie",
+    "1da177e4c3f41524e886b7f1b8a0c1fc7321cac2",
+    "foo(a, b)",
+    "irq[0]",
+    "Vec<u32>",
+    "a && b",
+    "{status: 1}",
+    "web/app.js:12:5",
     "docs/指南.md",
-    "docs/指南/web.md",
     "feature/web-device-access",
-    "Android/iOS",
-    "and/or",
-    "读/写",
-    "3/4",
-    "Vue.js/React",
-    "observe()",
-    "Store.put",
-    "Store.put()",
-    "r.inputClosed",
-    "process.env",
-    "package.json",
-    ".gitignore",
-    "01-intro.md",
-    "--json",
     "--no-verify",
-    "v0.1.6",
-    "0.1.6-rc.1",
-    "b177c06",
-    "a1b2c3d4e5f6",
-    "ab/" + "xyz/".repeat(19) + "a",
+    "Store.put()",
+    ".gitignore",
   ]) {
-    assert.equal(line("Check `" + name + "` now"), "Check " + name + " now");
-    // Chinese text often leaves no space around a name.
-    assert.equal(line("修改`" + name + "`，继续"), "修改" + name + "，继续");
-    assert.equal(line("Check " + name + " now"), "Check " + name + " now");
-    assert.equal(line("Check " + name + "."), "Check " + name + ".");
+    for (const code of ["`" + name + "`", "``" + name + "``", name]) {
+      assert.equal(line(`Check ${code} now`), `Check ${name} now`);
+      // Chinese text often leaves no space around a name.
+      assert.equal(line(`修改${code}，继续`), `修改${name}，继续`);
+    }
+    // A longer line pairs its stars, so code keeps them behind an escape.
+    assert.equal(
+      seen(`**Two** of \`${name}\`, \`${name}\` and \`a * b\``),
+      `Two of ${name}, ${name} and a * b`,
+    );
   }
-  for (const [text, shown] of [
-    ["以及 `ui/` 目录", "以及 ui/ 目录"],
-    [
-      "修改 `observe()` 和 `feature/web-device-access`",
-      "修改 observe() 和 feature/web-device-access",
-    ],
-    ["接着看 web/app.js 的已读逻辑。", "接着看 web/app.js 的已读逻辑。"],
-    ["支持 Android/iOS 两端。", "支持 Android/iOS 两端。"],
-    ["加上 --json 参数。", "加上 --json 参数。"],
-    ["加上 -s 参数", "加上 -s 参数"],
-    ["加上 `-s` 和 `--json` 参数", "加上 -s 和 --json 参数"],
-    ["use --json and web/app.js", "use --json and web/app.js"],
-    // Without backticks "-s and" would read as an option with its value.
-    ["`-s` and `--json`", "… and --json"],
-    ["Use `--json` v2", "Use … v2"],
-    // A secret label only covers the span directly after it.
-    ["修改 token 校验 `verify` 的实现", "修改 token 校验 verify 的实现"],
-    ["The token `src/token.ts` reads", "The token src/token.ts reads"],
-    ["密码由 `check()` 校验", "密码由 check() 校验"],
-    ["密码 `check()` 校验", "密码 check() 校验"],
-    ["先改web/app.js和src/db.ts。", "先改web/app.js和src/db.ts。"],
-    [
-      "Move `put()` from `src/db.ts` with `git mv a b` to `/srv/x`",
-      "Move put() from src/db.ts with … to …",
-    ],
-    [
-      "Compare `read`/`write` (see web/a.js).",
-      "Compare read/write (see web/a.js).",
-    ],
-    ["`tool`", "tool"],
+  for (const code of [
+    "ops[i](dev)",
+    "a ~~ b ~~ c",
+    "\\*x\\* \\[y\\]",
+    "**argv",
   ])
-    assert.equal(line(text), shown);
+    assert.equal(seen(`Read \`${code}\` **now**`), `Read ${code} now`);
 });
 
-test("public updates withhold commands, locations, hosts, values and credentials", () => {
-  // Outside inline code some samples are several words or ordinary prose.
-  const spans = [
-    "git status",
-    " tool ",
-    "db.ts:12",
-    "localhost:3000",
-    "10.0.0.1",
-    "example.com",
-    "@types/node",
-    "MODE=fast",
-    "'x'",
-    '"x"',
-    "$HOME",
-    "a?b",
-    "src/*.ts",
-    "<tag>",
-    "{x}",
-    "a\u200bb",
-    "\x1b[31mred",
-    ".env",
-    ".env.local",
-    "id_rsa",
-    "id_ed25519.pub",
-    "server.pem",
-    "server.key",
-    "x.token",
-    "credentials.json",
-    ".credentials.json",
-    "secrets.yml",
-    "-phunter2",
-    "--password",
-    "--api-key",
-    "etc／passwd",
-    "etc∕passwd",
-    "etc⁄passwd",
-    "%2e%2e",
-    "ABCDEFGH1JKLMNOP",
-    "key-AbC1dEf2GhI3jKl4MnO5",
-    "a1b2c3d4e5f60",
-    "文档/a/b.md",
-    "ab/" + "x".repeat(39) + "." + "y".repeat(38),
-  ];
-  // Outside inline code only the unsafe word is replaced.
-  const words = [
-    "a/../b",
-    "a/..",
-    "..a/../../b",
-    "$HOME/x/y",
-    "%2e%2e/x",
-    "a//b/c",
-    "a\\b",
-    "a/b?q=1",
-    "config/.env",
-    "config/.env.local",
-    ".ssh/id_rsa",
-    "tls/server.key",
-    "tls/server.pem:3",
-    "config/credentials.json",
-    "deploy/secrets/x",
-    "github.com/team/repo",
-    "git.example/team/repo",
-    "10.0.0.0/8",
-    "host:22/x/y",
-    "node_modules/@types/node",
-    "-I/usr/include",
-    "--out=dist/x",
-    "runs/a1b2c3d4e5f6a7b8",
-    "AbCdEfGhIjKl/1MnOpQrStUv/WxYzAbCdEf",
-    "ab/" + "xyz/".repeat(19) + "ab",
-  ];
-  // These still hide the whole line outside inline code.
-  const lines = [
-    "/x",
-    "/etc/passwd",
-    "~/x",
-    "~user/x",
-    "../x",
-    "../../etc/passwd",
-    "C:\\x",
-    "\\\\host\\share",
-    "https://x.example/a",
-    "file:///etc/passwd",
-    "www.example.com",
-    "dev@example.com",
-    "token/ghp_abcdefgh1234",
-    "sk-abcdefgh1234",
-    "x".repeat(32),
-    "x/" + "a-".repeat(16),
-    "--password",
-    "--auth-token",
-  ];
-  assert.equal(line("A " + "`" + "x".repeat(81) + "` b"), "A … b");
-  for (const value of [...spans, ...words, ...lines]) {
-    assert.equal(line("Check `" + value + "` now"), "Check … now", value);
-    assert.equal(line("修改`" + value + "`的内容"), "修改…的内容", value);
-    assert.equal(line("`" + value + "`"), undefined, value);
-  }
-  for (const value of words) {
-    assert.equal(line("Check " + value + " now"), "Check … now", value);
-    assert.equal(line("Check " + value + ", now"), "Check …, now", value);
-    assert.equal(line(value), undefined, value);
-  }
-  for (const value of lines)
-    assert.equal(line("Check " + value + " now"), undefined, value);
-  for (const text of [
-    // Other scripts and punctuation end a word. The path stays absolute.
-    "看/etc/passwd的内容",
-    "见（/home/user/x）。",
-    "打开~/x/y吧",
-    "`echo x`/etc/passwd",
-    // Joining names must not create an address or a secret.
-    "`https`://`x.example`",
-    "`sk`-`abcdefgh1234`",
-    "`token`: abcdefgh",
-    "`src`/ and `x`@`y`",
-    // A quoted value belongs to the option before it.
-    'git commit -m "a private message"',
-    'Run --title="a private title"',
-    "hello --password secret",
-  ])
-    assert.equal(line(text), undefined, text);
-});
-
-test("public updates withhold values next to a secret label or an option", () => {
-  for (const label of [
-    ..."password passwd passphrase passcode secret token credential".split(" "),
-    ..."credentials 密码 口令 令牌 密钥 凭据 凭证 验证码".split(" "),
-    ...["API key", "access key", "private_key", "accessToken"],
-  ])
-    for (const joint of ["", " ", " is ", " was “", "是 ", " 为", "叫：", ", "])
+test("public updates mask credentials and keep the text around them", () => {
+  for (const token of tokens)
+    for (const [name, write] of places) {
+      if (name === "in a link" && token.startsWith("1//")) continue;
+      const shown = bare(write(mask).replace(`**${mask}**`, mask));
       assert.equal(
-        line("Use " + label + joint + "`hunter2` now"),
-        "Use " + label + joint + "… now",
+        line(write(token)),
+        name === "alone" ? undefined : shown,
+        `${token} ${name}`,
       );
+      // Two of them do not read as emphasis.
+      if (name === "in a code span")
+        assert.equal(
+          seen(write(token) + ", " + write(token)),
+          shown + ", " + shown,
+        );
+    }
+  for (const [text, shown] of labelled) {
+    const flat = shown.replace(/\s+/g, " ").trim();
+    // A code block or a code span is one line of the message.
+    for (const [write, want] of [
+      [text, flat],
+      ["先运行 `" + text + "`，再看", "先运行 " + flat + "，再看"],
+      ["Then:\n```sh\n" + text + "\n```\ndone", "Then: " + flat + " done"],
+    ])
+      assert.equal(line(write), want === mask ? undefined : want);
+  }
   for (const [text, shown] of [
-    ["密码是 `hunter2`", "密码是 …"],
-    ["密码 `hunter2`", "密码 …"],
-    ["密码：`hunter2`", "密码：…"],
-    ["the token `a8f3k2l9`", "the token …"],
-    ["`token` is `a8f3k2l9`", "token is …"],
-    // The shared redaction also covers an English label with a colon.
-    ["password: `hunter2`", undefined],
-    ["Use `--password` `hunter`", "Use … …"],
-    ["`-p` `hunter2`", "-p …"],
-    ["Run -p `hunter2`", "Run -p …"],
-    ["Run --port `v3000`", "Run --port …"],
-    ["mysql -p hunter2 -u root", undefined],
-    ["curl -u user:pass host", undefined],
-    ["Run -p $PASS", undefined],
-    ["Run --user me:pass", undefined],
-    ["Run --user me@host", undefined],
-    ["Run --port 3000", undefined],
-  ] as const)
-    assert.equal(line(text), shown, text);
+    ["**password**: `hunter2` now", "password: *** now"],
+    [
+      "The [password](a.md): x\npassword: hunter2",
+      "The password: x password: ***",
+    ],
+    ["Run **--token** S3cretPassw0rd", "Run --token ***"],
+    ["\u200bpass\u200bword: hunter2 now", "password: *** now"],
+    ["`API_TOKEN=abc123`\n`API_TOKEN=def456`", "API_TOKEN=*** API_TOKEN=***"],
+    // Joined lines and code without its backticks are one text.
+    ["Set `API_TOKEN` = `abcdef`", "Set API_TOKEN = ***"],
+    [
+      "(`API`_TOKEN=abcdef) (`API`_TOKEN=xyz)",
+      "(API_TOKEN=***) (API_TOKEN=***)",
+    ],
+  ])
+    assert.equal(seen(text), shown);
 });
 
 test("a message of several lines keeps its emphasis and loses its block markers", () => {
@@ -345,177 +222,161 @@ test("a message of several lines keeps its emphasis and loses its block markers"
     // A single line may be an older note, which must read back unchanged.
     ["## Plan", "## Plan"],
     ["- one - two", "- one - two"],
-    // A prompt at the start still hides a command.
-    ["# rm -r data\nDone", undefined],
-    ["$ make\nDone", undefined],
+    // A code block stays, as one line. Its own markers are no Markdown.
+    [
+      "Run:\n```sh\n# build\n- make -j32\n```\nThen **boot**",
+      "Run: # build - make -j32 Then **boot**",
+    ],
+    ["~~~\n```\nint *a;\n~~~\nb", "int *a; b"],
+    ["Cut off:\n```c\nreturn `x`;", "Cut off: return x;"],
+    ["```\n```", undefined],
+    ["Review ```x = 1``` and `unclosed", "Review x = 1 and unclosed"],
+    ["`one\ntwo`", "one two"],
+    ["$ make\nDone", "$ make Done"],
+    // Characters that nobody can see do not hide the message.
+    ["Boot \x1b[32mok\x1b[0m\u202e 👩\u200d💻\ud800", "Boot ok 👩💻"],
+    ["one\u2028two\u0007", "one two"],
   ] as const) {
     assert.equal(line(text), shown, JSON.stringify(text));
     if (shown) assert.equal(line(shown), shown);
   }
 });
 
-test("emphasis and links do not separate a secret from its label or option", () => {
-  for (const [text, shown] of [
-    ["**密码**：`hunter2`", "**密码**：…"],
-    ["密码是 **`hunter2`**", "密码是 **…**"],
-    ["the *token* `a8f3k2l9`", "the *token* …"],
-    ["~~token~~ `a8f3k2l9`", "~~token~~ …"],
-    ["## Token\n`a8f3k2l9` works", "**Token** … works"],
-    ["**password**: hunter2", undefined],
-    ["The [password](a.md): hunter2", undefined],
-    ["Run **--token** abc", undefined],
-    ["Run **`-p`** `hunter2`", undefined],
-    ["Run *-p* hunter2", undefined],
-    ["Run **--port** 3000", undefined],
-    ["See **/etc/hosts**", undefined],
-    ["See **~/x**", undefined],
-    // Other names keep their emphasis.
-    ["Run **`--json`** on **`src/db.ts`**", "Run **--json** on **src/db.ts**"],
-    ["见 **docs/web.md**", "见 **docs/web.md**"],
-    ["2 * 3 ~5", "2 * 3 ~5"],
-  ] as const)
-    assert.equal(line(text), shown, text);
-});
-
-test("a published line reads back unchanged and older notes stay valid", () => {
-  // The rule before names were allowed. Its notes can still be in the
-  // activity file of a worker that outlived the daemon's upgrade.
-  const before = (value: string) => {
-    const text = value
-      .replace(/`[^`\r\n]+`/gu, "…")
-      .replace(/\s+/gu, " ")
-      .trim();
-    return !text ||
-      text.length > 200 ||
-      value.includes("``") ||
-      /^…(?:\s*…)*$/u.test(text) ||
-      /[\p{Cc}\p{Cf}\p{Cs}]/u.test(text) ||
-      /[<>{}`]|^\[|^[$>#] |-----BEGIN|(?:\w+:\/\/|www\.)|(?:^|[\s("'=])[~.]*[\\/]|[a-z]:\\|[\w.-][/\\][\w.-]|(?:^|\s)--?\w|[\w+.-]+@[\w.-]+|[a-zA-Z0-9_+=-]{32,}/iu.test(
-        text,
-      ) ||
-      excerpt(text, 8192) !== text
-      ? undefined
-      : text;
-  };
-  const parts = [
-    ..." \t`/\\.:-~@=\"'()[],，。…",
-    ..."  ``//..--",
-    "看",
-    "文/.env",
-    "a",
-    "web/app.js",
-    "src/db.ts:12",
-    "observe()",
-    "--json",
-    "-s",
-    "token",
-    "token:",
-    "--password",
-    ".env",
-    "..",
-    "../",
-    "/etc",
-    "~/x",
-    "id_rsa",
-    " ghp_abcdefgh1234 ",
-    "www",
-    "https",
-    "10.0.0.1",
-    "x".repeat(20),
-    "b1".repeat(6),
-    "🧭",
-    " and ",
-    " 3000 ",
-    " `-s`",
-    " `--json` ",
-    " -p hunter2 ",
-    " -p `hunter2`",
-    " --port 3000",
-    " --port `v3000`",
-    "密码是 `a8f3k2l9`",
-    " the token `a8f3k2l9` ",
-    "**",
-    " **",
-    "** ",
-    "*",
-    "~~",
-    "\n",
-    "\n- ",
-    "\n## ",
+test("a published line reads back unchanged, whatever it is made of", () => {
+  const rows = [
+    ...development,
+    ...harmless,
+    ...tokens,
+    ...labelled.map(([text]) => text),
+  ];
+  const joints = [
+    ..." \t\n`*~\\=:，&…",
+    ...["", "**", "``", "```\n", "\n```\n", "\n- ", "\n## ", "](a)", " [x"],
+    ...["\u200b", "\x1b[31m", "\ud800", "\ufdd0"],
   ];
   // Park and Miller's generator keeps a failure reproducible.
   let seed = 7;
   const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   let shown = 0,
-    older = 0,
-    withdrawn = 0,
     cut = 0,
-    labels = 0;
-  for (let i = 0; i < 20000; i++) {
+    masked = 0;
+  for (let i = 0; i < 6000; i++) {
     let text = "";
-    for (let n = 1 + next(i % 8 ? 9 : 90); n > 0; n--)
-      text += parts[next(parts.length)];
+    for (let n = 1 + next(5); n > 0; n--) {
+      const row = rows[next(rows.length)];
+      const from = next(4) ? 0 : next(row.length);
+      text += row.slice(from, next(3) ? undefined : from + next(40));
+      text += joints[next(joints.length)] + joints[next(joints.length)];
+    }
     for (const slot of [undefined, 1]) {
       const result = line(text, slot);
       if (!result) continue;
       shown++;
       if (result.endsWith("…")) cut++;
+      if (/(?:\\?\*){3}/.test(result)) masked++;
+      assert.equal(line(result, slot), result, JSON.stringify(text));
+      assert.equal(redact(result), result, JSON.stringify(text));
       assert([...result].length <= (slot ? 120 : 200));
-      assert.doesNotMatch(result, /ghp_|`|(?:^|\s)~?\/\w/, text);
-      assert.doesNotMatch(
-        result,
-        /(?:^|\s)(?:-\w[\w-]* \w|--\w[\w-]* \w*[\d:@])/,
-        text,
-      );
-      // Clients draw the line without these.
-      assert.doesNotMatch(
-        result.replace(/\*+|~~/gu, ""),
-        /ghp_|(?:^|\s)(?:~?\/\w|-\w[\w-]* \w|--\w[\w-]* \w*[\d:@])/,
-        text,
-      );
-      // A stray backtick can turn the value into prose, as before.
-      if (/(?:密码是|token) …/.test(result)) labels++;
-      if (
-        !/`/.test(text.replace(/`(?:-s|--json|hunter2|v3000|a8f3k2l9)`/g, ""))
-      )
-        assert.doesNotMatch(result, /a8f3k2l9/, text);
+      assert.doesNotMatch(result, /[\p{Cc}\p{Cf}\p{Cs}\ufdd0`]/u);
     }
-    const old = before(text);
-    if (!old) continue;
-    older++;
-    // Only a marker that separates an option or a label from its secret
-    // withdraws an older note.
-    const now = line(old);
-    if (now === undefined && old !== old.replace(/\*+|~~/gu, "")) withdrawn++;
-    else assert.equal(now, old, JSON.stringify(text));
   }
-  const seen = [shown, older, withdrawn, cut, labels];
-  assert(shown > 1000 && older > 1000 && cut > 100 && labels > 100, `${seen}`);
-  assert(withdrawn < older / 20, `${seen}`);
+  assert(
+    shown > 10000 && cut > 1000 && masked > 1000,
+    `${[shown, cut, masked]}`,
+  );
 });
 
-test("a name that crosses the length limit is omitted whole", () => {
-  // The start of the last two reads as a private key and as a secret option.
-  for (const name of ["docs/reader.md", "tls/server.keys/x", "--token-file"])
-    for (const code of ["`", ""])
-      for (let room = 1; room <= name.length + 3; room++) {
-        const lead = "检".repeat(119 - room) + " ";
-        assert.equal(
-          line(lead + code + name + code + " 完成", 1),
-          room <= name.length
-            ? lead.trim() + "…"
-            : lead + name + (room === name.length + 3 ? " 完成" : "…"),
-        );
-      }
-  // The ellipsis must not turn a bare label into a redacted value.
-  assert.equal(line("检".repeat(112) + " token: , then more", 1), undefined);
+test("the length limit shows no part of a credential", () => {
+  const token = tokens.find((value) => value.startsWith("ghp_"))!;
+  for (const secret of [
+    token,
+    "`API_TOKEN=" + token + "`",
+    "https://user:hunter2x@example.org/a",
+  ]) {
+    const shown = bare(redact(secret));
+    for (let room = 1; room < shown.length + 4; room++) {
+      const lead = "检".repeat(119 - room) + " ";
+      const result = line(lead + secret + " 完成", 1)!;
+      assert([...result].length <= 120);
+      assert.doesNotMatch(result, /ghp|q7Z|hunter/);
+      const kept = plainText(emphasis(result)).replace(/…$/, "").trimEnd();
+      assert((lead + shown + " 完成").startsWith(kept), result);
+    }
+  }
+  assert.match(line("检".repeat(110) + " 0xd4280000 done", 1)!, /0xd42800…$/);
 });
 
-test("Claude and Codex workers publish names and withhold locations and commands", async (t) => {
-  const said =
-    "接着看 `web/app.js` 的 `observe()`，跳过 `cat private.txt`，支持 Android/iOS";
-  const shown = "接着看 web/app.js 的 observe()，跳过 …，支持 Android/iOS";
-  const hidden = "Open /private/place first";
+test("notes of an older worker stay valid and get the mask of today", (t) => {
+  const dir = mkdtempSync("/tmp/aeolus-notes-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = dir + "/attempt.activity";
+  const notes = [
+    // Lines of the filter that knew names, and of the one before it.
+    "Move put() from src/db.ts with … to …",
+    "Run **--json** on **src/db.ts** …",
+    "## Plan",
+    "… and --json",
+    "密码是 …",
+    "x",
+    // Earlier filters let these through.
+    ["Use hf_abcdefghijk now", "Use *** now"],
+    ["mem0_abcdefghijk", mask],
+    // Nobody but a broken worker writes these.
+    ["API_TOKEN=abcd", "API_TOKEN=***"],
+  ].map((row) => (typeof row === "string" ? [row, row] : row));
+  writeFileSync(
+    file,
+    notes
+      .map(
+        ([text], i) =>
+          JSON.stringify({
+            v: 1,
+            seq: i + 1,
+            at: 10,
+            kind: "architect.note",
+            note: { kind: "progress", text },
+          }) + "\n",
+      )
+      .join(""),
+  );
+  const { activity } = track(
+    file,
+    undefined,
+    1,
+    20,
+    false,
+    false,
+    "architect",
+  )!;
+  assert.deepEqual(
+    activity.notes?.map((note) => "text" in note && note.text),
+    notes.map(([, shown]) => shown),
+  );
+  // The command of a subagent, in the short form of an older worker too.
+  for (const [text, shown] of [
+    ["git diff …", "git diff …"],
+    ["Bash", "Bash"],
+    ["bash -c 'API_TOKEN=abcd ls'", "API_TOKEN=*** ls"],
+    [mask, ""],
+  ])
+    assert.deepEqual(readNote({ kind: "action", slot: 1, text }), {
+      kind: "action",
+      slot: 1,
+      text: shown,
+    });
+  assert.equal(activity.gap, undefined);
+});
+
+test("Claude and Codex workers publish names and commands without a credential", async (t) => {
+  const token = tokens.find((value) => value.startsWith("ghp_"))!;
+  const said = [
+    "接着看 `spacemit,bifurcation-gpios` 和 `struct pci_dev *pdev`，日志在 `/var/log/dmesg`",
+    "Run:\n```sh\nAPI_TOKEN=" + token + " make -j32 ARCH=riscv\n```",
+  ];
+  const shown = [
+    "接着看 spacemit,bifurcation-gpios 和 struct pci_dev *pdev，日志在 /var/log/dmesg",
+    "Run: API_TOKEN=*** make -j32 ARCH=riscv",
+  ];
   for (const adapter of ["claude", "codex"]) {
     const f = await setup({
       architect: { adapter },
@@ -525,7 +386,7 @@ test("Claude and Codex workers publish names and withhold locations and commands
     const codex = readFileSync("tests/fixtures/codex.cjs", "utf8").replace(
       "else finish();",
       `else {
-      for (const text of ${JSON.stringify([said, hidden])})
+      for (const text of ${JSON.stringify(said)})
         notify("item/completed", {
           item: { type: "agentMessage", phase: "commentary", id: text, text },
         });
@@ -537,7 +398,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   const {uuid,session_id}=JSON.parse(line);
   const send=x=>console.log(JSON.stringify({...x,session_id}));
   send({type:"command_lifecycle",command_uuid:uuid,state:"started"});
-  const texts=${JSON.stringify([said, hidden])}.map(text=>({type:"text",text}));
+  const texts=${JSON.stringify(said)}.map(text=>({type:"text",text}));
   send({type:"assistant",message:{content:[...texts,{type:"tool_use",name:"Read",id:"r",input:{file_path:"/private/place"}}]}});
   send({type:"user",message:{content:[{type:"tool_result",tool_use_id:"r",content:"private"}]}});
   send({type:"result",result:"Done",user_message_uuids:[uuid],usage:{input_tokens:1}});
@@ -554,11 +415,14 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
     const view = await read();
     assert.deepEqual(
       view.notes.map((n: any) => [n.kind, n.text]),
-      [["progress", shown]],
+      shown.map((text) => ["progress", text]),
       adapter,
     );
     assert(!view.summary.gap);
+    assert.equal(milestone(view.summary.latest).text, "Progress · " + shown[1]);
+    // The arguments and the result of a tool are never a source.
     assert.doesNotMatch(JSON.stringify(view), /private/);
+    assert(!JSON.stringify(view).includes(token));
     await f.restart();
     assert.deepEqual(await read(), view);
   }
@@ -691,7 +555,7 @@ test("child labels survive restart but ephemeral captions expire at settlement a
   agents.note("id1", "title", "Duplicate");
   agents.note("id1", "summary", "Compiling");
   agents.note("id1", "progress", "Running build");
-  agents.note("id1", "action", "cargo test secret");
+  agents.note("id1", "action", "cargo test parser\nsecret");
   agents.note("id2", "title", "Check the build");
   agents.note("id2", "title", "/private/key");
   agents.note("other", "summary", "Unrelated");
@@ -709,7 +573,7 @@ test("child labels survive restart but ephemeral captions expire at settlement a
   const row = summary(first).subagents!.items[0];
   assert.equal(row.title, "Run tests");
   assert.equal(row.summary?.text, "Compiling");
-  assert.equal(row.action, "cargo test …");
+  assert.equal(row.action, "cargo test parser …");
   assert.equal(row.progress?.text, "Running build");
   assert.equal(row.tokens, 50);
   assert.equal(first.subagents!.items[1].title, "Check the build");

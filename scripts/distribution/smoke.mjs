@@ -48,6 +48,14 @@ for (const name of ["react", "react-dom", "react-native-web"]) {
     /Permission is hereby granted/,
   );
 }
+assert.match(
+  notices,
+  /^Credential masking rules.*: notices\/redact\.LICENSE$/m,
+);
+assert.match(
+  readFileSync("notices/redact.LICENSE", "utf8"),
+  /hermes-agent[^]*Nous Research[^]*Permission is hereby granted/,
+);
 assert.ok(cli("-V").startsWith("aeolus " + info.version));
 assert.equal(existsSync(process.env.AEOLUS_HOME), false);
 const pi = JSON.parse(readFileSync("/pi/build-info.json"));

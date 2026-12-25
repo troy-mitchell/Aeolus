@@ -12,7 +12,7 @@ import {
 } from "../src/modules/architects/index.ts";
 import { finish } from "../src/modules/sessions/index.ts";
 
-test("a shell step reports activity without arguments or output", () => {
+test("a shell step reports its first line without a credential or its output", () => {
   const client = architect({
     adapter: "claude",
     session: crypto.randomUUID(),
@@ -36,7 +36,8 @@ test("a shell step reports activity without arguments or output", () => {
               id: "first",
               name: "Bash",
               input: {
-                command: "git fetch https://secret.example/work?token=hidden",
+                command:
+                  "git fetch https://example.org/work?token=hidden <<EOF\nsecret",
               },
             },
           ],
@@ -152,14 +153,14 @@ test("the waiting explanation bounds the excerpt and keeps an ignored reminder m
     questionId: r.questionId,
   });
   r.question =
-    "Use token=privateValue?\n\t" +
+    "Use API_TOKEN=privateValue?\n\t" +
     String.fromCharCode(27) +
     "`" +
     "x".repeat(500) +
     "tail";
   f.db.put("runs", r);
   const x = await f.ask("Continue inspecting the library");
-  assert.match(x.answer!, /Use \[redacted\]/);
+  assert.match(x.answer!, /Use API_TOKEN=\*{3}/);
   assert.match(x.answer!, /Space n .*ignored/);
   assert.match(x.answer!, /\[excerpt\]/);
   assert.doesNotMatch(x.answer!, /privateValue|\x1b|tail/);

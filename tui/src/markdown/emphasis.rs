@@ -13,13 +13,18 @@ struct Marker<'a> {
     closes: bool,
 }
 
-/// `[label](target)` shows only its label.
+/// `[label](target)` shows only its label. `handlers[irq](data)` is code.
 fn without_links(source: &str) -> String {
+    let named =
+        |text: &str| text.ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | ']'));
     let mut text = String::new();
     let mut rest = source;
     while let Some(start) = rest.find('[') {
         let inner = &rest[start + 1..];
-        let label = inner.find(['[', ']']).filter(|&end| end > 0);
+        let before = &source[..source.len() - inner.len() - 1];
+        let label = inner
+            .find(['[', ']'])
+            .filter(|&end| end > 0 && !named(before));
         let after = label
             .and_then(|end| inner[end..].strip_prefix("]("))
             .and_then(|target| {
@@ -27,7 +32,8 @@ fn without_links(source: &str) -> String {
                 target[end..].strip_prefix(')')
             });
         if let (Some(end), Some(after)) = (label, after) {
-            text.push_str(rest[..start].strip_suffix('!').unwrap_or(&rest[..start]));
+            let image = before.strip_suffix('!').is_some_and(|text| !named(text));
+            text.push_str(&rest[..start - usize::from(image)]);
             text.push_str(&inner[..end]);
             rest = after;
         } else {

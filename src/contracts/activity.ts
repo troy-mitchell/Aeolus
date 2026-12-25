@@ -1,5 +1,6 @@
-import { validNote, type ArchitectLine, type DisplayNote } from "./progress.ts";
+import { readNote, type ArchitectLine, type DisplayNote } from "./progress.ts";
 import { commandSummary } from "./command-summary.ts";
+import { boundedLine } from "./display-line.ts";
 import {
   validSubagent,
   type SubagentUpdate,
@@ -83,8 +84,8 @@ export type ActivityRecord = {
   session?: string;
 };
 
-// A display row retained for the activity view. It never contains
-// arguments, output, prompts or paths.
+// A display row retained for the activity view. A label can hold a masked
+// command. The row never contains output, prompts or the content of a file.
 export type ActivityTail = {
   // Pair the end with a start inside this attempt without exposing a tool ID.
   startedSeq?: number;
@@ -219,8 +220,7 @@ const errors = new Set([
 const toolName = /^[A-Za-z0-9_.:-]{1,64}$/;
 const operationId = /^[\w.:-]{1,128}$/;
 const sessionId = /^[A-Za-z0-9][\w.-]{0,126}[A-Za-z0-9]$/;
-// Traditional extension labels are ignored. A command summary must round
-// trip through the same closed vocabulary that generated it.
+// The command of an architect can be any bounded line. activityLabel() masks it.
 const safeLabel = /^[\p{L}\p{N} ._:()-]{1,80}$/u;
 
 const labels: Record<string, string> = {
@@ -243,16 +243,18 @@ export function displayTool(name: unknown) {
     : "tool";
 }
 export function activityLabel(tool: string, candidate?: string) {
-  if (
-    tool === "bash" &&
-    candidate &&
-    (candidate === "Bash" || candidate === commandSummary(candidate))
-  )
-    return candidate;
-  return Object.hasOwn(labels, tool) ? labels[tool] : "Running tool";
+  return (
+    (tool === "bash" && commandSummary(candidate)) ||
+    (Object.hasOwn(labels, tool) ? labels[tool] : "Running tool")
+  );
 }
 
-export function parseActivity(line: string): ActivityRecord | undefined {
+// The tools of an executor can append to its file, so its labels stay limited
+// to plain words and are never displayed.
+export function parseActivity(
+  line: string,
+  source: "executor" | "architect" = "executor",
+): ActivityRecord | undefined {
   if (Buffer.byteLength(line) > activityLimits.line) return;
   let data: any;
   try {
@@ -287,12 +289,9 @@ export function parseActivity(line: string): ActivityRecord | undefined {
       : data.subagent !== undefined
   )
     return;
-  if (
-    data.kind === "architect.note"
-      ? !validNote(data.note)
-      : data.note !== undefined
-  )
-    return;
+  if (data.kind === "architect.note") {
+    if (!(data.note = readNote(data.note))) return;
+  } else if (data.note !== undefined) return;
   if (
     data.kind === "request.usage"
       ? !validSample(data.tokens)
@@ -324,7 +323,11 @@ export function parseActivity(line: string): ActivityRecord | undefined {
     (data.kind !== "tool.started" ||
       typeof data.label !== "string" ||
       (!safeLabel.test(data.label) &&
-        !(data.tool === "bash" && data.label === commandSummary(data.label))))
+        !(
+          source === "architect" &&
+          data.tool === "bash" &&
+          boundedLine(data.label, 120)
+        )))
   )
     return;
   if (

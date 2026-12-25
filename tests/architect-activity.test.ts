@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
+// @ts-expect-error Browser modules run directly without a compilation step.
+import { live } from "../client/progress.js";
 import { commandSummary } from "../src/contracts/command-summary.ts";
+import { mask } from "../src/contracts/redact.ts";
 import {
   activityLabel,
   activityLimits,
@@ -13,43 +16,115 @@ import { architect, type Update } from "../src/modules/architects/index.ts";
 import { backgroundCommands } from "../src/modules/architects/claude/commands.ts";
 import { activityView, apply } from "../src/modules/supervision/activity.ts";
 import { setup } from "./fixture.ts";
+import { development, labelled, tokens } from "./redact-cases.ts";
 
-test("shell summaries retain only known words on the first line", () => {
+const run = (label: string, tool = "bash") =>
+  parseActivity(
+    JSON.stringify({
+      ...{ v: 1, seq: 1, at: 1, kind: "tool.started", operation: "a" },
+      ...{ tool, label },
+    }),
+    "architect",
+  );
+
+test("a command summary shows the first line without its shell and later lines", () => {
+  const token = "ghp_" + "aB3dE5fG7h".repeat(3);
   const cases: [unknown, string | undefined][] = [
     ["git status", "git status"],
-    ["git fetch https://user:pass@private.example/secret.git", "git fetch …"],
-    ["/usr/bin/zsh -lc 'git fetch --all'", "git fetch …"],
-    ['bash -c "cargo test --lib"', "cargo test …"],
-    ["ssh hidden.example -p 22 git fetch", "ssh …"],
-    ["npm run secret-task", "npm run …"],
+    ["make -j32 ARCH=riscv", "make -j32 ARCH=riscv"],
+    ["dmesg | grep pcie && ls *.ts", "dmesg | grep pcie && ls *.ts"],
+    ["cat /var/log/dmesg > ~/out", "cat /var/log/dmesg > ~/out"],
+    ["  echo '编译完成'  ", "echo '编译完成'"],
+    // The shell around it, as clients write it.
+    ["/usr/bin/zsh -lc 'git fetch --all'", "git fetch --all"],
+    ['bash -c "cargo test --lib"', "cargo test --lib"],
+    ["/bin/bash -lc 'echo '\\''a b'\\'' && ls'", "echo 'a b' && ls"],
+    ['sh -c "git commit -m \\"a b\\" \\$X"', 'git commit -m "a b" $X'],
+    ["bash -c 'sh -c \"ls -la\"'", "ls -la"],
+    ["bash -c 'a' 'b'", "bash -c 'a' 'b'"],
+    // Nothing after the first line appears.
     ["git fetch\ncat private", "git fetch …"],
+    ["cat > .env <<'EOF'\nprivate\nEOF", "cat > .env <<'EOF' …"],
+    ["bash -lc \"cat <<'EOF'\nprivate\nEOF\"", "cat <<'EOF' …"],
+    ["apply_patch <<'EOF'\n*** private", "apply_patch <<'EOF' …"],
+    ['python3 -c "\nprivate"', 'python3 -c " …'],
+    ["make \\\n  private", "make …"],
+    ["git fetch\n\n", "git fetch"],
+    ["# note\n\n#!/bin/sh\nset -e", "set -e"],
+    ["bash -lc '\n# note\nls\n'", "ls"],
+    // Credentials, also when a cut or a mask takes their quotes away.
+    [
+      "git fetch https://user:hunter2x@example.org/a.git",
+      "git fetch https://***@example.org/a.git",
+    ],
+    [
+      "curl -H 'Authorization: Bearer XX' https://example.org",
+      "curl -H 'Authorization: Bearer ***' https://example.org",
+    ],
+    ["docker login -u me -p hunter2x reg", "docker login -u me -p *** reg"],
+    [`API_TOKEN=${token} ./run`, "API_TOKEN=*** ./run"],
+    [`bash -lc "tool --password \\"a b 1\\" x"`, 'tool --password "***" x'],
+    // A mask that makes the shell around it readable.
+    ["bash -c 'API_TOKEN=a1b2'c3d4 ./run'", "API_TOKEN=*** ./run"],
+    [
+      "echo " + "x".repeat(110) + " " + token,
+      "echo " + "x".repeat(110) + " ***",
+    ],
+    ["echo " + "x".repeat(112) + " " + token, "echo " + "x".repeat(112) + "…"],
+    [
+      "x --password '" + "y z ".repeat(600) + "' " + token,
+      "x --password '*** …",
+    ],
     ["git fetch " + "X".repeat(10000), "git fetch …"],
-    ["curl -H 'Authorization: Bearer XX' https://private", "curl …"],
-    ["git --config token=abc fetch", "git …"],
-    ["git fetch; echo other", "git …"],
-    ["git \u001b[32mfetch", undefined],
-    ["/private/bin/custom --key=example", undefined],
-    ["echo 'secret message'", undefined],
+    [token, undefined],
+    // Characters that nobody sees.
+    ["git \u001b[32mfetch\u001b[0m\u202e\ud800 a\tb", "git fetch a b"],
+    ["", undefined],
+    [" \n ", undefined],
+    ["# note", undefined],
     [{ command: "git fetch" }, undefined],
-    ["__proto__ constructor", undefined],
+    [["git", "fetch"], undefined],
   ];
   for (const [command, expected] of cases) {
     const label = commandSummary(command);
     assert.equal(label, expected);
-    if (label) {
-      assert(label.length <= 120);
-      assert.equal(activityLabel("bash", label), label);
-    }
+    if (!label) continue;
+    assert([...label].length <= 120);
+    // The daemon reads it back and shows the same.
+    assert.equal(commandSummary(label), label);
+    assert.equal(run(label)?.label, label);
+    assert.equal(activityLabel("bash", label), label);
   }
   for (const invalid of [
-    "git fetch private",
     "git fetch \u001b",
-    "secret",
-    "git fetch …\nnext",
-    "__proto__",
+    "a\u202eb",
+    "a\nb",
+    "x".repeat(121),
   ])
-    assert.equal(activityLabel("bash", invalid), "Running command");
+    assert.equal(run(invalid), undefined);
+  // Only a shell has a command.
+  assert.equal(run("cat a/b", "read"), undefined);
   assert.equal(activityLabel("edit", "git fetch …"), "Editing file");
+  assert.equal(activityLabel("bash", token), "Running command");
+});
+
+test("a command summary keeps every credential of the shared table hidden", () => {
+  for (const token of tokens)
+    for (const write of [
+      (value: string) => `tool ${value} next`,
+      (value: string) => `bash -lc 'tool "${value}" next'`,
+      (value: string) => `# note\ntool --file=a ${value}\nprivate`,
+    ])
+      assert.equal(commandSummary(write(token)), commandSummary(write(mask)));
+  for (const [text, shown] of labelled) {
+    const line = shown.trim().replace(/ +/g, " ");
+    if (text.includes("\n") || line.length > 118) continue;
+    assert.equal(commandSummary(text + "\nprivate"), line + " …");
+  }
+  for (const text of development) {
+    const [code] = text.match(/(?<=`)[^`]+(?=`)/) ?? [];
+    if (code && !code.startsWith("#")) assert.equal(commandSummary(code), code);
+  }
 });
 
 test("Codex activity follows the correct turn and pairs concurrent commands by operation", () => {
@@ -89,10 +164,10 @@ test("Codex activity follows the correct turn and pairs concurrent commands by o
   item("foreign", { command: "ssh hidden" }, true, "unrelated");
   item("late", { command: "ssh hidden" }, true, session, "prior");
   item("private-id", {
-    command: "/usr/bin/bash -lc 'git fetch https://example.org/token'",
+    command: "/usr/bin/bash -lc 'git fetch https://user:hunter2x@example.org'",
   });
   item("private-id", { command: "git pull" });
-  item("second", { command: "curl -u user:private" });
+  item("second", { command: "curl example.org/?token=hidden\nprivate" });
   item(
     "private-id",
     { exitCode: 1, aggregatedOutput: "private result" },
@@ -117,14 +192,12 @@ test("Codex activity follows the correct turn and pairs concurrent commands by o
       "tool.unconfirmed",
     ],
   );
-  assert.doesNotMatch(
-    JSON.stringify(steps),
-    /private|token|hidden|example|git pull/,
-  );
+  assert.doesNotMatch(JSON.stringify(steps), /private|hidden|hunter|git pull/);
   const state = emptyActivity();
   for (const [index, step] of steps.entries()) {
     const record = parseActivity(
       JSON.stringify({ v: 1, seq: index + 1, at: 100 + index, ...step }),
+      "architect",
     );
     assert(record);
     apply(state, record, 100, 200);
@@ -132,14 +205,14 @@ test("Codex activity follows the correct turn and pairs concurrent commands by o
       assert.deepEqual(summary(state).current, {
         at: 101,
         tool: "bash",
-        label: "curl …",
+        label: "curl example.org/?token=*** …",
       });
   }
   assert.equal(state.failed, 1);
   assert.equal(state.completed, 1);
   assert(state.gap);
   assert.equal(summary(state).current, undefined);
-  assert.equal(state.tail[2].label, "git fetch …");
+  assert.equal(state.tail[2].label, "git fetch https://***@example.org");
   assert.equal(state.tail[2].startedSeq, 1);
   assert.equal(state.tail[3].startedSeq, 2);
   assert.doesNotMatch(JSON.stringify(state.tail), /private-id|second/);
@@ -221,7 +294,7 @@ test("Claude tracks only matched background commands across tool returns and lat
             name,
             id,
             input: {
-              command: "echo secret",
+              command: "echo build",
               run_in_background: true,
             },
           },
@@ -385,7 +458,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
  const {uuid,message}=JSON.parse(line);
  const state=state=>send({type:"command_lifecycle",command_uuid:uuid,state});
  state("started");
- send({type:"assistant",message:{content:[{type:"tool_use",name:"Bash",id:"op",input:{command:"git fetch https://private.example/repo?token=hidden"}}]}});
+ send({type:"assistant",message:{content:[{type:"tool_use",name:"Bash",id:"op",input:{command:"git fetch https://example.org/repo?token=hidden && make -j32 ARCH=riscv\ncat <<EOF\nsecret body\nEOF"}}]}});
  const limit=setTimeout(()=>process.exit(2),20000);
  const barrier=setInterval(()=>{
    if(!fs.existsSync("release"))return;
@@ -414,7 +487,11 @@ for (const missing of [false, true])
       const path = "runs/" + runId + "/activity";
       const initial = await f.api(path);
       assert.equal(initial.tail.length, 1);
-      assert.equal(initial.tail[0].label, "git fetch …");
+      const label =
+        "git fetch https://example.org/repo?token=*** && make -j32 ARCH=riscv …";
+      assert.equal(initial.tail[0].label, label);
+      assert.equal(run.activity.current.label, label);
+      assert(live(run).some((line: any) => line.text === label));
       assert.equal(initial.tail[0].at, run.activity.current.at);
       assert.equal(run.architect, "claude");
       assert(!("tail" in run.activity));
@@ -423,11 +500,11 @@ for (const missing of [false, true])
       assert.doesNotMatch(
         JSON.stringify([snapshot, initial]) +
           readFileSync(file + ".activity", "utf8"),
-        /private.example|token=hidden|secret output/,
+        /token=hidden|secret (?:output|body)|<<EOF/,
       );
       assert.doesNotMatch(
         readFileSync(file + ".work", "utf8"),
-        /git fetch|private.example/,
+        /git fetch|example.org|riscv/,
       );
       await f.restart();
       assert.deepEqual(await f.api(path), initial);
@@ -444,7 +521,7 @@ for (const missing of [false, true])
       assert.equal(view.tail.length, missing ? 1 : 2);
       assert.doesNotMatch(
         JSON.stringify([view, complete]),
-        /private.example|token=hidden|secret output/,
+        /token=hidden|secret (?:output|body)|<<EOF/,
       );
       await f.restart();
       assert.deepEqual(await f.api(path), view);

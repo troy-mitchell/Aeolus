@@ -3931,6 +3931,16 @@ fn architect_step_has_a_name_a_clock_and_a_safe_summary() {
         text.contains("running7m") && text.contains("gitfetch"),
         "{text}"
     );
+    // The longest summary wraps in a narrow pane and keeps its end.
+    let label = format!("dmesg | grep pcie && ls *.ts <{}>…", "x".repeat(88));
+    a.data["runs"][0]["activity"]["current"]["label"] = json!(label);
+    a.data["runs"][0]["activity"]["operations"] = json!(2);
+    for width in [56, 120] {
+        let text = screen(&a, width);
+        for part in ["7m12s·dmesg|greppcie&&ls", "*.ts<xxx", "x>…", "(+1open)"] {
+            assert!(text.contains(part), "{part} {text}");
+        }
+    }
 }
 
 #[test]
@@ -4764,9 +4774,17 @@ fn native_subagent_captions_follow_evidence_age_and_physical_cell_limits() {
     r["activity"]["subagents"]["items"][0]["summary"]["at"] = json!(now - 120_000);
     r["activity"]["subagents"]["items"][0]["at"] = json!(now);
     assert!(row(&r, 110).contains("Checking a snapshot"));
-    let names = "修改 src/core/db.ts:12、observe() 和 --json …";
-    r["activity"]["subagents"]["items"][0]["progress"]["text"] = json!(names);
-    assert!(row(&r, 110).contains(names));
+    for names in [
+        "修改 src/core/db.ts:12、observe() 和 --json …",
+        "看 <linux/gpio.h> 的 irq[0](dev)，status = {1}",
+        "dmesg | grep pcie && API_TOKEN=***",
+    ] {
+        r["activity"]["subagents"]["items"][0]["progress"]["text"] = json!(names);
+        assert!(row(&r, 110).contains(names), "{names}");
+    }
+    let escaped = json!(r"int (\*probe)(struct pci_dev \*dev)");
+    r["activity"]["subagents"]["items"][0]["progress"]["text"] = escaped;
+    assert!(row(&r, 110).contains("int (*probe)(struct pci_dev *dev)"));
     for value in [
         json!("line\nhidden"),
         json!("bad\u{202e}txt"),

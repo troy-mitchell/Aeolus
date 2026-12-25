@@ -24,7 +24,13 @@ def copy(files, dest):
 
 
 if metadata["component"] == "aeolus":
-    summary.append("Terminal Markdown renderer: notices/markdown.LICENSE")
+    # Source with a license of its own. The emitted code has no comments.
+    for name, label in (("markdown", "Terminal Markdown renderer"),
+                        ("redact", "Credential masking rules of Hermes Agent, MIT")):
+        file = notices / (name + ".LICENSE")
+        if not file.is_file():
+            raise SystemExit("Missing license: " + str(file))
+        summary.append(label + ": " + str(file))
     for crate in sorted(json.loads(cargo.read_text())["packages"], key=lambda p: p["id"]):
         if not crate["source"]:
             continue

@@ -613,11 +613,12 @@ Stopping one conversation leaves the others running. See
 ## Follow an architect step
 
 A subject card names its client and short run ID. For example,
-`Architect-Claude abcdef01` can show `Bash · running 7m 12s · git fetch …`.
+`Architect-Claude abcdef01` can show `Bash · running 7m 12s · make -j32 ARCH=riscv`.
 The clock starts when the tool opens. It advances independently of the
-turn clock. An ellipsis indicates omitted command details. Unknown
-commands show only the tool name. The summary never includes paths,
-hosts, arguments, output or prompt text.
+turn clock. The text after it is the first line of the command, with `***` in
+place of a known credential. `…` marks a longer line or more lines. Scripts,
+patches, output and prompt text are never shown. Steps of an executor show
+only the kind of tool.
 
 Use `Space f` to inspect recent tools and their outcomes. Open the subject
 reader and press Enter for longer history. A missing result leaves a gap.
@@ -682,10 +683,12 @@ numbered child. The latest turn shows one line per child. On an older
 turn, press Enter to see the individual lines. A narrow pane preserves
 the state symbol and token count before the optional role and tool count.
 The caption uses a live client summary or public progress update for
-up to two minutes. Otherwise it shows the task title with a safe operation
+up to two minutes. Otherwise it shows the task title with the command
 when available, then a tool category such as Reading, then Running.
-Public updates can name relative files, branches, functions and options.
-`…` marks text that was withheld, such as a command or an absolute path.
+Public updates show names, paths, addresses and commands as the client wrote
+them. `***` stands for a credential and `…` for text beyond the length limit.
+Aeolus masks the known shapes of credentials only. One without such a shape,
+for example a password as a plain word in a sentence, can appear.
 [Optional Claude summaries](configuration.md) can consume extra usage.
 
 `●` means running, `✓` completed, `✗` failed, `■` stopped and `?` unconfirmed.

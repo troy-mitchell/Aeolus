@@ -18,6 +18,8 @@ export type Memory = Readonly<{
 
 // Normalize visible prose before splitting it. In particular, a credential
 // straddling a passage boundary must not become two separate search terms.
+// A mask and its label say nothing about the topic. Records of older versions
+// have `[redacted]` in their place.
 export function prose(text: string) {
   const normalized = text.normalize("NFKC");
   return excerpt(normalized, normalized.length)
@@ -25,6 +27,7 @@ export function prose(text: string) {
     .replace(/(?:```|~~~)[\s\S]*?(?:```|~~~|$)/gu, " ")
     .replace(/(?:https?:\/\/|~?\/)[^\s]+/giu, " ")
     .replace(/\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/giu, " ")
+    .replace(/(?:(?<![\w.-])[\w.-]{1,64}["']?[=:]\s?["']?)?\*{3}/gu, " ")
     .replace(/\[redacted\]|(?<!\S)\S+@\S+|[\w-]{40,}/gu, " ")
     .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
     .trim();

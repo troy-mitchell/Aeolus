@@ -818,29 +818,29 @@ test("ACP applies sparse command changes only to their own live tool", () => {
   c.tool("process", "other");
   assert.equal(c.rows().at(-1)?.step, "tool");
   assert.deepEqual(actions(), []);
-  update(input("git status private"));
+  update(input("git status src"));
   assert.deepEqual(actions(), []);
   update({ kind: "execute" });
   assert.equal(c.rows().at(-1)?.step, "command");
   update({ kind: "execute", rawInput: null });
   update({ kind: "execute" });
   update({ status: "in_progress", rawOutput: { command: "git log private" } });
-  assert.deepEqual(actions(), [[1, "action", "git status …"]]);
+  assert.deepEqual(actions(), [[1, "action", "git status src"]]);
   c.tool("foreground", "read");
-  update(input("cargo test private"));
+  update(input("cargo test parser"));
   assert.equal(c.rows().at(-1)?.step, "read");
   assert.equal(actions().length, 1);
   c.done("foreground");
   assert.equal(c.rows().at(-1)?.step, "command");
-  assert.deepEqual(actions().at(-1), [1, "action", "cargo test …"]);
-  update(input("unsupported private"));
+  assert.deepEqual(actions().at(-1), [1, "action", "cargo test parser"]);
+  update({ rawInput: { command: ["private"] } });
   assert.deepEqual(actions().at(-1), [1, "action", ""]);
   update({ status: "failed" });
   update({ kind: "execute", ...input("git log private") });
   c.tool("process", "read");
   assert.equal(c.rows().at(-1)?.step, undefined);
   assert.equal(actions().length, 3);
-  assert.doesNotMatch(JSON.stringify(c.events), /private|unsupported|git log/);
+  assert.doesNotMatch(JSON.stringify(c.events), /private|git log/);
 });
 
 test("ACP legacy cancellation leaves a stopped row when only a launch receipt exists", () => {

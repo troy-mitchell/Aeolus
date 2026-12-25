@@ -127,7 +127,7 @@ Show the [names](16-architect-turns.md#names-in-public-progress) in them as plai
 and leave out the markers of [emphasis](16-architect-turns.md#emphasis-in-public-progress).
 The latest update and the history draw the emphasis, also where they wrap.
 Both expire after two minutes, even if token counts keep changing.
-Fall back to the display title and safe command summary, then a known
+Fall back to the display title and command summary, then a known
 operation, then Running. Drop optional fields and shorten captions by
 terminal cells while preserving the status and token count.
 

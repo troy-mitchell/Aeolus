@@ -410,7 +410,7 @@ export function ingest(
         result.transition = true;
         break;
       }
-      const record = line && parseActivity(line);
+      const record = line && parseActivity(line, source);
       if (
         !record ||
         ((record.kind === "subagent.update" ||
@@ -422,6 +422,7 @@ export function ingest(
         result.transition = true;
         continue;
       }
+      if (source !== "architect") delete record.label;
       const applied = apply(a, record, started, now);
       result.transition ||= applied.transition;
       result.progress ||= applied.progress;
