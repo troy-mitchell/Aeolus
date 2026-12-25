@@ -220,9 +220,16 @@ The list leaves the end by itself for one reason: a new message whose beginning
 would leave the screen. It then goes to the upper edge once. Decide that from
 the rows that joined, in `draw()` and `commit()`, before the frame is painted.
 
-A row may change its height at any time. Never scroll from a row. Whatever
-the list does by itself ends when the reader scrolls, with a finger through
-`onScrollBeginDrag` and in a browser with the wheel, the scroll bar or a key.
+A row may change its height at any time, in a browser also without a change of
+the rows: a font that arrives after the text breaks its lines elsewhere. The
+adapter then watches every mounted child, because the content itself keeps its
+height for a while. The list measures the rows and holds its child before the
+browser paints. A reader who has not moved since the list opened keeps the line
+at the upper edge. Never make the list wait for a font.
+
+Never scroll from a row. Whatever the list does by itself ends when the reader
+scrolls, with a finger through `onScrollBeginDrag` and in a browser with the
+wheel, the scroll bar or a key.
 
 What only a mouse, a keyboard or a wide window needs in a conversation is in
 `ConversationDevice.web.ts`. Its native counterpart names each part and does

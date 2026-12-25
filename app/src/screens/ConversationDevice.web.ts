@@ -30,6 +30,7 @@ type Held = {
   height: number;
 };
 const held = new WeakMap<HTMLElement, Held>();
+const observers = new WeakMap<HTMLElement, ResizeObserver>();
 
 const scroller = (list: ScrollViewInstance) =>
   list.getScrollableNode() as unknown as HTMLElement;
@@ -43,10 +44,11 @@ const below = (node: HTMLElement) =>
   node.firstElementChild!.lastElementChild!.getBoundingClientRect().bottom -
   node.getBoundingClientRect().bottom;
 
-function adjust(node: HTMLElement) {
+function adjust(node: HTMLElement, end = true) {
   const last = held.get(node);
   if (!last?.child?.isConnected) return;
-  const moved = last.end ? below(node) : top(node, last.child) - last.top;
+  const moved =
+    end && last.end ? below(node) : top(node, last.child) - last.top;
   if (Math.abs(moved) >= 0.5) node.scrollTop += moved;
 }
 function remember(node: HTMLElement, index: number) {
@@ -59,34 +61,47 @@ function remember(node: HTMLElement, index: number) {
     height: node.clientHeight,
   });
 }
+/**
+ * The content keeps its height for a while when a row becomes lower, so its
+ * own size does not tell. Watch every child as well.
+ */
+function observe(node: HTMLElement) {
+  for (const child of node.firstElementChild!.children)
+    observers.get(node)?.observe(child);
+}
 
 export function holdChild(list: ScrollViewInstance, index: number) {
   const node = scroller(list);
   adjust(node);
   remember(node, index);
+  observe(node);
 }
 
 // A wheel, the scroll bar and the keys that scroll. A finger drags.
 const HANDS = ["wheel", "pointerdown", "keydown"];
 const KEYS = /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/;
 
-export function holdAlways(list: ScrollViewInstance, taken: () => boolean) {
+export function holdAlways(
+  list: ScrollViewInstance,
+  taken: () => boolean,
+  changed: (index: number, width: number) => void,
+) {
   const node = scroller(list);
   // The browser would hold a node of its own choice as well.
   node.style.setProperty("overflow-anchor", "none");
-  const again = () => remember(node, held.get(node)?.index ?? 0);
+  const index = () => held.get(node)?.index ?? 0;
   function scrolled() {
-    // The browser itself scrolls while the composer measures its text.
-    if (held.get(node)?.height !== node.clientHeight) adjust(node);
-    again();
+    // The browser itself scrolls while the composer measures its text. Else
+    // the reader may have left the end, and letters may have arrived since.
+    adjust(node, held.get(node)?.height !== node.clientHeight);
+    remember(node, index());
   }
   // Runs after layout and before paint.
-  const sizes = new ResizeObserver(() => {
-    adjust(node);
-    again();
-  });
+  const sizes = new ResizeObserver(() => changed(index(), node.offsetWidth));
+  observers.set(node, sizes);
   sizes.observe(node);
   sizes.observe(node.firstElementChild!);
+  observe(node);
   node.addEventListener("scroll", scrolled);
   function moves(event: Event) {
     if (event instanceof KeyboardEvent && !KEYS.test(event.key)) return;
@@ -112,8 +127,6 @@ export const selecting = () => !getSelection()!.isCollapsed;
 // The text of a button cannot be selected. The arrow above the turn is the
 // button for the keyboard and for a screen reader.
 export const folded = (_label: string): PressableProps => ({ tabIndex: -1 });
-
-export const lettering = () => document.fonts.status === "loading";
 
 /** A tab that is hidden can be closed without another event. */
 export function useAway(leaves: () => void) {

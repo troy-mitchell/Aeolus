@@ -1651,6 +1651,118 @@ const cases = {
     await ui.close();
   },
 
+  /**
+   * The letters of a page can arrive after its text and then break the lines
+   * elsewhere. Wider ones stand for those of the system, whatever they are.
+   */
+  async letters() {
+    const id = "letters";
+    long(data, id, 60);
+    data.subject(id, "Late letters");
+    const font = readFileSync(dir + "/geist.woff2").toString("base64");
+    for (const width of [390, 1360]) {
+      const ui = await client("letters-" + width, { width });
+      const { page, item, place, rest } = ui;
+      await page.addInitScript((font) => {
+        if (location.protocol === "about:") return;
+        const bytes = Uint8Array.from(atob(font), (c) => c.charCodeAt(0));
+        const wide = new FontFace("Geist", bytes, {
+          weight: "100 900",
+          sizeAdjust: "150%",
+        });
+        window.letters = (own) =>
+          document.fonts[own ? "delete" : "add"](wide) && undefined;
+        const { late } = sessionStorage;
+        if (!late) return;
+        letters(false);
+        if (late !== "opening") return;
+        // Between the first movement of the list and the event about it.
+        const { scroll } = Element.prototype;
+        Element.prototype.scroll = function (...to) {
+          Element.prototype.scroll = scroll;
+          scroll.apply(this, to);
+          setTimeout(letters, 0, true);
+        };
+      }, font);
+      const reload = async (late) => {
+        await page.evaluate((late) => {
+          sessionStorage.late = late;
+        }, late);
+        await page.reload();
+        await ui.settled();
+      };
+      const arrive = (own) => page.evaluate((own) => letters(own), own);
+      const near = async (top, most, text) => {
+        const now = await ui.top(tall);
+        assert(Math.abs(now - top) <= most, `${width} ${text}: ${top}, ${now}`);
+      };
+
+      // In the middle of a message that is higher than the screen.
+      const tall = "entry-reply-letters50";
+      await ui.open(id, "reply-letters50");
+      await reload("");
+      const { height } = await item(tall).boundingBox();
+      await ui.wheel(height / 2 - 100);
+      await rest(500);
+      const middle = await ui.top(tall);
+      assert(middle < -200, "deep in the message: " + middle);
+      await reload("after");
+      const wide = (await item(tall).boundingBox()).height;
+      assert(wide > height + 40, "other letters: " + [height, wide]);
+      await near((middle * wide) / height, 2, "in other letters");
+      for (const own of [true, false]) {
+        const samples = await ui.frames(
+          ['[data-testid="entries"]', `[data-testid="${tall}"]`],
+          () => arrive(own),
+          600,
+        );
+        const seen = samples.map(([list, row]) => {
+          const high = row.bottom - row.top;
+          return [high, row.top - list.top - (middle * high) / height];
+        });
+        assert.equal(new Set(seen.map(([high]) => high)).size, 2);
+        assert(
+          seen.every(([, off]) => Math.abs(off) <= 2),
+          `${width}: the line moved: ${seen.map(([, off]) => Math.round(off))}`,
+        );
+      }
+      await arrive(true);
+      await rest(300);
+      await near(middle, 1, "in the first letters again");
+      for (let i = 0; i < 3; i++) {
+        await reload("opening");
+        await near(middle, 1, "with letters that arrive on the way");
+        await rest(500);
+        await near(middle, 1, "and after that");
+      }
+      ok(width + ": late letters leave the line of the reader in place");
+
+      // Whoever scrolls at that moment moves by that much and no further.
+      await reload("after");
+      const before = await ui.top(tall);
+      await ui.list.evaluate((list) => {
+        list.scrollTop -= 40;
+        letters(true);
+      });
+      await rest(500);
+      await near(before + 40, 1, "after a scroll in the same frame");
+      ok(width + ": late letters add nothing to a movement of the reader");
+
+      await item("latest").click();
+      await until(async () => (await place()).left <= 1, "the end");
+      await rest(500);
+      await reload("opening");
+      assert(Math.abs((await place()).left) <= 1, "opened at the end");
+      await reload("after");
+      assert(Math.abs((await place()).left) <= 1, "the end in other letters");
+      for (const own of [true, false])
+        await ui.pinned("late letters", () => arrive(own));
+      assert.equal(await item("latest").count(), 0);
+      await ui.close();
+      ok(width + ": late letters leave the end in place");
+    }
+  },
+
   /** A visit begins where the last one ended, or at what is new since. */
   async remembering() {
     const id = "places";

@@ -23,20 +23,25 @@ export const offset = (_list: ScrollViewInstance): number | undefined =>
  */
 export const holdChild = (_list: ScrollViewInstance, _index: number) => {};
 /**
- * Hold it also when a row changes by itself. `taken` reports that the reader
- * scrolls, where the scroll view does not tell a hand from a command. It
- * returns whether the list was moving by itself, which then has to stop.
+ * Hold it also when a row changes by itself, as in a browser when a font
+ * arrives after the text. Here a text has its height at once. `changed` has to
+ * measure the rows and hold the child at `index`. It learns how wide the list
+ * is now, because the event about that comes later. `taken` reports that the
+ * reader scrolls, where the scroll view does not tell a hand from a command.
+ * It returns whether the list was moving by itself, which then has to stop.
  */
 export const holdAlways =
-  (_list: ScrollViewInstance, _taken: () => boolean) => () => {};
+  (
+    _list: ScrollViewInstance,
+    _taken: () => boolean,
+    _changed: (index: number, width: number) => void,
+  ) =>
+  () => {};
 
 /** Up to how many rows are mounted wherever the reader is. */
 export const complete = 0;
 /** Whether a text is selected that has to stay mounted. */
 export const selecting = () => false;
-
-/** Whether a font is still on its way, which changes the height of a text. */
-export const lettering = () => false;
 
 /** Calls back before the app can end without another word. */
 export function useAway(leaves: () => void) {

@@ -29,7 +29,6 @@ import {
   complete,
   holdAlways,
   holdChild,
-  lettering,
   offset,
   selecting,
 } from "./ConversationDevice";
@@ -172,6 +171,8 @@ export function ConversationList(props: {
     /** The list went from the end to a new message, and nobody moved since. */
     let brought = false;
     let goal: Goal | undefined = {};
+    /** The place of a reader who has not moved since. */
+    let line: Goal | undefined;
     // keep() has told the scroll view which row to hold and waits for it.
     let keeping = false;
     let frame: number | undefined;
@@ -302,6 +303,7 @@ export function ConversationList(props: {
       else if (anchor() !== drawn.anchor) redraw();
     }
     function follow(value: boolean) {
+      line = undefined;
       if (value) {
         held = undefined;
         brought = false;
@@ -348,8 +350,7 @@ export function ConversationList(props: {
       if (!goal || goal.animated || gone) return;
       y = offset(list.current!) ?? y;
       const to = want(goal);
-      // Letters of another width would move the line inside its message.
-      const there = Math.abs(y - to) <= 1 && !(goal.part && lettering());
+      const there = Math.abs(y - to) <= 1;
       const same =
         !!height && goal.want === to && goal.y === y && goal.before !== rows;
       goal.still = same ? (goal.still ?? 0) + 1 : 0;
@@ -360,12 +361,13 @@ export function ConversationList(props: {
       if (!there && height) list.current?.scrollTo({ y: to, animated: false });
       frame = requestAnimationFrame(chase);
     }
-    function arrive({ key, offset: below }: Goal) {
+    function arrive({ key, offset: below, part }: Goal) {
       goal = undefined;
       moved(0);
       if (key !== undefined) {
         held = key;
         follow(close(y));
+        if (part) line = { key, offset: below, part };
         if (below === undefined && seq !== undefined) mark({ key, seq });
       }
       if (!settled) {
@@ -505,7 +507,17 @@ export function ConversationList(props: {
       /** While a row mounts: whether it is there without a movement. */
       known: (key: string) => !fresh.has(key),
       open() {
-        const off = holdAlways(list.current!, touched);
+        const off = holdAlways(list.current!, touched, (hold, now) => {
+          this.commit(hold);
+          // Other letters break the lines elsewhere. Keep the one at the edge.
+          const place = now === width ? (goal ?? line) : undefined;
+          if (!place?.part || held !== place.key || drawn.anchor !== held)
+            return;
+          const to = want(place);
+          if (Math.abs(y - to) <= 0.5) return;
+          list.current!.scrollTo({ y: to, animated: false });
+          y = offset(list.current!)!;
+        });
         return () => {
           gone = true;
           off();
@@ -537,6 +549,7 @@ export function ConversationList(props: {
       resized({ nativeEvent: { layout } }: LayoutChangeEvent) {
         if (layout.width !== width) {
           if (width) change(at.forget);
+          line = undefined;
           width = layout.width;
         }
         if (layout.height === height) return;
