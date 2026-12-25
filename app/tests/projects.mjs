@@ -701,6 +701,10 @@ async function scenario(options) {
   release = hold();
   await toggle.click();
   await delegates(true, "Saving…");
+  // The switch says so before its request has arrived.
+  await f.until(
+    (s) => s.subjects.find((s) => s.id === reader).delegation === "off",
+  );
   await f.api(`subjects/${reader}/configure`, { delegation: "inherit" });
   release();
   await note("Delegation changed again. Showing the latest value.");
