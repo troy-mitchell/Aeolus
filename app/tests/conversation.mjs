@@ -2768,6 +2768,22 @@ const cases = {
         .evaluate((line) => line.firstElementChild.getBoundingClientRect().x),
     ]);
     assert(Math.abs(field - recipient) <= 1, `${recipient}, not ${field}`);
+    // The room beside the button belongs to the field, to its upper edge.
+    const writes = () =>
+      draft.evaluate((node) => node === document.activeElement);
+    const blank = async () => {
+      const { x, y } = await send.boundingBox();
+      await page.mouse.click(x - 40, y + 4);
+    };
+    await draft.blur();
+    await blank();
+    assert(await writes(), "The press did not begin to write");
+    await page.keyboard.type("For it");
+    await draft.press("Home");
+    await blank();
+    await page.keyboard.type("Not ");
+    assert.equal(await value(), "Not For it");
+    assert.deepEqual(sent(), []);
     await draft.fill("For the console");
     await ui.open(a);
     assert.equal(await value(), "");

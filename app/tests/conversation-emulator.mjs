@@ -759,7 +759,9 @@ const cases = {
     const end = `Reply ${last} ends here.`;
     await byText(end);
     posts.length = 0;
-    await tap("draft");
+    // The room beside the button belongs to the field.
+    const { left, y } = await byId("send");
+    press({ x: Math.round(left - 60 * density), y });
     await until("the keyboard", keyboard);
     await wait(1000);
     await byText(end);
