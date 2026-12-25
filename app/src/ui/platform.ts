@@ -22,6 +22,8 @@ export const mono = Platform.select({ ios: "Menlo", default: "monospace" });
 
 /** Only these keep a code line from wrapping. */
 export const unwrapped: TextStyle = {};
+/** A view that scrolls takes each swipe, also with nothing to scroll. */
+export const greedy: boolean = true;
 /** A cut text does not spend its few lines on line breaks in a browser. */
 export const flowing: TextStyle = {};
 /** Lets a multi-line field grow. The native ones do so by themselves. */

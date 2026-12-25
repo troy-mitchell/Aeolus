@@ -323,6 +323,34 @@ test("only the first held message can be released, and only for the attempt show
     assert.equal(web.release(project(run, rest), "p", "one", shown), undefined);
 });
 
+test("the empty field names a project on a single line", () => {
+  const named = (title: string) => {
+    const state = project();
+    state.subjects[0].title = title;
+    return web.compose(state, "p", true).placeholder;
+  };
+  const name = "Flaky integration tests in the nightly pipeline";
+  assert.equal(named(name), "Message Flaky integration tests…");
+  assert.equal(
+    named("Exactly twenty-four long"),
+    "Message Exactly twenty-four long…",
+  );
+  assert.equal(
+    named("Exactly twenty-four longs"),
+    "Message Exactly twenty-four long…",
+  );
+  // A Chinese sign takes the room of two letters, and none is cut in half.
+  assert.equal(
+    named("慢速机器上夜间流水线里不稳定的集成测试"),
+    "Message 慢速机器上夜间流水线里不…",
+  );
+  assert.equal(
+    named("a慢速机器上夜间流水线里不稳定"),
+    "Message a慢速机器上夜间流水线里…",
+  );
+  assert.equal(named("👩".repeat(20)), `Message ${"👩".repeat(12)}…`);
+});
+
 test("labels follow the interface language and names stay as they are", (t) => {
   t.after(() => language("en"));
   language("zh-CN");

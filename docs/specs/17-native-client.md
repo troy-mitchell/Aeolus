@@ -41,7 +41,8 @@ and asks for one only after a 401. The storage format is a versioned object
 with a list of connections, although this version uses exactly one.
 
 - Accept the addresses the listener accepts: IPv4 loopback and
-  100.64.0.0/10. Explain a rejected address before sending the token.
+  100.64.0.0/10. Explain a rejected address before sending the token. Take
+  the full-width digits and signs of a Chinese keyboard for the same address.
 - Keep the token in the Android Keystore or iOS Keychain. Never put it in
   a URL, log, crash text, backup or ordinary preferences.
 - Send `Origin: http://host:port` on writes and on the event socket. It is
@@ -117,9 +118,11 @@ has used before. Keep them, or a user is signed out or loses a draft.
 A header holds the project drawer on the left and activity on the right. The
 name of a project between them opens its settings. While the left panel is a
 drawer, a project, the inbox and the settings have an arrow back in its place.
-Dialogs are sheets, and the composer stays above the keyboard. A swipe from
-the edge opens a drawer and a swipe back closes it. A swipe down closes a
-sheet. From 800 points of width a sheet is a dialog, and the actions open below
+Dialogs are sheets, and the composer stays above the keyboard. A press beside
+its buttons begins to write, like a press on the field. A swipe from
+the edge opens a drawer and a swipe back closes it. A table or code that fits
+on the screen leaves the swipe to the drawer, and wider code scrolls instead. A
+swipe down closes a sheet. From 800 points of width a sheet is a dialog, and the actions open below
 their button. The left panel stays open from 800 points of width and
 the right one from 1110. Render untrusted Markdown as native text nodes. Open
 only `http` and `https` links, in the system browser.
@@ -393,7 +396,9 @@ panel fade out. In a browser the focus then goes to the next row.
 The device stores the appearance (system, light or dark) and the language.
 The language follows the daemon until the user chooses one. Text follows the
 system font size and movement the reduced motion setting. Both platforms use
-their own fonts.
+their own fonts. For another font size Android draws the app anew in the same
+process. It begins at the console then, and nothing that the former screen had
+open shows above it.
 
 A browser adds a mouse and a keyboard. The shared components answer both, so
 no screen has to.

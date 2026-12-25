@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   Animated,
+  Pressable,
   StyleSheet,
   View,
   type TextInputInstance,
@@ -175,9 +176,18 @@ export function Composer(props: {
         {...keys}
       />
       <View style={styles.line}>
-        <Text kind="small" lines={1} style={styles.recipient}>
-          {now.recipient}
-        </Text>
+        {/* The frame looks like one field, so a press here writes too. */}
+        <Pressable
+          accessible={false}
+          focusable={false}
+          {...unfocusing}
+          onPress={() => field.current?.focus()}
+          style={styles.recipient}
+        >
+          <Text kind="small" lines={1}>
+            {now.recipient}
+          </Text>
+        </Pressable>
         {/* With an answer it goes at once. On its way out it would take the
             room of the modes, which come with the turn. */}
         <Presence key={String(!!sending)} shown={!!question}>
@@ -314,7 +324,14 @@ const useStyles = themed((c) => ({
     columnGap: 6,
   },
   // As far from the border as the text of the field.
-  recipient: { flexGrow: 1, flexShrink: 1, flexBasis: 90, marginLeft: 4 },
+  recipient: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 90,
+    alignSelf: "stretch",
+    justifyContent: "center",
+    marginLeft: 4,
+  },
   modes: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   target: {
     width: touch,
