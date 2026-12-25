@@ -151,6 +151,19 @@ function keys(state, id) {
 }
 
 /**
+ * As much of a name as one line of the empty field has room for, on a phone
+ * and with larger text. Android cuts through the second line. A Chinese sign
+ * is twice as wide as a letter.
+ * @param {string} name
+ */
+function start(name) {
+  let room = 24;
+  const signs = [...name];
+  const end = signs.findIndex((sign) => (room -= sign > "\u2e7f" ? 2 : 1) < 0);
+  return end < 0 ? name : signs.slice(0, end).join("").trimEnd();
+}
+
+/**
  * The composer. `question` opens its decision. `modes` follow in order
  * before the ordinary send button, which `enabled` controls. Without a single
  * character in the draft that button is `stop` instead, if there is one.
@@ -181,7 +194,7 @@ export function compose(state, id, online) {
       ? closed(offered)
       : id === "main"
         ? tr("Ask anything across your projects…")
-        : tr("Message") + " " + title(state, id) + "…",
+        : tr("Message") + " " + start(title(state, id)) + "…",
     recipient: subject
       ? [
           agentName(subject.adapter),
