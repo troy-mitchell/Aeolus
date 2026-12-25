@@ -103,24 +103,170 @@ const markers = new Map([
 ]);
 
 /**
- * The emphasis in one line of public progress. The daemon joined its lines
- * and removed its backticks, so a full parser would read the name `__init__`
- * as bold and "1." as a list. A marker beside Chinese punctuation counts
- * here, although CommonMark leaves it as text. A link shows only its label,
- * and `handlers[irq](data)` is no link.
+ * The cells of one row or of several, without the empty ones. An escaped pipe
+ * belongs to its cell.
+ * @param {string} rows
+ */
+const cells = (rows) =>
+  (rows.match(/(?:\\[^]?|[^\\|])+/g) ?? [])
+    .map((text) => text.replaceAll("\\|", "|").trim())
+    .filter(Boolean)
+    .join(" · ");
+/** The line of dashes below the head of a table, whole or cut off. @param {string} line */
+const divides = (line) =>
+  /^[|:\s-]+$/.test(line) &&
+  line.includes("|") &&
+  line.includes(line.startsWith("|") ? "-" : "--");
+/** Whether a pipe ends the line that is not escaped. @param {string} line */
+const closed = (line) => /(?:^|[^\\])(?:\\\\)*\|$/.test(line);
+/** A row that shows it by itself. `||` alone is none. @param {string} line */
+const framed = (line) =>
+  line.startsWith("|") && closed(line) && /[^|]/.test(line);
+
+/**
+ * What stands after a text that a mark kept apart from the next one: a dot,
+ * unless it ends with punctuation.
+ * @param {string} text
+ */
+const joint = (text) =>
+  !text ? "" : /[.,:;!?…。，：；！？、][*~]*$/.test(text) ? " " : " · ";
+
+/**
+ * A Markdown text in one line without the marks of its blocks, for a place
+ * that shows only the beginning. Headings, quotes and list items lose their
+ * mark. Fences, rules and the line of dashes in a table disappear. The number
+ * of a list item stays, and so does everything inside a fence. Read the rest
+ * with `inline`.
+ *
+ * A pipe marks a table only in a line that has one at both ends, that is next
+ * to the line of dashes or that continues a table. The text can be cut
+ * anywhere. So a last line needs only the first pipe if it begins a block, and
+ * a first line only the last one if a row follows.
+ * The terminal draws the same cases, see tests/fixtures/summaries.json.
+ * @param {string} source
+ */
+export function flatten(source) {
+  const lines = source.split("\n").map((line) => line.trim());
+  const bare = lines.map((line) =>
+    line.replace(/^(?:(?:#{1,6}|[-*+])(?:\s+|$)|>\s*)+/, ""),
+  );
+  let shown = "",
+    fence = "",
+    begins = true,
+    // The text before is a heading, an item or a row.
+    marked = false;
+  /** @type {"rows" | "body" | undefined} The body follows the dashes. */
+  let table;
+  /** What comes next starts a block of its own. */
+  const end = () => {
+    table = undefined;
+    begins = true;
+  };
+  for (const [i, text] of bare.entries()) {
+    const marks = /^(`{3,}|~{3,})[^`]*$/.exec(text)?.[1] ?? "";
+    if (fence ? marks === text && marks.startsWith(fence) : marks) {
+      fence = fence ? "" : marks;
+      marked = false;
+      end();
+      continue;
+    }
+    if (fence) {
+      shown += " " + lines[i];
+      continue;
+    }
+    if (!text || /^([-*_=])\1{2,}$/.test(text)) {
+      end();
+      continue;
+    }
+    const mark = lines[i].slice(0, lines[i].length - text.length);
+    const own = /[-*+#]/.test(mark);
+    if (own) end();
+    if (divides(text)) {
+      table = "body";
+      continue;
+    }
+    const next = bare[i + 1] ?? "";
+    const row =
+      table === "body" ||
+      framed(text) ||
+      (table && text.startsWith("|")) ||
+      (text.includes("|") && divides(next)) ||
+      // The ends of a text that was cut within a row. `|x|` is a formula.
+      (!i && closed(text) && framed(next)) ||
+      (i === bare.length - 1 &&
+        (begins || /[:：][*~]*$/.test(shown)) &&
+        /^\|(?:\s|[^|]+$)/.test(text));
+    const words = row ? cells(text) : text;
+    const part = row || own;
+    if (words)
+      shown += (part || (marked && begins) ? joint(shown) : " ") + words;
+    // A line without a mark continues the item above it.
+    marked = part || (marked && !begins);
+    table = row ? (table ?? "rows") : undefined;
+    begins = mark.includes("#");
+  }
+  return shown.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * The daemon joins the lines of public progress. Only the dashes then tell a
+ * table from other pipes: as many cells as they have stand before them, and in
+ * each row that follows.
+ * @param {string} line
+ * @returns {string}
+ */
+function joinedTable(line) {
+  const pipes = [...line.matchAll(/\\[^]|\|/g)].flatMap(({ 0: mark, index }) =>
+    mark === "|" ? index : [],
+  );
+  /** @param {number} i What stands between a pipe and the next one. */
+  const cell = (i) => line.slice(pipes[i] + 1, pipes[i + 1]).trim();
+  for (let i = 2, count = 0; i < pipes.length; i += count + 1) {
+    count = 0;
+    while (i + count + 1 < pipes.length && /^:?-+:?$/.test(cell(i + count)))
+      count++;
+    const first = i - 1 - count;
+    if (!count || first < 0 || cell(i - 1)) continue;
+    let last = i + count;
+    while (last + count + 1 < pipes.length && !cell(last)) last += count + 1;
+    let rows =
+      line.slice(pipes[first], pipes[i]) +
+      line.slice(pipes[i + count], pipes[last] + 1);
+    let rest = line.slice(pipes[last] + 1).trim();
+    // The length limit can end the last row.
+    if (rest.startsWith("|") && rest.endsWith("…")) {
+      rows += rest;
+      rest = "";
+    }
+    return [cells(rows), joinedTable(rest)].reduce(
+      (shown, part) => shown + (part && joint(shown) + part),
+      line.slice(0, pipes[first]).trim(),
+    );
+  }
+  return line;
+}
+
+/**
+ * One line of public progress: its emphasis, and the cells of a table. The
+ * daemon joined its lines and removed its backticks, so a full parser would
+ * read the name `__init__` as bold and "1." as a list.
  * The terminal draws the same cases, see tests/fixtures/emphasis.json.
  * @param {string} source
+ */
+export const emphasis = (source) => inline(joinedTable(source));
+
+/**
+ * The emphasis in one line of text. A marker beside Chinese punctuation counts
+ * here, although CommonMark leaves it as text. A link shows only its label,
+ * and `handlers[irq](data)` is no link.
+ * @param {string} line
  * @returns {Node[]}
  */
-export function emphasis(source) {
-  const text = source.replace(
+export function inline(line) {
+  const text = line.replace(
     /(!?)\[([^[\]]+)\]\([^()\s]*\)/gu,
     (link, image, label, at) =>
-      !/[\w\]]/.test(source[at - 1] ?? "")
-        ? label
-        : image
-          ? image + label
-          : link,
+      !/[\w\]]/.test(line[at - 1] ?? "") ? label : image ? image + label : link,
   );
   // The length limit can take the closing marker away.
   const cut = text.endsWith("…");
@@ -194,3 +340,6 @@ export function plainText(nodes) {
     )
     .join("");
 }
+
+/** A whole message as one line of text. */
+export const summary = (text = "") => plainText(inline(flatten(text)));

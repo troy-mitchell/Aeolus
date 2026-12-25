@@ -111,8 +111,30 @@ export function useCover(over: boolean, dismiss: () => void) {
   }, [over]);
 }
 
-export function useWindowTitle(title: string) {
+/** The listener's policy refuses an icon that is no file. */
+function setIcon(waits: boolean) {
+  const link = document.querySelector('link[rel="icon"]');
+  const file = waits ? "/mark-waiting.svg" : "/mark.svg";
+  // The same address again would load it again.
+  if (link?.getAttribute("href") !== file) link?.setAttribute("href", file);
+}
+export function useWindowTitle({
+  title,
+  waits,
+}: {
+  title: string;
+  waits: boolean;
+}) {
   useLayoutEffect(() => {
     document.title = title;
   }, [title]);
+  useLayoutEffect(() => setIcon(waits), [waits]);
+  // Whoever signs out leaves neither a name nor a number in the tab.
+  useLayoutEffect(
+    () => () => {
+      document.title = "Aeolus";
+      setIcon(false);
+    },
+    [],
+  );
 }

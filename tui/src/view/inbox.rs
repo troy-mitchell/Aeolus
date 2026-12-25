@@ -181,7 +181,8 @@ fn messages(
         };
         let title =
             crate::transcript::sanitize(app.title(item["subject"].as_str().unwrap_or_default()));
-        let text = crate::transcript::sanitize(item["text"].as_str().unwrap_or_default());
+        let text = item["text"].as_str().unwrap_or_default();
+        let text = crate::transcript::sanitize(&crate::markdown::summary(text));
         let heading = Line::from(vec![
             format!(" {label:<8} ").fg(color),
             format!("{age:>4} · ").fg(MUTED),

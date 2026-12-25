@@ -94,6 +94,8 @@ The button on the left of the header opens your projects, the one on the
 right the current work, with a dot while something runs. A swipe from either
 side does the same. The same button, a tap beside the panel or a swipe back
 closes it. A tablet or a phone on its side can show the panels permanently.
+The left button also shows how many decisions and unread replies wait for you.
+The number is amber while a decision is among them and gray for replies alone.
 
 The inbox and the settings have an arrow in place of the left button. It
 leads back to where you were, and so does the back action of the phone. That

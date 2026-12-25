@@ -41,14 +41,14 @@ export function date(ms, full = false) {
 export function number(n) {
   return n.toLocaleString(locale, { maximumFractionDigits: 6 });
 }
+/** @param {string} text */
+const oneLine = (text) => text.replace(/\s+/g, " ").trim();
 /**
- * The start of a text on one line. A snapshot may come without the text.
+ * The start of a text on one line. A snapshot may come without the text. Pass
+ * `flatten` from markdown.js to read Markdown.
  * @param {string} [text]
  */
-export function excerpt(text = "") {
+export function excerpt(text = "", read = oneLine) {
   const prefix = Array.from(text.slice(0, 400)).slice(0, 180).join("");
-  return (
-    prefix.replace(/\s+/g, " ").trim() +
-    (text.length > prefix.length ? "…" : "")
-  );
+  return read(prefix) + (text.length > prefix.length ? "…" : "");
 }

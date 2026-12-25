@@ -8,7 +8,7 @@ import {
 } from "react";
 import { Animated, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { header } from "../../client/navigation.js";
+import { header, panelButton, windowTitle } from "../../client/navigation.js";
 import { tr } from "../../client/text.js";
 import { same } from "../../client/trail.js";
 import { Shown } from "./place";
@@ -242,10 +242,9 @@ function Header() {
   const { title, hint, crumb, configurable, working } = useSession((s) =>
     header(s.state, s.page, s.subject),
   );
+  const projects = useSession((s) => panelButton(s.state));
   const status = online ? tr("Connected") : tr("Offline");
-  useWindowTitle(
-    page === "chat" && subject === "main" ? "Aeolus" : title + " · Aeolus",
-  );
+  useWindowTitle(useSession((s) => windowTitle(s.state, s.page, s.subject)));
   return (
     <View style={[styles.header, { paddingTop: insets.top }]}>
       {/* A page is a step aside. Beside the panel nothing has gone away. */}
@@ -260,8 +259,14 @@ function Header() {
         <PanelButton
           side="left"
           id="projects"
-          label={tr("Projects")}
+          label={projects.label}
           icon="menu"
+          badge={
+            projects.badge && {
+              text: projects.badge.text,
+              tone: projects.badge.urgent ? "amber" : "muted",
+            }
+          }
           onDrawer={() => actions.drawer("left")}
         />
       )}

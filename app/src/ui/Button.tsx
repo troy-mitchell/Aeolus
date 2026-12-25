@@ -61,14 +61,16 @@ export function Button(
 }
 
 /**
- * A round button with only an icon. `mark` puts a dot on it. `small` draws a
- * lighter icon for use beside text and keeps the full touch target.
+ * A round button with only an icon. `mark` puts a dot on it and `badge` a
+ * short count, which the label has to say in words. `small` draws a lighter
+ * icon for use beside text and keeps the full touch target.
  */
 export function IconButton(
   props: Common & {
     icon: IconId;
     busy?: boolean;
     mark?: Tone;
+    badge?: { text: string; tone: Tone };
     small?: boolean;
     /** The side panel that it opens or closes */
     panel?: { side: Side; open: boolean };
@@ -94,25 +96,46 @@ export function IconButton(
       style={styles.target}
     >
       {(state) => (
-        <View
-          style={[
-            styles.round,
-            styles[kind],
-            feedback(state),
-            disabled && styles.disabled,
-          ]}
-        >
-          {busy ? (
-            <Spinner tone={tone} />
-          ) : (
-            <Icon name={props.icon} size={small ? 16 : 19} tone={tone} />
-          )}
-          {props.mark && (
+        <>
+          <View
+            style={[
+              styles.round,
+              styles[kind],
+              feedback(state),
+              disabled && styles.disabled,
+            ]}
+          >
+            {busy ? (
+              <Spinner tone={tone} />
+            ) : (
+              <Icon name={props.icon} size={small ? 16 : 19} tone={tone} />
+            )}
+            {props.mark && (
+              <View
+                style={[styles.mark, { backgroundColor: colors[props.mark] }]}
+              />
+            )}
+          </View>
+          {props.badge && (
             <View
-              style={[styles.mark, { backgroundColor: colors[props.mark] }]}
-            />
+              testID={props.id && props.id + "-badge"}
+              aria-hidden
+              style={[
+                styles.badge,
+                { backgroundColor: colors[props.badge.tone] },
+              ]}
+            >
+              <Text
+                kind="small"
+                tone="bg"
+                maxFontSizeMultiplier={1.4}
+                style={styles.count}
+              >
+                {props.badge.text}
+              </Text>
+            </View>
           )}
-        </View>
+        </>
       )}
     </Press>
   );
@@ -255,5 +278,27 @@ const useStyles = themed((c) => ({
     width: 7,
     height: 7,
     borderRadius: 4,
+  },
+  // Out of the layout and inside the button. It grows over the icon, never
+  // over what stands beside the button.
+  badge: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    minWidth: 20,
+    minHeight: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+    borderWidth: 2,
+    borderColor: c.bg,
+    borderRadius: 12,
+    pointerEvents: "none",
+  },
+  count: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
 }));

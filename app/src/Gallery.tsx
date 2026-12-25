@@ -272,6 +272,19 @@ function Components() {
             mark="amber"
             onPress={nothing}
           />
+          {[
+            { text: "3", tone: "amber" as Tone },
+            { text: "3", tone: "muted" as Tone },
+            { text: "99+", tone: "amber" as Tone },
+          ].map((badge) => (
+            <IconButton
+              key={badge.text + badge.tone}
+              label={badge.text + " waiting"}
+              icon="menu"
+              badge={badge}
+              onPress={nothing}
+            />
+          ))}
           <IconButton
             label="Border"
             kind="default"

@@ -38,15 +38,18 @@ them without a build step. The app's `tsc` checks their JSDoc types.
 - Describe the state you read in `snapshot.js` and import its types. Keep one
   description for every module.
 - Draw icons from `icons.js` and replies from the tree of `markdown.js`. Pass
-  the lexer in. Public progress is one line and takes `emphasis` instead. Change
-  its cases in `tests/fixtures/emphasis.json` for the terminal too. The tree has no HTML, image or address other than http and
+  the lexer in. Public progress is one line and takes `emphasis` instead. Any
+  other message on one line takes `summary`, or `excerpt` with `flatten`. Change
+  their cases in `tests/fixtures/emphasis.json` and `summaries.json` for the
+  terminal too. The tree has no HTML, image or address other than http and
   https, and its depth is limited. Never add a node that a client would have
   to interpret.
 - Build view models from plain data. `reuse` in `reuse.js` keeps the identity
   of unchanged parts between two of them, so a client redraws only the rest.
 - Change a color in `theme.js` and in `app/public/page.css` together.
 - An open conversation takes its rows from `transcript.js` and its composer
-  from `compose.js`. `navigation.js` describes what surrounds it and `trail.js`
+  from `compose.js`. `navigation.js` describes what surrounds it and counts what
+  waits for the user in `outstanding`, the only place that does. `trail.js`
   names each place and the way back. `position.js` decides where it opens and
   what is new there. Take both from it and keep no second memory. Submit
   every request through `commands.js`, which repeats an unconfirmed one

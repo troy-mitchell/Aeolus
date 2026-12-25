@@ -183,6 +183,83 @@ test("a pressed question opens only while the same one waits", () => {
     assert.equal(pending(change), undefined);
 });
 
+test("the panel, its button and the window count the same things", (t) => {
+  const question = { kind: "question", needs: true, questionId: "q" };
+  const shown = (state: any, page = "chat", id = "one") => {
+    const { count } = web.sidebar(state, page, id)[0];
+    const { label, badge } = web.panelButton(state);
+    const { title, waits } = web.windowTitle(state, page, id);
+    return [count, label, badge, title, waits];
+  };
+  const quiet = [
+    "0",
+    "Projects",
+    undefined,
+    "Project one · Aeolus",
+    false,
+  ] as const;
+  assert.deepEqual(shown(snapshot()), quiet);
+  // What the user ignores is in no number. Neither is work, nor a reminder
+  // that a turn has been quiet.
+  assert.deepEqual(
+    shown(
+      snapshot({
+        runs: [run("one", { status: "waiting" }), run("two")],
+        inbox: [
+          notice("one", { ...question, muted: true }),
+          notice("two", { muted: true }),
+        ],
+      }),
+    ),
+    quiet,
+  );
+  const unread = snapshot({ inbox: [notice("one"), notice("two")] });
+  assert.deepEqual(shown(unread), [
+    "2",
+    "Projects, 2 unread",
+    { text: "2", urgent: false },
+    "(2) Project one · Aeolus",
+    true,
+  ]);
+  assert.equal(web.windowTitle(unread, "chat", "main").title, "(2) Aeolus");
+  assert.equal(
+    web.windowTitle(unread, "inbox", "one").title,
+    "(2) Inbox · Aeolus",
+  );
+  const both = snapshot({
+    // The same turn waits and has a question. That is one thing to do.
+    runs: [run("one", { status: "waiting" })],
+    inbox: [notice("two"), notice("one", question)],
+  });
+  const count = { text: "2", urgent: true };
+  assert.deepEqual(shown(both).slice(0, 3), [
+    "2",
+    "Projects, 1 needs you, 1 unread",
+    count,
+  ]);
+  const many = (needs: number, unread: number) =>
+    snapshot({
+      inbox: Array.from({ length: needs + unread }, (_, i) =>
+        notice("main", { id: "n" + i, ...(i < needs && question) }),
+      ),
+    });
+  assert.equal(shown(many(99, 0))[3], "(99) Project one · Aeolus");
+  assert.deepEqual(shown(many(2, 118)), [
+    "120",
+    "Projects, 2 need you, 118 unread",
+    { text: "99+", urgent: true },
+    "(99+) Project one · Aeolus",
+    true,
+  ]);
+  t.after(() => language("en"));
+  language("zh-CN");
+  assert.deepEqual(shown(both).slice(0, 3), [
+    "2",
+    "项目，1 项待处理，1 条未读",
+    count,
+  ]);
+});
+
 test("delegation marks say whether jobs still run", (t) => {
   t.after(() => language("en"));
   const state = snapshot({ runs: [run("one", { status: "delegated" })] });

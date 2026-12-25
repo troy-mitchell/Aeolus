@@ -8,6 +8,7 @@ import {
   waitingForClientExit,
 } from "./model.js";
 import { jobActions, stopping, waits, workers } from "./job.js";
+import { flatten } from "./markdown.js";
 import { add, clientRetry, elapsed, period } from "./progress.js";
 import { date, excerpt, number, tr } from "./text.js";
 
@@ -159,8 +160,13 @@ function word(run, now) {
   return mark(run, now) === "waiting" ? tr("Waiting") : status(run, now);
 }
 
-/** @param {string | undefined} text The first line of it */
-const line = (text) => excerpt(text?.trim().split("\n", 1)[0] ?? "");
+/** The first line that says something. @param {string} [text] */
+function line(text = "") {
+  for (const row of text.trim().split("\n", 20)) {
+    const words = excerpt(row, flatten);
+    if (words) return words;
+  }
+}
 
 /**
  * Why a run does not go on, or why it failed. The state itself says enough
@@ -170,7 +176,7 @@ const line = (text) => excerpt(text?.trim().split("\n", 1)[0] ?? "");
  */
 export function reason(state, run, now = Date.now()) {
   if (run.status === "failed" || run.status === "uncertain")
-    return line(run.result) || undefined;
+    return line(run.result);
   if (mark(run, now) !== "waiting") return;
   const wait = externalWait(run);
   if (wait) return wait.reason + " · " + wait.deadline;

@@ -3,6 +3,7 @@
 //! as bold and "1." as a list. A marker beside Chinese punctuation counts
 //! here, although CommonMark leaves it as text. Keep the cases in step with
 //! `emphasis` in client/markdown.js through tests/fixtures/emphasis.json.
+use super::summary::{cells, join};
 use ratatui::style::Modifier;
 
 struct Marker<'a> {
@@ -81,8 +82,64 @@ fn markers(text: &str) -> Vec<Marker<'_>> {
     found
 }
 
+/// Only the dashes tell a table from other pipes once the daemon has joined
+/// its lines: as many cells as they have stand before them, and in each row
+/// that follows.
+fn joined_table(line: &str) -> String {
+    let mut pipes = Vec::new();
+    let mut escaped = false;
+    for (at, c) in line.char_indices() {
+        if c == '|' && !escaped {
+            pipes.push(at);
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    // What stands between a pipe and the next one.
+    let cell = |i: usize| {
+        let end = pipes.get(i + 1).copied().unwrap_or(line.len());
+        line[pipes[i] + 1..end].trim()
+    };
+    let dashes = |i: usize| {
+        let text = cell(i);
+        let text = text.strip_prefix(':').unwrap_or(text);
+        let text = text.strip_suffix(':').unwrap_or(text);
+        i + 1 < pipes.len() && !text.is_empty() && text.bytes().all(|b| b == b'-')
+    };
+    let mut i = 2;
+    while i < pipes.len() {
+        let count = (i..pipes.len()).take_while(|&at| dashes(at)).count();
+        if count == 0 || i <= count || !cell(i - 1).is_empty() {
+            i += count + 1;
+            continue;
+        }
+        let first = pipes[i - 1 - count];
+        let mut last = i + count;
+        while last + count + 1 < pipes.len() && cell(last).is_empty() {
+            last += count + 1;
+        }
+        let mut rows = line[first..pipes[i]].to_owned();
+        rows.push_str(&line[pipes[i + count]..=pipes[last]]);
+        let mut rest = line[pipes[last] + 1..].trim();
+        // The length limit can end the last row.
+        if rest.starts_with('|') && rest.ends_with('…') {
+            rows.push_str(rest);
+            rest = "";
+        }
+        let mut shown = line[..first].trim().to_owned();
+        join(&mut shown, &cells(&rows));
+        join(&mut shown, &joined_table(rest));
+        return shown;
+    }
+    line.to_owned()
+}
+
+/// One line of public progress: its emphasis, and the cells of a table.
 pub(crate) fn emphasis(source: &str) -> Vec<(String, Modifier)> {
-    let text = without_links(source);
+    inline(&joined_table(source))
+}
+
+fn inline(line: &str) -> Vec<(String, Modifier)> {
+    let text = without_links(line);
     // The length limit can take the closing marker away.
     let cut = text.ends_with('…');
     let found = markers(&text);
@@ -127,9 +184,14 @@ pub(crate) fn emphasis(source: &str) -> Vec<(String, Modifier)> {
     parts
 }
 
-/// The same text for a row that has no room for styles.
+/// One line of text without its emphasis.
+pub(crate) fn plain(line: &str) -> String {
+    inline(line).into_iter().map(|(text, _)| text).collect()
+}
+
+/// Public progress for a row that has no room for styles.
 pub(crate) fn unmarked(source: &str) -> String {
-    emphasis(source).into_iter().map(|(text, _)| text).collect()
+    plain(&joined_table(source))
 }
 
 #[cfg(test)]

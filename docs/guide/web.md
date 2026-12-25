@@ -34,6 +34,14 @@ its edge, tap outside it or press Esc to close it. The inbox and the settings
 have an arrow back in place of the left button. A sheet, a drawer or a text
 selection pauses automatic reading. The interface respects reduced motion.
 
+While the left panel is closed, its button shows how much waits for you: the
+open decisions and the unread replies in one number. It is amber while a
+decision is among them and gray for replies alone. Above 99 it reads `99+`.
+Ignored decisions do not count. The browser tab shows the same number before
+its title, such as `(3) Aeolus`, and an amber dot on its icon. Both go when
+nothing waits and when you sign out. While the connection is lost, they keep
+the last number.
+
 Open **Settings → Environment** to see the running daemon's local checks
 for Fast, architects and optional executors. A check that failed names its
 repair command. The checks never start an inference or refresh a login.
@@ -218,11 +226,12 @@ settings.
   one line gives its state and duration. A failed turn is red and says why.
   A line separates turns. Direct project turns start folded: one line for
   the request and one for the result or the current state, with the number
-  of jobs. Use **Expand turn** or **Fold turn** to change one turn in this
-  tab, or press its text. The pressed row stays in place. **Actions →
-  Fold all** and **Unfold all** change every turn on the page and keep your
-  place. Select the project name beside the request to open the
-  original message. Reading a folded excerpt leaves its reply unread.
+  of jobs. A table, a list or a heading appears there as plain words. Use
+  **Expand turn** or **Fold turn** to change one turn in this tab, or press
+  its text. The pressed row stays in place. **Actions → Fold all** and
+  **Unfold all** change every turn on the page and keep your place. Select
+  the project name beside the request to open the original message. Reading a
+  folded excerpt leaves its reply unread.
   If you're reading at the bottom, the last message stays visible when
   the window resizes or text arrives. A new reply that is longer than the
   window shows its beginning. Scroll up to stay where you are. In a wide

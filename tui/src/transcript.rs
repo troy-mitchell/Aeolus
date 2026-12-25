@@ -10,6 +10,7 @@ pub(crate) mod work;
 
 use crate::i18n::tr;
 use crate::{
+    markdown,
     shell::{App, items},
     theme::*,
 };
@@ -1182,9 +1183,9 @@ fn job_lines(lines: &mut Lines, r: &Value, details: bool) {
     } {
         tags.push(state);
     }
-    if !details && let Some(goal) = r["text"].as_str().and_then(|s| s.lines().next()) {
+    if !details && let Some(goal) = r["text"].as_str().map(markdown::headline) {
         lines.push(Line::from(
-            format!("  {}", truncate(&sanitize(goal), 110)).fg(FG),
+            format!("  {}", truncate(&sanitize(&goal), 110)).fg(FG),
         ));
     }
     if !tags.is_empty() {
@@ -1263,9 +1264,10 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
                 lines.push(Line::from(format!("  {}", truncate(reason, 120)).fg(FG)));
             } else if let Some(progress) = r["progress"]
                 .as_str()
-                .and_then(|s| s.lines().find(|l| !l.trim().is_empty()))
+                .map(markdown::headline)
+                .filter(|s| !s.is_empty())
             {
-                lines.push(Line::from(format!("  {}", truncate(progress, 100)).fg(FG)));
+                lines.push(Line::from(format!("  {}", truncate(&progress, 100)).fg(FG)));
             }
         }
         Some("waiting_quota") => {
@@ -1329,9 +1331,10 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
                 }
                 if let Some(err) = r["result"]
                     .as_str()
-                    .and_then(|s| s.lines().find(|l| !l.trim().is_empty()))
+                    .map(markdown::headline)
+                    .filter(|s| !s.is_empty())
                 {
-                    parts.push(truncate(err, 80));
+                    parts.push(truncate(&err, 80));
                 }
             }
             parts.push(tr("Enter for details").into());
@@ -1913,11 +1916,7 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value, width: usize) {
         && let Some(reason) = r["result"].as_str()
     {
         lines.push(Line::from(
-            format!(
-                "   {}",
-                truncate(reason.lines().next().unwrap_or_default(), 160)
-            )
-            .fg(DANGER),
+            format!("   {}", truncate(&markdown::headline(reason), 160)).fg(DANGER),
         ));
     }
     for blocker in items(&r["blockedBy"]) {

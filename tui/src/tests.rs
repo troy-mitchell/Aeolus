@@ -8980,6 +8980,66 @@ fn console_timeline_fold_is_local_and_only_complete_visible_replies_count_as_rea
 }
 
 #[test]
+fn one_line_of_a_message_has_no_marks_of_a_table_where_the_open_message_draws_one() {
+    let table = "## 结果\n\n| 测试 | **原因** |\n|---|---|\n| a\\|b | done |";
+    let line = "结果·测试·原因·a|b·done";
+    let mut a = timeline_app();
+    a.data["entries"][0]["text"] = json!(table);
+    a.data["entries"][4]["text"] = json!(table);
+    a.data["inbox"][0]["text"] = json!(table);
+    let folded = screen(&a, 114);
+    assert!(folded.contains(line), "{folded}");
+    assert!(
+        folded.contains(&line.replace("原因", "**原因**")),
+        "{folded}"
+    );
+    // The size limit can cut a table anywhere.
+    a.data["entries"][4]["text"] = json!(format!("| 名称 | {} |\n|---|---|", "长".repeat(400)));
+    a.revision += 1;
+    let cut = screen(&a, 114);
+    assert!(cut.contains("名称·长长") && cut.contains("长…"), "{cut}");
+    assert!(!cut.contains("|名称"), "{cut}");
+    a.data["entries"][4]["text"] = json!(table);
+    a.revision += 1;
+    screen(&a, 114);
+    keys(&mut a, "ggJz");
+    let open = screen(&a, 114);
+    assert!(open.contains("测试│原因"), "{open}");
+    keys(&mut a, " n");
+    let inbox = screen(&a, 114);
+    assert!(inbox.contains(line), "{inbox}");
+}
+
+#[test]
+fn activity_and_job_lines_skip_marks_that_say_nothing() {
+    let mut a = activity_app();
+    a.data["runs"][0]["text"] = json!("## Check\nmore");
+    a.data["runs"][0]["result"] = json!("```\nExit code 1\n```");
+    a.data["runs"][0]["status"] = json!("failed");
+    let job = screen(&a, 120);
+    assert!(job.contains("Exitcode1") && !job.contains("```"), "{job}");
+    let mut a = app(json!({
+        "subjects":[{"id":"s"}],
+        "runs":[{
+            "id":"r", "subject":"s", "status":"completed", "text":"> Compare",
+            "result":"| 测试 | 原因 |\n|---|---|\n| one | **two** |"
+        }]
+    }));
+    a.open("s".into());
+    a.focus = Focus::Read;
+    press(&mut a, Char('p'));
+    a.feed = true;
+    let panel = screen(&a, 160);
+    assert!(panel.contains("测试·原因·one·two"), "{panel}");
+    assert!(
+        !panel.contains(">Compare") && panel.contains("Compare"),
+        "{panel}"
+    );
+    assert_eq!(crate::markdown::headline("---\n\n# One\ntwo"), "One");
+    assert_eq!(crate::markdown::headline("---\n***\n"), "");
+}
+
+#[test]
 fn console_timeline_survives_reordered_indices_and_renames_without_retargeting_links() {
     use crate::transcript::Message;
     let mut a = timeline_app();

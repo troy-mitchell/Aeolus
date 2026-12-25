@@ -3,7 +3,7 @@
 import { outcome } from "./card.js";
 import { release } from "./compose.js";
 import { receipt as consoleReceipt, unanswered } from "./live.js";
-import { emphasis, plainText } from "./markdown.js";
+import { flatten, inline, plainText } from "./markdown.js";
 import {
   active,
   agentName,
@@ -224,8 +224,8 @@ function message(state, id, e, key) {
     outcome: over,
     excerpt: folded
       ? mine
-        ? excerpt(text)
-        : plainText(emphasis(excerpt(text)))
+        ? excerpt(text, flatten)
+        : plainText(inline(excerpt(text, flatten)))
       : undefined,
     unread,
     receipt: progress,

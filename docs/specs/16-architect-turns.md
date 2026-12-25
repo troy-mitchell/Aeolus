@@ -71,7 +71,9 @@ a gap.
 A public line is one line of the message's Markdown. When the daemon joins
 the lines of a message, it turns a heading of the second level or below
 into bold text and a list marker into `•`, and drops rules. A message of
-one line stays as it is.
+one line stays as it is. The rows of a table end up in the same line. Clients
+find it by its row of dashes with as many cells before it, and show the cells
+separated by ` · `. Every other pipe is text.
 
 Clients draw `**bold**`, `*italic*`, `***both***` and `~~deleted~~`, show
 only the label of a link and remove a backslash before a marker. Everything

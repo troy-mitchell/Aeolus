@@ -3,5 +3,8 @@ export { trail } from "../../client/trail.js";
 
 /** Whether something covers the screen, which the way back closes first. */
 export const useCover = (_covered: boolean, _close: () => void) => {};
-/** The name of the window, which is the title of a page. */
-export const useWindowTitle = (_title: string) => {};
+/** What the window is called, which is the title of a page, and its icon. */
+export const useWindowTitle = (_window: {
+  title: string;
+  waits: boolean;
+}) => {};
