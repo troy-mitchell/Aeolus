@@ -15,7 +15,7 @@ import {
 import type { Interruption } from "../contracts/supervision.ts";
 import { delegationState, delegationViews } from "./delegation.ts";
 import { migrateInbox, quietAttempt, type Notice } from "./inbox.ts";
-import { expireTitles } from "./deleted.ts";
+import { expireTitles, recentDeletions } from "./deleted.ts";
 import { DatabaseSync } from "node:sqlite";
 import { supportedSchema } from "./schema.ts";
 import { join } from "node:path";
@@ -476,6 +476,9 @@ export class Store {
             attempt TEXT PRIMARY KEY, run TEXT NOT NULL, owner TEXT NOT NULL, identity TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS deleted_subjects(
             id TEXT PRIMARY KEY, at INTEGER NOT NULL, title TEXT);
+          CREATE TABLE IF NOT EXISTS deletion_journal(
+            kind TEXT NOT NULL, id TEXT NOT NULL, subject TEXT NOT NULL,
+            body TEXT NOT NULL, PRIMARY KEY(kind,id));
           CREATE TABLE IF NOT EXISTS turn_history(
             id INTEGER PRIMARY KEY CHECK(id=1), first_start INTEGER NOT NULL);
           CREATE INDEX IF NOT EXISTS attempt_activity ON attempts(json_extract(body,'$.run'))
@@ -868,9 +871,10 @@ export class Store {
         inbox: ["ignore", "restore"],
         send: ["queue", "interrupt"],
         jobs: ["amend", "redirect", "cancel"],
-        subjects: ["configure"],
+        subjects: ["configure", "delete"],
         environment: ["checks", "requiresConsole"],
       },
+      deleted: recentDeletions(this),
       inbox: notices.map(({ action, ...item }) => {
         const report = reports.get(item.source);
         if (

@@ -2,6 +2,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import {
   lstatSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   statfsSync,
   rmdirSync,
@@ -13,6 +14,7 @@ import { branch, clean, common, current, git, identityOf } from "./git.ts";
 import { fingerprint } from "../recovery/workspace.ts";
 
 type Target = Pick<Subject, "cwd" | "key">;
+type Job = Pick<Run, "source" | "checkout">;
 
 export function capture(s: Target, repository?: string): Source | undefined {
   return inspect(s, repository).source;
@@ -143,17 +145,19 @@ export function reserve(
 export function pathOf(c: Checkout) {
   return join(c.directory, "tree");
 }
-export function checked(r: Run) {
-  const c = r.checkout!,
-    s = r.source!;
+function owned({ source, checkout }: Job) {
   if (
-    !c ||
-    !s ||
-    !/^aeolus\/job-[a-f0-9-]{36}$/.test(c.branch) ||
-    identityOf(c.directory, true) !== c.owner ||
-    dirname(c.directory) !== realpathSync(dirname(home))
+    !checkout ||
+    !source ||
+    !/^aeolus\/job-[a-f0-9-]{36}$/.test(checkout.branch) ||
+    identityOf(checkout.directory, true) !== checkout.owner ||
+    dirname(checkout.directory) !== realpathSync(dirname(home))
   )
     throw Error("Invalid worktree owner");
+  return { source, checkout };
+}
+export function checked(r: Job) {
+  const { source: s, checkout: c } = owned(r);
   const path = pathOf(c);
   const observed = identityOf(path);
   if (
@@ -217,6 +221,65 @@ export function integrated(r: Run) {
   git(path, "merge-base", "--is-ancestor", c.base, tip);
   git(source.root, "merge-base", "--is-ancestor", tip, "HEAD");
   return tip;
+}
+
+// Git removed the checkout and no other one uses its branch. What is left
+// is the branch and the private directory around the checkout.
+export function vacated(r: Job) {
+  const { source, checkout } = owned(r);
+  if (
+    lstatSync(pathOf(checkout), { throwIfNoEntry: false }) ||
+    identityOf(source.root) !== source.identity ||
+    git(source.root, "worktree", "list", "--porcelain", "-z")
+      .split("\0")
+      .includes("branch refs/heads/" + checkout.branch)
+  )
+    throw Error("Branch retained");
+  return source;
+}
+
+// The commits of an unreviewed job exist elsewhere if it made none, or if
+// the branch it was meant for contains them.
+function merged({ base }: Checkout, source: Source, tip: string) {
+  if (tip !== base)
+    git(source.root, "merge-base", "--is-ancestor", tip, source.branch);
+}
+function branchTip(c: Checkout, source: Source) {
+  const ref = "refs/heads/" + c.branch;
+  const tip = git(source.root, "for-each-ref", "--format=%(objectname)", ref);
+  if (tip) merged(c, source, tip);
+  return tip;
+}
+
+// What a checkout still holds after its conversation was deleted. Local
+// edits, ignored files and unmerged commits are work. So is everything that
+// cannot be verified. An empty directory only needs `discard`.
+export function remains(r: Job): "nothing" | "empty" | "clean" | "work" {
+  const c = r.checkout!;
+  if (!lstatSync(c.directory, { throwIfNoEntry: false })) return "nothing";
+  try {
+    const path = pathOf(c);
+    if (!lstatSync(path, { throwIfNoEntry: false })) {
+      branchTip(c, vacated(r));
+      return readdirSync(c.directory).length ? "work" : "empty";
+    }
+    checked(r);
+    if (!clean(path, true)) return "work";
+    if (identityOf(r.source!.root) !== r.source!.identity) return "work";
+    merged(c, r.source!, current(path));
+    return "clean";
+  } catch {
+    return "work";
+  }
+}
+
+// Delete the branch only at the commit that was checked.
+export function discard(r: Job) {
+  const c = r.checkout!;
+  const source = vacated(r);
+  const tip = branchTip(c, source);
+  if (tip) git(source.root, "update-ref", "-d", "refs/heads/" + c.branch, tip);
+  rmdirSync(c.directory);
 }
 
 export function reviewDetails(r: Run) {

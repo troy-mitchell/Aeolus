@@ -99,7 +99,7 @@ test("only the daemon's refusal ends an identity without a result", async () => 
   const send = refused.submit(path, { text: "go" });
   await idle();
   refused.requests[0].reject(new ConnectionError("rejected", "Turn changed"));
-  assert.deepEqual(await send, { note: "Turn changed" });
+  assert.deepEqual(await send, { note: "Turn changed", refused: true });
   assert.equal(refused.saved.size, 0);
   void refused.submit(path, { text: "go" });
   await idle();
@@ -135,7 +135,10 @@ test("a receipt for something already gone counts as done", async () => {
   const second = fail("inbox/m/read", refused);
   await idle();
   c.updates[1].resolve();
-  assert.deepEqual(await second, { note: "Error: unknown inbox" });
+  assert.deepEqual(await second, {
+    note: "Error: unknown inbox",
+    refused: true,
+  });
   // Without an answer nothing is read, and the snapshot on display decides.
   assert.deepEqual(await fail("inbox/n/read", lost), { result: {} });
   assert.deepEqual(await fail("inbox/m/read", lost), {
@@ -146,6 +149,7 @@ test("a receipt for something already gone counts as done", async () => {
   for (const path of ["inbox/n/answer", "inbox/n/ignore", "runs/n/cancel"])
     assert.deepEqual(await fail(path, refused), {
       note: "Error: unknown inbox",
+      refused: true,
     });
   assert.equal(c.updates.length, 2);
 });

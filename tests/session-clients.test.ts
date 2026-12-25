@@ -4,6 +4,7 @@ import fs, {
   mkdtempSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -161,7 +162,7 @@ test("Claude discovery checks exact paths and busy IDs and limits evidence to vi
   mkdirSync(sidecar);
   await claude.removal!.remove(scope, id, selected.revision);
   assert(!existsSync(native));
-  assert(existsSync(sidecar));
+  assert(!existsSync(sidecar));
   assert(existsSync(join(directory, busy + ".jsonl")));
   assert(existsSync(join(directory, "index.json")));
   stub("claude", 'console.log("[{}]")');
@@ -470,6 +471,209 @@ test("Codex discovery is exact, metadata-only and verifies turns of the selected
   );
   assert.equal(codexVisible([]), undefined);
   assert.equal(codexVisible(undefined), undefined);
+});
+test("a session that a lookup leaves out is not taken for a deleted one", async () => {
+  const work = join(root, "unread");
+  const dir = join(profile, "projects", work.replace(/[^a-zA-Z0-9]/g, "-"));
+  mkdirSync(dir);
+  stub("claude", 'console.log("[]")');
+  const [empty, linked, missing] = Array.from({ length: 3 }, () =>
+    crypto.randomUUID(),
+  );
+  writeFileSync(join(dir, empty + ".jsonl"), "");
+  symlinkSync(join(root, "nowhere"), join(dir, linked + ".jsonl"));
+  const archive = join(store, "archived_sessions");
+  const day = join(store, "sessions", "2026", "01", "02");
+  mkdirSync(archive);
+  mkdirSync(day, { recursive: true });
+  const [archived, dated] = [crypto.randomUUID(), crypto.randomUUID()];
+  writeFileSync(join(archive, `rollout-${archived}.jsonl`), "");
+  writeFileSync(join(day, `rollout-2026-01-02-${dated}.jsonl`), "");
+  for (const id of [empty, linked, missing])
+    assert.deepEqual(await claude.find({ ...scope, cwd: work }, id), []);
+  const session = ["session", "session"];
+  const none = [undefined, undefined];
+  const inClaude = (id: string) => claude.removal!.remains(work, id);
+  const inCodex = (id: string) => codex.removal!.remains(work, id);
+  assert.deepEqual([empty, linked].map(inClaude), session);
+  assert.deepEqual([missing, "../" + empty].map(inClaude), none);
+  // The client can resume it from here, and long paths have another name.
+  assert.equal(claude.removal!.remains(work + "-other", empty), "session");
+  assert.deepEqual([archived, dated].map(inCodex), session);
+  assert.deepEqual([missing, "rollout"].map(inCodex), none);
+  rmSync(archive, { recursive: true });
+  assert.equal(inCodex(archived), undefined);
+});
+// Every documented place with the data of one session, and what only looks
+// like it. See the application data of the client's documentation.
+function claudeData(work: string) {
+  const dir = join(profile, "projects", work.replace(/[^a-zA-Z0-9]/g, "-"));
+  mkdirSync(dir, { recursive: true });
+  const id = crypto.randomUUID();
+  const put = (path: string, text: string = id) => {
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, text);
+    return path;
+  };
+  const transcript = put(
+    join(dir, id + ".jsonl"),
+    message(id, "user", "Goal", { cwd: work }),
+  );
+  const beside = [
+    `${id}/subagents/agent-1.jsonl`,
+    `${id}/subagents/workflows/run/agent-2.jsonl`,
+    `${id}/tool-results/large.txt`,
+    `${id}/mcp-tasks/one.json`,
+    `${id}.orphaned-20260101-ab.jsonl`,
+    `${id}.jsonl.superseded-20260101`,
+  ].map((name) => put(join(dir, name)));
+  const elsewhere = [
+    `dev-mods/${id}/clock/mod.js`,
+    `file-history/${id}/ab@v1`,
+    `image-cache/${id}/1.png`,
+    `session-env/${id}/hook.sh`,
+    `tasks/${id}/1.json`,
+    `uploads/${id}/photo.png`,
+    `debug/${id}.txt`,
+  ].map((name) => put(join(profile, name)));
+  return { id, dir, put, transcript, rest: [...beside, ...elsewhere] };
+}
+function tree(path: string): string[] {
+  return readdirSync(path, { withFileTypes: true })
+    .flatMap((entry) => {
+      const child = join(path, entry.name);
+      return entry.isDirectory() ? [child + "/", ...tree(child)] : [child];
+    })
+    .sort();
+}
+
+test("Claude removes everything that belongs to one session and nothing else", async () => {
+  const work = join(root, "whole");
+  stub("claude", 'console.log("[]")');
+  const shared = claudeData(work);
+  const { id, dir, put } = shared;
+  // Shared files, other projects and names that only begin with the ID.
+  put(join(profile, "history.jsonl"), id);
+  put(join(profile, "plans", id + ".md"));
+  put(join(profile, "debug", id + ".txt.old"));
+  put(join(profile, "tasks", id + "-shared", "1.json"));
+  put(join(dir, id + ".orphaned-1.txt"));
+  put(join(dir, id + "-notes.jsonl"));
+  put(join(dir, "memory", "MEMORY.md"));
+  claudeData(work);
+  const before = tree(profile);
+  const current = { ...scope, cwd: work };
+  const [item] = await claude.find(current, id);
+  const { removal } = claude;
+  await assert.rejects(removal!.remove(current, id), /changed or busy/);
+  assert.deepEqual(tree(profile), before);
+  await removal!.remove(current, id, item.revision);
+  const gone = [shared.transcript, ...shared.rest];
+  const after = tree(profile);
+  assert(gone.every((path) => !after.includes(path)));
+  const own = (path: string) =>
+    path.split("/").includes(id) || gone.includes(path);
+  assert.deepEqual(
+    after,
+    before.filter((path) => !own(path)),
+  );
+  assert.equal(removal!.remains(work, id), undefined);
+});
+
+test("Claude removes what is left of a session without a transcript", async () => {
+  const work = join(root, "aged");
+  stub("claude", 'console.log("[]")');
+  const current = { ...scope, cwd: work };
+  const c = claudeData(work);
+  rmSync(c.transcript);
+  // Each place alone is noticed.
+  const places = new Set(
+    c.rest.map((path) => path.replace(new RegExp(`(/${c.id})/.*`), "$1")),
+  );
+  assert.equal(places.size, 10);
+  const last = [...places].at(-1);
+  for (const path of places) {
+    assert.equal(claude.removal!.remains(work, c.id), "data", path);
+    if (path !== last) rmSync(path, { recursive: true });
+  }
+  assert.deepEqual(await claude.find(current, c.id), []);
+  await assert.rejects(
+    claude.removal!.remove(current, c.id, "revision"),
+    /changed or busy/,
+  );
+  // Without a project directory a lookup does not ask for open clients.
+  rmSync(c.dir, { recursive: true });
+  stub("claude", `console.log('[{"sessionId":"${c.id}"}]')`);
+  await assert.rejects(
+    claude.removal!.remove(current, c.id),
+    /changed or busy/,
+  );
+  assert.equal(claude.removal!.remains(work, c.id), "data");
+  stub("claude", 'console.log("[]")');
+  await claude.removal!.remove(current, c.id);
+  assert.equal(claude.removal!.remains(work, c.id), undefined);
+  await assert.rejects(claude.removal!.remove(current, c.id), /busy/);
+  await assert.rejects(claude.removal!.remove(current, "../x"), /busy/);
+});
+
+test("Claude refuses linked session data before the first change", async (t) => {
+  const work = join(root, "linked-data");
+  stub("claude", 'console.log("[]")');
+  const current = { ...scope, cwd: work };
+  const c = claudeData(work);
+  const foreign = c.put(join(root, "foreign", "file"), "keep");
+  const inside = join(profile, "file-history", c.id, "link");
+  const cases: Record<string, [string, () => void]> = {
+    "a link inside": [inside, () => symlinkSync(foreign, inside)],
+    "a hard link inside": [inside, () => linkSync(foreign, inside)],
+    "a linked directory": [
+      join(profile, "uploads", c.id),
+      () => symlinkSync(join(root, "foreign"), join(profile, "uploads", c.id)),
+    ],
+    "a linked folder": [
+      join(profile, "tasks"),
+      () => {
+        mkdirSync(join(root, "moved", c.id), { recursive: true });
+        symlinkSync(join(root, "moved"), join(profile, "tasks"));
+      },
+    ],
+  };
+  for (const [name, [path, plant]] of Object.entries(cases)) {
+    const aside = join(root, "aside");
+    if (existsSync(path)) renameSync(path, aside);
+    plant();
+    const before = tree(root);
+    const [item] = await claude.find(current, c.id);
+    await assert.rejects(
+      claude.removal!.remove(current, c.id, item.revision),
+      /Unsafe/,
+      name,
+    );
+    assert.deepEqual(tree(root), before, name);
+    fs.unlinkSync(path);
+    if (existsSync(aside)) renameSync(aside, path);
+  }
+  // A file that the client adds during the deletion keeps its directory.
+  const late = join(c.dir, c.id, "tool-results", "late.txt");
+  const unlink = fs.unlinkSync;
+  const spy = t.mock.method(fs, "unlinkSync", (path: string) => {
+    unlink(path);
+    if (path === c.transcript) writeFileSync(late, "late");
+  });
+  syncBuiltinESMExports();
+  try {
+    const [item] = await claude.find(current, c.id);
+    await assert.rejects(claude.removal!.remove(current, c.id, item.revision), {
+      code: "ENOTEMPTY",
+    });
+  } finally {
+    spy.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert(existsSync(late));
+  assert(!existsSync(c.transcript));
+  assert.equal(claude.removal!.remains(work, c.id), "data");
+  assert.equal(readFileSync(foreign, "utf8"), "keep");
 });
 test("Claude rejects a path changing between enumeration, open and the final read", async (t) => {
   const work = join(root, "race-project");

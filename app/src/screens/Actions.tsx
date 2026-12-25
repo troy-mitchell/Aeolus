@@ -17,6 +17,7 @@ export function Actions({ close }: { close: () => void }) {
     inbox: () => go("inbox"),
     history: () => show("History"),
     configure: () => show("ConversationSettings", { subject }),
+    delete: () => show("DeleteConversation", { subject }),
     settings: () => go("settings"),
     fold: () => fold(true),
     unfold: () => fold(false),
@@ -27,12 +28,13 @@ export function Actions({ close }: { close: () => void }) {
         <View key={group.key} style={i > 0 && styles.next}>
           {!!group.title && <Heading group={group} />}
           <Rows>
-            {group.rows.map(({ key, label, icon, request }) => (
+            {group.rows.map(({ key, label, icon, danger, request }) => (
               <Row
                 key={key}
                 id={"action-" + key}
                 icon={icon}
                 title={label}
+                tone={danger ? "red" : undefined}
                 low={docked}
                 onPress={() => {
                   close();

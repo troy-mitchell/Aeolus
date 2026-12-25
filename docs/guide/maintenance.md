@@ -482,6 +482,20 @@ commit to embed the intended revision without a `-dirty` suffix.
 
 ## Session removal
 
+| A deletion removes | It keeps |
+| --- | --- |
+| Messages, runs, results, notices and saved bindings | The project directory, its Git history and your branches |
+| Linked console messages and the console's summary | Console text that mentions the project without a link |
+| Drafts, temporary files and executor sessions | Worktrees with unmerged commits or local files |
+| Managed worktrees without work of their own, with their temporary branch | Usage and quota records, which contain IDs and no text |
+| Native sessions that Aeolus started, when a client deletes the conversation directly | Native sessions that you opened yourself and connected, unless you choose otherwise. All Antigravity sessions. All of them after a deletion in the console, unless you include the current one. |
+| Files that Claude Code keeps for such a session: transcripts, also of subagents, tool results, file snapshots, tasks, uploads, mods, environment and debug log | Data that Claude Code does not keep by session: prompt history, pasted text, plans, usage reports and remote control logs. Its temporary files outside the profile directory. |
+| | Backups, and the contents of freed database pages until SQLite reuses them |
+
+A client that supports direct deletion also discards queued messages, open
+questions and quota waits, and says how many. It refuses running or uncertain
+work. The result is the same as for a deletion that the console confirmed.
+
 Deleting a subject erases the console messages linked to it and resets
 the derived routing summary. The message that confirmed the deletion
 stays, and so does text that mentions the project without a link. Used
@@ -492,20 +506,44 @@ guarantee of erasure from database pages, other clients or backups.
 
 If local file cleanup fails, inspect the private state directory for
 unsafe links or permissions. Restart after correcting the cause. The
-daemon retries only cleanup for the recorded local IDs. An interrupted
+daemon retries only cleanup for the recorded local IDs. A worker that is
+still running can delay the cleanup until it exits. An interrupted
 native request may already have succeeded. The daemon preserves the
 local subject in that case and never resends the deletion. Check the
 client and the exact session ID before requesting further action.
+
+The private logs of executor sessions are below
+`executors/pi/ALIAS/sessions`. A console message names each worktree that
+stays. You can also find it with `git worktree list` in the project.
+
+A direct deletion asks each client once to delete its session, after the
+local records are gone. If that fails, a console message names the client,
+the session ID and the reason. The session is open elsewhere, the client is
+disabled or uses another profile, the project directory changed, or no answer
+arrived. Aeolus does not try again and does not offer the session for
+adoption. Close it and delete it in its own client. For Claude Code, search
+`~/.claude` for the session ID. A link among its files also stops a deletion,
+before anything is removed.
 
 The table `deleted_subjects` holds the ID, time and title of each deleted
 subject. The daemon refuses these IDs from then on. It clears a title after
 30 days, at the next start or within an hour. The table needs no conversion
 and leaves the database version unchanged.
 
-v0.1.6 can open the same state. It ignores the table and finds no erased
-text. A deletion made by v0.1.6 or earlier leaves the console messages in
-place and records no ID. After an upgrade those messages stay visible. The
-console model no longer receives the ones that started, answered or
+The table `deletion_journal` lists work that a deletion still has to
+finish: files, scratch directories, worktrees and native sessions. A native
+session that could remain keeps a row with its ID, so that Aeolus does not
+offer it. Otherwise the table is empty most of the time. It needs no
+conversion either.
+
+v0.1.6 can open the same state. It ignores both tables and finds no erased
+text. It removes the files it knows. It can offer a native session whose
+deletion is pending. If you connect it there, the current version leaves it
+alone. The current version removes the rest when it starts again.
+
+A deletion made by v0.1.6 or earlier leaves the console messages in place and
+records no ID. After an upgrade those messages stay visible. The console
+model no longer receives the ones that started, answered or
 cancelled work, or the requests they used. Aeolus cannot recognize older
 direct answers about a deleted project, so the model can still see them.
 

@@ -120,6 +120,17 @@ pending creation and cleanup against durable identity and process evidence.
 Do not rerun ambiguous operations. Check retained branches with
 `git worktree list` and `git branch --list 'aeolus/*'`.
 
+### Deleted conversations
+
+A deletion removes the runs that own managed checkouts. Journal the recorded
+directory, branch, baseline and source in the same transaction. Release a
+checkout only if it holds nothing of its own: no local, untracked or ignored
+file and no commit that is missing from the branch it was created for.
+Repeat the identity, mount and reference checks, use Git's normal removal
+and delete the branch only at the checked commit. Wait for a worker that is
+still running. Keep a checkout that stays in use for a minute, that holds
+work or that cannot be verified. Name path and branch once in the console.
+
 Worktrees share Git metadata, services, devices and external build paths.
 [Declare exclusive resources](../guide/delegation.md#delegate-independent-work).
 The scheduler coordinates declared usage among Aeolus workers. Git worktrees

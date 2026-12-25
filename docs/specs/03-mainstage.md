@@ -270,9 +270,9 @@ to the user without silently resending the request.
 
 ### Deleted conversations
 
-[Deletion](12-session-management.md#detach-and-delete) erases the console
-turns linked to the subject, resets the summary and records the subject ID.
-From then on the console follows these rules.
+[Deletion](12-session-management.md#detach-and-delete), confirmed here or in
+a client, erases the console turns linked to the subject, resets the summary
+and records the subject ID. It does not need this module. From then on the console follows these rules.
 
 - Leave erased turns out of every input. This covers history, summaries,
   recent subjects, saved requests and earlier answers. Results of a subject

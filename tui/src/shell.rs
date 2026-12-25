@@ -1,6 +1,7 @@
 use crate::i18n::tr;
 mod control;
 mod create;
+mod delete;
 mod details;
 mod drafts;
 mod inbox;
@@ -10,6 +11,7 @@ mod usage;
 mod vim;
 use crate::daemon;
 pub(crate) use create::creation_dir;
+pub(crate) use delete::{OVERLAY as DELETION, Step};
 use ratatui::crossterm::event::{KeyCode, KeyCode::*, KeyEvent, KeyEventKind, KeyModifiers as M};
 use ratatui_textarea::TextArea;
 use serde_json::{Value, json};
@@ -133,6 +135,7 @@ pub struct App {
     pub(crate) recovery: Option<(String, Value, Value)>,
     pub(crate) pending_stop: Option<control::PendingStop>,
     pub(crate) settings: Option<settings::Settings>,
+    pub(crate) deletion: delete::Deletion,
     pub info: String,
     pub(crate) quota: Option<Value>,
     pub(crate) quota_error: Option<String>,
@@ -200,7 +203,10 @@ impl App {
             self.prompt = None;
             self.recovery = None;
             self.shortcuts = None;
-            self.focus(Focus::Read);
+            // A deletion from the list leaves the user in the list.
+            if self.focus != Focus::Tree || !self.deletion.removes(&pinned) {
+                self.focus(Focus::Read);
+            }
             self.info = tr("Conversation removed from the subject list").into();
         }
         // A settled job needs one final fetch, even if a running view was
@@ -275,6 +281,7 @@ impl App {
         self.finish_disposition();
         self.check_pending_stop();
         self.check_settings();
+        self.check_deletion();
     }
     pub fn draft(&self) -> &Draft {
         self.preview
@@ -1052,6 +1059,10 @@ impl App {
                 self.settings_key(k);
                 return false;
             }
+            if self.overlay == DELETION {
+                self.deletion_key(k);
+                return false;
+            }
             if self.overlay == "Inbox" {
                 if k.code == Char('x')
                     && k.modifiers.is_empty()
@@ -1228,6 +1239,11 @@ impl App {
             Char('n') if self.focus == Focus::Tree => {
                 if k.modifiers.is_empty() && k.kind == KeyEventKind::Press {
                     self.new_here();
+                }
+            }
+            Char('d') if self.focus == Focus::Tree => {
+                if k.modifiers.is_empty() && k.kind == KeyEventKind::Press {
+                    self.open_deletion();
                 }
             }
             // The draft has handled its own keys. From another pane the

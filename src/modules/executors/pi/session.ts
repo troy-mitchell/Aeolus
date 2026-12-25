@@ -4,10 +4,13 @@ import {
   closeSync,
   constants,
   fstatSync,
+  lstatSync,
   openSync,
   opendirSync,
+  readdirSync,
   readSync,
   realpathSync,
+  unlinkSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -97,5 +100,28 @@ export function revision(dir: string, id: string, cwd: string) {
     return;
   } finally {
     if (fd !== undefined) closeSync(fd);
+  }
+}
+
+// Pi names a log after its start time and the session ID.
+export function erase(dir: string, id: string, remove: boolean) {
+  if (!/^[\w-]{1,128}$/.test(id)) throw Error("Invalid executor session");
+  const sessions = join(dir, "sessions");
+  const owner = process.getuid!();
+  const folder = lstatSync(sessions, { throwIfNoEntry: false });
+  if (!folder) return;
+  if (
+    !folder.isDirectory() ||
+    folder.uid !== owner ||
+    realpathSync(sessions) !== sessions
+  )
+    throw Error("Unsafe executor session directory");
+  for (const name of readdirSync(sessions)) {
+    if (!name.endsWith("_" + id + ".jsonl")) continue;
+    const path = join(sessions, name);
+    const st = lstatSync(path);
+    if (!st.isFile() || st.uid !== owner || st.nlink !== 1)
+      throw Error("Unsafe executor session file");
+    if (remove) unlinkSync(path);
   }
 }

@@ -78,6 +78,8 @@ export function application(d: Dispatcher, local = false, web?: () => WebListene
           const view = d.activity(url.split("/")[3]);
           return view ? json(view) : json({ error: "not found" }, 404);
         }
+        const target = /^\/v1\/subjects\/([\w-]+)\/deletion$/.exec(url)?.[1];
+        if (target) return json(d.deletions.preview(target));
         if (url === "/v1/health") return json(health);
         if (local && url === "/v1/events/stream") {
           let seq = Number(req.headers["last-event-id"] ?? 0);
@@ -113,7 +115,7 @@ export function application(d: Dispatcher, local = false, web?: () => WebListene
       }
       if (
         req.method !== "POST" ||
-        !/^\/v1\/(projects\/create|mainstage\/send|inbox\/[\w-]+\/(read|answer|ignore|restore)|subjects\/[\w-]+\/(send|rotate|configure)|runs\/[\w-]+\/(answer|amend|cancel|resolve))$/.test(
+        !/^\/v1\/(projects\/create|mainstage\/send|inbox\/[\w-]+\/(read|answer|ignore|restore)|subjects\/[\w-]+\/(send|rotate|configure|delete)|runs\/[\w-]+\/(answer|amend|cancel|resolve))$/.test(
           url,
         )
       )
@@ -133,7 +135,11 @@ export function application(d: Dispatcher, local = false, web?: () => WebListene
       const hash = createHash("sha256")
         .update(url + raw)
         .digest("hex");
-      const out = db.once(body.requestId, hash, () => d.action(url, body));
+      const target = /^\/v1\/subjects\/([\w-]+)\/delete$/.exec(url)?.[1];
+      const run = target
+        ? d.deletions.prepare(target, body)
+        : () => d.action(url, body);
+      const out = db.once(body.requestId, hash, run);
       json(out, 202);
     } catch (e) {
       json({ error: String(e) }, 409);

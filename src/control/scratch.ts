@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { rm } from "node:fs/promises";
 import { home } from "../core/config.ts";
+import { settle, writers } from "../core/cleanup.ts";
 import type { Store } from "../core/db.ts";
 import { alive, childGroupAlive } from "../modules/recovery/index.ts";
 import { read } from "./inputs.ts";
@@ -104,11 +105,14 @@ export class Scratch {
 
   private async collect() {
     const sql = this.db.db;
+    // A deletion removes the run and the attempt and records the directory.
+    // It needs settled runs and knows the workers that still exist.
     const eligible = sql.prepare(
       `SELECT e.*,a.body AS worker FROM executor_scratch e
-   JOIN runs r ON r.id=e.run JOIN attempts a ON a.id=e.attempt
-   WHERE json_extract(r.body,'$.status') IN ('completed','failed','cancelled')
-   AND json_extract(a.body,'$.run')=e.run AND json_extract(a.body,'$.finished') IS NOT NULL`,
+   LEFT JOIN runs r ON r.id=e.run LEFT JOIN attempts a ON a.id=e.attempt
+   WHERE EXISTS (SELECT 1 FROM deletion_journal WHERE kind='scratch' AND id=e.attempt) OR
+   (json_extract(r.body,'$.status') IN ('completed','failed','cancelled')
+   AND json_extract(a.body,'$.run')=e.run AND json_extract(a.body,'$.finished') IS NOT NULL)`,
     );
     const paths = new Set(
       eligible.all().map((row) => join(this.root, String(row.attempt))),
@@ -126,8 +130,10 @@ export class Scratch {
           directory(this.root) !== row.owner
         )
           continue;
-        const worker = JSON.parse(String(row.worker));
-        if (worker.id !== attempt || alive(worker)) continue;
+        if (row.worker) {
+          const worker = JSON.parse(String(row.worker));
+          if (worker.id !== attempt || alive(worker)) continue;
+        } else if (writers(this.db).attempts.has(attempt)) continue;
         const pid = join(home, "workers", attempt + ".pid");
         const group = read<{ pid?: number; birth?: string }>(pid);
         if (
@@ -142,12 +148,13 @@ export class Scratch {
           if (key !== row.identity || mounted(path)) continue;
           await rm(path, { recursive: true, force: false });
         }
-        if (sql.isOpen)
-          sql
-            .prepare(
-              "DELETE FROM executor_scratch WHERE attempt=? AND identity=?",
-            )
-            .run(attempt, String(row.identity));
+        if (!sql.isOpen) return;
+        sql
+          .prepare(
+            "DELETE FROM executor_scratch WHERE attempt=? AND identity=?",
+          )
+          .run(attempt, String(row.identity));
+        settle(this.db, "scratch", attempt);
       } catch {
         // Retain the handle for a later pass. Never try another location.
       }

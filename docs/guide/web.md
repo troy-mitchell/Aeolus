@@ -313,6 +313,39 @@ In the sidebar an amber **−** means executor jobs are off for that
 conversation. **◒** means earlier jobs are finishing. With an older daemon
 that has no such setting, the button and the menu entry are hidden.
 
+## Delete a conversation
+
+Open the conversation and select **Actions → Delete conversation**, or the
+button at the end of its settings. Nothing is deleted yet. A dialog lists
+what goes and what stays:
+
+| Deleted | Kept |
+| --- | --- |
+| Messages, runs and results | The project directory and its Git history |
+| Waiting messages and questions. They end without an answer. | Sessions opened outside Aeolus, unless you select **Also delete sessions opened outside Aeolus** |
+| The native sessions that Aeolus started | Sessions of a client that offers no deletion |
+| | Worktrees with unmerged commits or local files, with path and branch |
+
+**Delete conversation** confirms the list. The button works once the list has
+been visible for a second. **Back** changes nothing. A deletion cannot be
+undone.
+
+| Message | What to do |
+| --- | --- |
+| **Work is in progress.** | Stop the work or let it finish, then select **Check again**. |
+| **The outcome of the last work is unknown.** | Close the dialog and review the interrupted run in the conversation, then try again. |
+| **The conversation changed.** | Nothing was deleted. The dialog shows the new list. Review it and decide again. |
+| **Not confirmed.** | The answer was lost. Select **Delete conversation** again. Aeolus deletes the conversation only once. |
+
+Afterwards the conversation is gone in every client. A client that had it open
+returns to the console. Each browser tab and phone also discards its drafts,
+answers and unconfirmed messages for this conversation, as soon as it is
+connected again. If a native session or a worktree could not be removed, a
+console message names it. See [recovery](maintenance.md#session-removal).
+
+With an older daemon the entry and the button are hidden. Update and restart
+the daemon to use them.
+
 ## Follow a turn
 
 The card of a running turn has the same form on the console and in its

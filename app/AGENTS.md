@@ -153,9 +153,12 @@ Android differs from a browser where no scenario in Chromium shows it:
   `client/` and submits it. `submit(path, body)` sends a command once. Both
   explain a failure in a toast and resolve to undefined, in which case the
   draft must stay. A third argument of `submit` takes the explanation to a
-  field instead, or nowhere for what the app sends by itself.
+  field instead, or nowhere for what the app sends by itself. `settle(path,
+  body)` returns the whole outcome without a message, for a sheet that shows
+  it, and replaces an unconfirmed request of the same path.
   `api(path)` reads and rejects with a `ConnectionError`.
-  `drafts` stores text for the connected daemon and survives the process.
+  `drafts` stores text for the connected daemon and survives the process, until
+  the daemon reports its conversation as deleted.
 - Add a sheet to `Sheets` in `session.tsx` and to the table in `Shell.tsx`.
   It receives its parameters and `close`.
 - `tr()` is not reactive. A new language draws every screen again, so call
@@ -221,7 +224,8 @@ that way. The others operate the phone's form and need the export with
 `EXPO_PUBLIC_AEOLUS_ADDRESS=1`: `tests/settings.mjs` the setup and the
 settings, `tests/activity.mjs` the activity, history and usage and
 `tests/projects.mjs` the project drawer, the inbox, questions and the search,
-`tests/navigation.mjs` the header, the way back and the browser's history.
+`tests/navigation.mjs` the header, the way back and the browser's history,
+`tests/deletion.mjs` deleting conversations on two devices.
 `tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
 with a release build. Check gestures, the keyboard and the system bars on a

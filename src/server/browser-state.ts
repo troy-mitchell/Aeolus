@@ -12,6 +12,7 @@ function project(d: Dispatcher) {
     quotaEnabled,
     mainstage,
     delegationAvailable,
+    deleted,
     subjects,
     entries,
     timeline,
@@ -28,6 +29,7 @@ function project(d: Dispatcher) {
     quotaEnabled,
     mainstage,
     delegationAvailable,
+    deleted,
     timeline,
     subjects: subjects.map(
       ({

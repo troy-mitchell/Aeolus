@@ -18,12 +18,12 @@ This adapter runs project work with bypassPermissions.
 - Preserve child receipts during a parent API failure. Mark a report triggered solely by a task notification with an empty command list so it cannot answer pending input.
 - Deduplicate usage and preserve the meaning of partial rate-limit events.
 - Check both directory and session IDs in local history. Treat project slugs as non-unique. List open clients and refuse a selected session while another client holds it. Terminal hints never authorize a resume.
-- Restrict confirmed deletion to the verified transcript. Never use project purge or worktree removal.
+- Restrict deletion to one session. `storage.ts` lists the places that the client documents for a session ID. Check the documentation before adding one, add it to `claudeData` in `tests/session-clients.test.ts` and leave shared files alone. Check all of them before the transcript goes, and the transcript before the rest. Never use project purge or worktree removal.
 - Keep quota reads independent of project turns, personal startup hooks and MCP resources. Exercise the control path before starting the project probe.
 
 ## Verification
 
-Run `node --test tests/subagents.test.ts tests/subagent-history.test.ts tests/architect-activity.test.ts tests/native.test.ts tests/native-background.test.ts tests/quota.test.ts tests/daemon.test.ts`.
+Run `node --test tests/subagents.test.ts tests/subagent-history.test.ts tests/architect-activity.test.ts tests/session-clients.test.ts tests/native.test.ts tests/native-background.test.ts tests/quota.test.ts tests/daemon.test.ts`.
 Check malformed controls, foreign session events, repeated usage and
 rejected input while the original turn continues.
 

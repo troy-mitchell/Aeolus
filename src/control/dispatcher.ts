@@ -27,6 +27,7 @@ import { blocked, obstruction, accountReady, jobAction, planning } from "./paral
 import { Worktrees } from "./worktrees.ts";
 import { execution, launchable } from "../modules/worktrees/index.ts";
 import { Scratch } from "./scratch.ts";
+import { Deletions } from "./deletion.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
 import { interruptReview, nativeReview, reviewReady } from "../modules/recovery/review.ts";
@@ -176,6 +177,7 @@ export class Dispatcher {
   // Owns quiet step notices and delegated inactivity checks.
   readonly supervisor: Supervisor;
   readonly scratch: Scratch;
+  readonly deletions: Deletions;
 
   db: Store;
   cfg: Config;
@@ -208,6 +210,16 @@ export class Dispatcher {
     this.cfg = cfg;
     this.worktrees = new Worktrees(db);
     this.scratch = new Scratch(db);
+    this.deletions = new Deletions(db, {
+      cfg,
+      catalog,
+      worktrees: this.worktrees,
+      scratch: this.scratch,
+      release: (r) => {
+        this.routing?.cancel(r.id);
+        this.slotWait.delete(r.id);
+      },
+    });
     this.supervisor = new Supervisor(db);
     this.supervisor.reconcile = (r) => {
       const a = db.get<Attempt>("attempts", r.attempt!);
@@ -713,6 +725,7 @@ export class Dispatcher {
         this.observe(r);
     // Due checks are claimed only after every attempt was reconciled.
     this.supervisor.tick();
+    this.deletions.tick();
     this.scratch.tick();
     this.worktrees.tick();
     const active = this.db.active();

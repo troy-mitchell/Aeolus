@@ -19,6 +19,7 @@ import {
 } from "../terminal.ts";
 import { content, digest, identity, nativeId, revision } from "../history.ts";
 import { directory, profile } from "./history.ts";
+import { collect, discard, remains } from "./storage.ts";
 
 type Client = {
   sessionId: string;
@@ -129,20 +130,35 @@ export const sessions: SessionAccess = {
   profile: () => digest(profile()),
   removal: {
     description:
-      "Remove only the selected Claude Code JSONL transcript. Keep attachments, worktrees and other project data.",
+      "Remove the selected Claude Code session: its transcript, subagent transcripts, tool results, file snapshots, tasks, uploads, mods, environment and debug log. Keep the prompt history, temporary files, worktrees and all other sessions.",
     async remove(scope, id, expected) {
       const [item] = await sessions.find(scope, id);
       scope.signal.throwIfAborted();
-      if (!item || item.activity || item.revision !== expected)
+      if (
+        item?.activity ||
+        item?.revision !== expected ||
+        // A lookup without a transcript does not have to ask the client.
+        (!item &&
+          (remains(scope.cwd, id) !== "data" ||
+            (await active(scope)).clients.has(id)))
+      )
         throw Error("Claude session changed or busy");
-      const dir = directory(scope.cwd);
-      const path = join(dir, id + ".jsonl");
-      // The client project purge and worktree commands have wider effects.
-      // Match the last inspected inode immediately before a single unlink.
-      if (identity(dir, path)?.revision !== expected)
-        throw Error("Claude transcript changed");
-      unlinkSync(path);
+      // The client's own purge covers a whole project, and its commands for
+      // a single session keep the transcript.
+      const data = await collect(scope.cwd, id, scope.signal);
+      if (item) {
+        const dir = directory(scope.cwd);
+        const path = join(dir, id + ".jsonl");
+        // Match the last inspected inode immediately before the unlink. The
+        // transcript goes first, so that no client can open the rest.
+        if (identity(dir, path)?.revision !== expected)
+          throw Error("Claude transcript changed");
+        unlinkSync(path);
+      }
+      await discard(data, scope.signal);
+      if (remains(scope.cwd, id)) throw Error("Claude session data remains");
     },
+    remains,
   },
   async find(scope, session) {
     scope.signal.throwIfAborted();

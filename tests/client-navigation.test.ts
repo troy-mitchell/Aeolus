@@ -254,6 +254,27 @@ test("the header and the menu describe the open conversation", () => {
     ["Project two", "two · Claude", "/work/two · Claude"],
   );
   assert.equal(web.menu(state, "chat", "main")[0].title, undefined);
+  // What destroys the conversation stands apart at the very end.
+  const newer = snapshot({ features: { subjects: ["configure", "delete"] } });
+  assert.deepEqual(keys(newer, "chat", "two"), [
+    ["configure", "rotate", "history"],
+    without("history"),
+    ["delete"],
+  ]);
+  assert.deepEqual(web.menu(newer, "chat", "two").at(-1).rows, [
+    {
+      key: "delete",
+      label: "Delete conversation",
+      icon: "trash",
+      danger: true,
+    },
+  ]);
+  for (const [page, id] of [
+    ["chat", "main"],
+    ["chat", "gone"],
+    ["inbox", "two"],
+  ])
+    assert.equal(keys(newer, page, id).flat().includes("delete"), false);
   const older = snapshot({ features: undefined });
   assert.deepEqual(keys(older, "chat", "two")[0], ["rotate", "history"]);
   assert.equal(web.header(older, "chat", "two").configurable, false);

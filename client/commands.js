@@ -10,6 +10,7 @@ import { tr } from "./text.js";
  * @typedef {object} Outcome
  * @property {Receipt} [result] The snapshot already includes the command.
  * @property {string} [note] A message for the user. The draft stays.
+ * @property {boolean} [refused] The note is the daemon's own. Nothing was done.
  * @property {string} [confirm] Nothing was sent. Ask this question and, if
  * the user agrees, submit the same command again with `replace`.
  */
@@ -62,13 +63,16 @@ export function commands({ api, update, store, newId, settled }) {
       if (abandoned) return {};
       const refused = refusal(e);
       if (refused !== undefined) await store.remove(key);
-      const note = refused ?? tr("Response not confirmed");
+      const failed =
+        refused === undefined
+          ? { note: tr("Response not confirmed") }
+          : { note: refused, refused: true };
       const id = /^inbox\/(.+)\/read$/.exec(path)?.[1];
-      if (id === undefined || !settled) return { note };
+      if (id === undefined || !settled) return failed;
       // The refusal is newer than the snapshot on display.
       if (refused !== undefined) await update();
       if (abandoned) return {};
-      if (!settled(id)) return { note };
+      if (!settled(id)) return failed;
       // Another client was faster, which is all that was wanted.
       await store.remove(key);
       return { result: {} };

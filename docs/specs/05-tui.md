@@ -416,6 +416,44 @@ with an amber − while Aeolus executor jobs are off, or ◒ while previously
 delegated work is finishing. Keep the same panel width, title space,
 run state and counts. Native subagents do not alter this indicator.
 
+### Delete a conversation
+
+When snapshot `features.subjects` contains `delete`, `d` without
+modifiers on a selected subject in the Subjects panel opens the
+**Delete conversation** overlay and reads `subjects/{id}/deletion` in the
+background. With an older daemon `d` asks for an update and sends nothing.
+The console cannot be deleted.
+
+The overlay shows, in this order, the title, the directory, what is deleted
+and what stays. Deleted are messages, runs and results, waiting messages and
+questions with their number, and native sessions with their client and
+number. The project directory and its Git history always stay. So do
+sessions opened outside Aeolus, sessions that their client cannot delete and
+worktrees with local work, each with its path and branch. Leave out a line
+that has nothing to say. If there are sessions from outside Aeolus, `a`
+includes or excludes them. They stay unless the user includes them.
+
+Only a capital `Y` confirms, and only after the last line of this preview was
+on the screen. It sends one `subjects/{id}/delete` with `requestId`, `stamp`
+and `adopted`. `N`, Esc and `q` close the overlay. `j`, `k`, PageUp and
+PageDown scroll it. Every other key does nothing, also `d`, `y` and Enter.
+
+- With `blocked` the overlay names the reason and the way out. `Y` does
+  nothing and `r` reads the preview again.
+- After a refusal show the daemon's text and read the preview again. Every
+  choice starts again with it.
+- A held key arrives as separate presses. Ignore a `Y` within one second of
+  the one before, so that it never confirms a preview the user has not seen.
+- After a lost response, `Y` repeats the request with the same `requestId` as
+  long as the preview and the choice are the same.
+- One deletion runs at a time. Closing the overlay does not stop it. Its
+  result appears in the status row.
+
+The row stays until a snapshot no longer has it. The deletion then closes the
+tabs, previews and drafts of the conversation and leaves the user in the
+panel. The row that moves up is not selected for `d`. The user has to select
+a row with `j` or `k` first, however often `d` is pressed.
+
 ### New conversation in the same directory
 
 When the snapshot lists `profiles`, `n` without modifiers on a selected

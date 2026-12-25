@@ -275,3 +275,22 @@ export function identity(pid: number) {
     return undefined;
   }
 }
+
+export function alive(process?: { pid?: number; birth?: string }) {
+  return (
+    !!process?.pid && !!process.birth && identity(process.pid) === process.birth
+  );
+}
+
+export function childGroupAlive(child?: { pid?: number; birth?: string }) {
+  if (!child?.pid || child.pid < 2) return false;
+  const current = identity(child.pid);
+  if (current) return !child.birth || current === child.birth;
+  // A detached CLI can leave the process group running after its leader exits.
+  try {
+    process.kill(-child.pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}

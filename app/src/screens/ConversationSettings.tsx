@@ -2,21 +2,22 @@ import { useEffect, useReducer, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { refusal } from "../../../client/commands.js";
 import { delegationSwitch } from "../../../client/delegation.js";
+import { deletable } from "../../../client/deletion.js";
 import { configurable, facts } from "../../../client/navigation.js";
 import { tr } from "../../../client/text.js";
 import { newRequestId } from "../platform";
 import { useActions, useSession } from "../session";
-import { AgentMark, Fact, Sheet, Switch, Text, themed } from "../ui";
+import { AgentMark, Button, Fact, Sheet, Switch, Text, themed } from "../ui";
 import { useFirst } from "./ConversationDevice";
 
-/** What a conversation runs with, and whether it may delegate. */
+/** What a conversation runs with, whether it may delegate, and its end. */
 export function ConversationSettings(props: {
   subject: string;
   close: () => void;
 }) {
   const { subject, close } = props;
   const styles = useStyles();
-  const { api, state } = useActions();
+  const { api, show, state } = useActions();
   const [change] = useState(() => delegationSwitch(subject));
   const [, repaint] = useReducer((n: number) => n + 1, 0);
   const online = useSession((s) => s.online);
@@ -27,6 +28,7 @@ export function ConversationSettings(props: {
     return {
       ...facts(state, subject),
       delegation: change.describe(state, online),
+      deletable: deletable(state, subject),
     };
   });
   useEffect(() => {
@@ -80,6 +82,17 @@ export function ConversationSettings(props: {
           {tr(note)}
         </Text>
       )}
+      {view.deletable && (
+        <View style={styles.end}>
+          <Button
+            id="delete"
+            kind="danger"
+            icon="trash"
+            label={tr("Delete conversation")}
+            onPress={() => show("DeleteConversation", { subject })}
+          />
+        </View>
+      )}
     </Sheet>
   );
 }
@@ -98,4 +111,5 @@ const useStyles = themed((c) => ({
     borderBottomColor: c.line,
   },
   name: { fontWeight: "600" },
+  end: { paddingTop: 12, borderTopWidth: 1, borderTopColor: c.line },
 }));

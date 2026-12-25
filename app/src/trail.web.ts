@@ -80,6 +80,8 @@ export function trail(draw: (place: Place) => boolean): Trail {
     },
     returns: () => false,
     clear: () => soon(() => write("replaceState", home, 0)),
+    // The browser keeps its steps. `show` replaces one that leads nowhere.
+    prune: () => {},
   };
 }
 

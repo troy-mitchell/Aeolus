@@ -56,7 +56,9 @@ with a list of connections, although this version uses exactly one.
   across process death.
 - Keep drafts and unconfirmed sends in the app's private storage under the
   daemon's origin. Changing the connection or signing out drops the old
-  state from the screen and leaves them for the same daemon.
+  state from the screen and leaves them for the same daemon. The
+  [deletion of a conversation](#delete-a-conversation) ends those that belong
+  to it.
 
 ## Sign-in of a browser
 
@@ -68,7 +70,7 @@ address. An export contains the form of the phone only when it is built with
 | --- | --- | --- |
 | The primary token, `aeolus.token` | The tab's session storage | The tab closes, someone signs out or the daemon refuses it |
 | A device proof, `aeolus.device` | Local storage, useless without an HttpOnly cookie | 30 days, sign-out or revocation |
-| Drafts and unconfirmed sends, `aeolus.*` | The tab's session storage | The tab closes or signs out |
+| Drafts and unconfirmed sends, `aeolus.*` | The tab's session storage | The tab closes or signs out, or their conversation is deleted |
 | `aeolus.theme` and `aeolus.language` | Local storage | Changed |
 
 These names are a contract with every page that a browser still has open or
@@ -213,6 +215,46 @@ no screen has to.
 - What a sheet, a question or a drawer covers cannot take the focus. Closing it
   returns the focus to where it was, also to a button that was busy meanwhile.
   A project that moves to another group takes the focus along.
+
+## Delete a conversation
+
+When `features.subjects` contains `delete`, **Delete conversation** is the last
+entry of a conversation's actions, apart from the others and in red, and the
+last button of its settings. Leave both out with an older daemon and for the
+console. Either opens one sheet that reads the
+[preview](07-event-delivery.md#delete-a-conversation) from the daemon.
+[One module](../../client/deletion.js) decides its content and its steps.
+
+The sheet shows the same facts in the same order as the
+[terminal](05-tui.md#delete-a-conversation): title, directory, what is deleted
+and what stays. A checkbox includes sessions that were opened outside Aeolus.
+It appears only if there are any and is off at first.
+
+- **Back** comes first, and **Delete conversation** never has the focus at the
+  start. It stays disabled until a list has been on the screen for one second,
+  so that a double press on what stood there before confirms nothing.
+- With `blocked`, or if the preview cannot be read, say why and offer **Check
+  again** in its place.
+- After a refusal show the daemon's text and read the preview again. The
+  checkbox starts again as well.
+- After a lost response keep the sheet and say so. The same confirmation
+  repeats the stored request with its ID, also after a restart of the app. A
+  confirmation of another list or choice replaces it.
+- Offline, disable the button and say that nothing was deleted, or that the
+  deletion is not confirmed.
+- Closing the sheet does not stop a request. Its result appears as a message.
+
+A conversation leaves the screen with the snapshot, whoever deleted it. A
+client that had it open shows the console and removes it from the way back. The
+snapshot's `deleted` list also ends what the client has stored for the
+conversation: drafts, answers, messages to jobs and unconfirmed requests.
+[One module](../../client/stored.js) finds them. Some name only a run or an
+inbox item, so it records their conversation when it writes them. Compare the
+list on the first snapshot of a connection and whenever its newest entry
+changes. Write nothing for a conversation in the list. A detached conversation
+is not in it and keeps its drafts. The list holds the newest 200, so a client
+that missed more keeps the text of the older ones until it signs out in a
+browser or the app is removed.
 
 ## Builds
 

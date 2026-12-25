@@ -126,6 +126,11 @@ Find the returned `exchangeId` in `exchanges[].id`. A reply may be a direct
 answer, a clarification, or an acknowledgement of dispatch. A dispatched
 task can keep running after the exchange finishes.
 
+No command deletes a conversation. Use the
+[terminal](terminal.md#delete-a-conversation) or the
+[browser](web.md#delete-a-conversation), which show first what goes and what
+stays.
+
 ## Restart the daemon
 
 Run `./bin/aeolus daemon restart` to reload the configuration and modules

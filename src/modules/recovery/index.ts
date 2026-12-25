@@ -1,5 +1,5 @@
 import { receive } from "./group.ts";
-import { identity } from "../../core/config.ts";
+export { alive, childGroupAlive } from "../../core/config.ts";
 import { reviewInterruption } from "./strategy.ts";
 import type { Run, Store } from "../../core/db.ts";
 import { finish } from "../sessions/index.ts";
@@ -9,24 +9,6 @@ import {
   reviewContext,
   type AttemptActivity,
 } from "../../contracts/activity.ts";
-export function alive(process?: { pid?: number; birth?: string }) {
-  return (
-    !!process?.pid && !!process.birth && identity(process.pid) === process.birth
-  );
-}
-
-export function childGroupAlive(child?: { pid?: number; birth?: string }) {
-  if (!child?.pid || child.pid < 2) return false;
-  const current = identity(child.pid);
-  if (current) return !child.birth || current === child.birth;
-  // A detached CLI can leave the process group running after its leader exits.
-  try {
-    process.kill(-child.pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code !== "ESRCH";
-  }
-}
 
 export function awaitingResult(r: Run) {
   return (
