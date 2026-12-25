@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useRef, useState, type ComponentRef } from "react";
 import { SectionList, View } from "react-native";
 import {
   links,
@@ -30,8 +30,12 @@ import {
   useDark,
   usePanels,
 } from "../ui";
+import { stands } from "../ui/motion";
 import { line } from "../ui/platform";
 import { ListCell, useListKeys, useOpening } from "./NavigatorKeys";
+
+/** Below the last row. */
+const END = 16;
 
 /** The left panel: the console, every project by what it does, and pages. */
 export function Navigator() {
@@ -57,6 +61,23 @@ export function Navigator() {
     opening({ page, subject: "main" }, () =>
       page === "chat" ? open("main") : go(page),
     );
+  // The archive opens at the end of the list, often below the edge. Bring in
+  // as many of its rows as fit below the heading.
+  const list =
+    useRef<
+      ComponentRef<typeof SectionList<Session, (typeof sections)[number]>>
+    >(null);
+  const folded = useRef({ height: 0, heading: 0, opens: false }).current;
+  function reveal(_: number, height: number) {
+    if (folded.opens)
+      // The list stops at its end by itself.
+      list.current?.getScrollResponder()?.scrollTo({
+        y: folded.height - END - folded.heading,
+        animated: !stands(),
+      });
+    folded.height = height;
+    folded.opens = false;
+  }
   const link = ({ key, label, icon, current }: Link) => (
     <Row
       key={key}
@@ -103,6 +124,7 @@ export function Navigator() {
       </View>
       {link(main)}
       <SectionList
+        ref={list}
         testID="project-list"
         style={styles.list}
         contentContainerStyle={styles.rows}
@@ -111,6 +133,7 @@ export function Navigator() {
         stickySectionHeadersEnabled={false}
         CellRendererComponent={ListCell}
         initialNumToRender={20}
+        onContentSizeChange={reveal}
         renderSectionHeader={({ section }) => (
           <Heading
             group={section}
@@ -121,9 +144,15 @@ export function Navigator() {
               section.key === "inbox"
                 ? () => visit("inbox")
                 : section.key === "archived"
-                  ? () => setArchive(!archive)
+                  ? () => {
+                      folded.opens = !archive;
+                      setArchive(!archive);
+                    }
                   : undefined
             }
+            onHeight={(height) => {
+              folded.heading = height;
+            }}
           />
         )}
         renderItem={({ item }) => <SessionRow session={item} low={docked} />}
@@ -173,6 +202,7 @@ function Heading(props: {
   low: boolean;
   /** Whether its rows show, for a group that folds. */
   unfolded?: boolean;
+  onHeight: (height: number) => void;
   onPress?: () => void;
 }) {
   const styles = useStyles();
@@ -206,6 +236,9 @@ function Heading(props: {
       {...currentRow(current)}
       aria-expanded={unfolded}
       onPress={onPress}
+      onLayout={({ nativeEvent: { layout } }) => {
+        if (unfolded === false) props.onHeight(layout.height);
+      }}
       fill={current ? "tint" : "none"}
       style={[styles.heading, low && styles.low, current && styles.active]}
     >
@@ -325,7 +358,7 @@ const useStyles = themed((c) => ({
   },
   shrink: { flexShrink: 1 },
   list: { flex: 1, marginTop: 4 },
-  rows: { paddingBottom: 16 },
+  rows: { paddingBottom: END },
   heading: {
     minHeight: touch,
     flexDirection: "row",

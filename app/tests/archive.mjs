@@ -560,6 +560,38 @@ async function scenario(options) {
     "usage-accounting · 36d " + tr("ago"),
   ]);
   await capture("unfolded");
+  // At the end of a list that scrolls, its rows would open below the edge.
+  await group.click();
+  assert.equal(await rows(d), 0);
+  await page.setViewportSize({ width, height: 420 });
+  const panel = item("project-list");
+  /** How far it is scrolled, and how far it could be. */
+  const place = () =>
+    panel.evaluate(({ scrollHeight, scrollTop, clientHeight }) => [
+      Math.round(scrollTop),
+      scrollHeight - clientHeight,
+    ]);
+  let before;
+  await until(async () => {
+    await panel.evaluate((list) => {
+      list.scrollTop = list.scrollHeight;
+    });
+    const [at, end] = await place();
+    before = at;
+    return at > 0 && at >= end - 1;
+  }, "the end of the list");
+  await group.click();
+  await item("archived-hidden").waitFor();
+  await until(async () => {
+    const [at, end] = await place();
+    return at > before && at >= end - 1;
+  }, "the rows of the group");
+  const [around, heading] = [
+    await box("project-list"),
+    await box("group-archived"),
+  ];
+  assert(heading.y >= around.y - 1, "The heading left the screen");
+  await page.setViewportSize({ width, height: options.height });
   if (phone) {
     await item("hide-projects").click();
     await d.drawer();
@@ -783,7 +815,9 @@ async function scenario(options) {
   });
   await item("send").click();
   // The console thinks about it below a project, where nobody sees that.
-  const block = item("entries").first().getByTestId(/^work-/);
+  const block = item("entries")
+    .first()
+    .getByTestId(/^work-/);
   await block.waitFor();
   while (!live) await page.waitForTimeout(50);
   await d.drawer();
