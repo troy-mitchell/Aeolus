@@ -224,8 +224,18 @@ A row may change its height at any time, in a browser also without a change of
 the rows: a font that arrives after the text breaks its lines elsewhere. The
 adapter then watches every mounted child, because the content itself keeps its
 height for a while. The list measures the rows and holds its child before the
-browser paints. A reader who has not moved since the list opened keeps the line
-at the upper edge. Never make the list wait for a font.
+browser paints. Never make the list wait for a font.
+
+Another width breaks all lines elsewhere, and four parties can hear of it first:
+the browser's observer, a drawing of the rows, a scroll event and the event about
+the size. Each calls `turn()`, which remembers the line at the upper edge while
+the old heights are known. Until the reader moves, the list returns to that line
+at every width and after a late font, and the line is also what is written down.
+Never drop a measured height without measuring again in the same step. The list
+would take a guess for its end and lead the reader there. A scroll event without
+a movement decides nothing. A movement counts before its event arrives: `look()`
+drops the line when the list is drawn or asked for a place, so that a reader who
+scrolls and leaves at once is remembered where they were.
 
 Never scroll from a row. Whatever the list does by itself ends when the reader
 scrolls, with a finger through `onScrollBeginDrag` and in a browser with the

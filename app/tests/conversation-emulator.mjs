@@ -325,6 +325,78 @@ const cases = {
     ok("a conversation continues where it was left, also in a new process");
   },
 
+  async turning() {
+    const name = (i) => `Paragraph ${i} of the long reply`;
+    // Paragraphs of one length, so that the same part is the same one.
+    const text = Array.from(
+      { length: 80 },
+      (_, i) =>
+        name(100 + i) +
+        " keeps the order of the source and names each record that was left" +
+        " out, together with its line and the reason, once in a row.",
+    ).join("\n\n");
+    data.entries({
+      id: "reply-turned",
+      subject: "reads",
+      role: "Architect",
+      architect: "claude",
+      text,
+    });
+    /** The first paragraph that begins on the screen. */
+    const first = () => {
+      const list = nodes();
+      const edge = list.find((n) => n.id === "entries")?.top;
+      const found = list.find(
+        (n) => n.top > edge && / of the long/.test(n.text),
+      );
+      return Number(found?.text.match(/^Paragraph (\d+)/)?.[1]);
+    };
+    const rotate = async (rotation) => {
+      const before = seen((n) => n.id === "entries");
+      setting("system", "user_rotation", rotation);
+      await until("the other width", () => {
+        const now = seen((n) => n.id === "entries");
+        return now && Math.abs(now.x - before.x) > 100;
+      });
+      await wait(1500);
+    };
+    setting("system", "accelerometer_rotation", 0);
+    setting("system", "user_rotation", 0);
+    try {
+      await project("reads");
+      await toEnd();
+      for (const rotation of [1, 0]) {
+        await rotate(rotation);
+        await atEnd();
+        await byText(name(179));
+      }
+      ok("a reader at the end stays there when the phone turns");
+
+      for (let i = 0; i < 4; i++) {
+        await byId("entries");
+        await drag(420);
+      }
+      const start = first();
+      assert(start > 105 && start < 170, "in the middle: " + start);
+      for (const rotation of [1, 0, 3, 0]) {
+        await rotate(rotation);
+        const now = first();
+        capture(`turned-${rotation}`);
+        assert(Math.abs(now - start) <= 1, `${rotation}: ${start}, ${now}`);
+        await byId("latest");
+      }
+      assert.equal(first(), start);
+      shell("am", "force-stop", app);
+      launch();
+      await project("reads");
+      await wait(1500);
+      assert.equal(first(), start);
+      ok("a reader further up stays at the line, also in a new process");
+    } finally {
+      setting("system", "user_rotation", 0);
+    }
+  },
+
   async folding() {
     await tap("projects");
     await tap("main-link");
@@ -378,10 +450,14 @@ const cases = {
     const folded = await byId("fold-ask-" + brief);
     await pressed("unfolding a short turn", folded);
     await toEnd();
-    const opened = await byId(folded.id);
-    await drag((folded.top - opened.top) / density + 30);
-    row = await byId(folded.id);
-    const left = (row.top - folded.top) / density;
+    // On a busy machine a finger loses the first part of its way.
+    let left;
+    for (let i = 0; i < 5; i++) {
+      row = await byId(folded.id);
+      left = (row.top - folded.top) / density;
+      if (left > 5 && left < 55) break;
+      await drag(30 - left);
+    }
     assert(left > 5 && left < 55, "the end is " + left + " further down");
     await pressed("folding close to the end", row);
     ok("the pressed row stays while its turn unfolds and folds");

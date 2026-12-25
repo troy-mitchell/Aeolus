@@ -162,6 +162,10 @@ tab of a browser that [keeps drafts](#sign-in-of-a-browser).
   It holds the distance from the upper edge and, for a message that begins
   above it, the fraction that is out of sight. The fraction leads to the same
   line after the width or the size of the text has changed.
+- An open conversation follows the same rule when the phone turns, the window
+  gets another size or a panel appears beside it. The reader stays at the line,
+  also through several changes, until they scroll. A reader at the end stays at
+  the end, and one further up never becomes one, however near the end comes.
 - A message is new if someone else wrote it after the newest one the reader has
   seen, by the daemon's time. A card that changes is not. What the reader has
   not reached is new again at the next visit.

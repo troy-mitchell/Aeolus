@@ -1763,6 +1763,249 @@ const cases = {
     }
   },
 
+  /**
+   * A phone turns, a window gets another size and a panel appears beside the
+   * conversation. The reader stays at the same line, or at the end.
+   */
+  async turning() {
+    const id = "turns";
+    long(data, id, 30);
+    data.subject(id, "Other widths");
+    // Both panels are docked, then one, then none.
+    const series = [900, 700, 420, 1360];
+    const list = '[data-testid="entries"]';
+    const row = "entry-reply-turns";
+    async function reader(name, width) {
+      const ui = await client("turning-" + name, { width });
+      const { page } = ui;
+      return Object.assign(ui, {
+        turn: (width, height = 852) => page.setViewportSize({ width, height }),
+        /**
+         * From here on the sizes are reported late, as on a busy page. They
+         * are measured only then.
+         */
+        late: () =>
+          ui.list.evaluate((list) => {
+            for (const node of [list, list.firstElementChild]) {
+              let report = node.__reactLayoutHandler;
+              const measured = () => {
+                const { offsetWidth: width, offsetHeight: height } = node;
+                report({ nativeEvent: { layout: { width, height } } });
+              };
+              Object.defineProperty(node, "__reactLayoutHandler", {
+                get: () => () => setTimeout(measured, 120),
+                set: (next) => (report = next),
+              });
+            }
+          }),
+        /**
+         * The place that a new page would open. With `up` the reader moves by
+         * that much and leaves before the browser reports the movement.
+         */
+        stored: (id, up = 0) =>
+          ui.list.evaluate(
+            (list, [id, up]) => {
+              if (up) {
+                list.scrollTop -= up;
+                dispatchEvent(new Event("pagehide"));
+              }
+              const all = { ...localStorage, ...sessionStorage };
+              const key = Object.keys(all).find((k) =>
+                k.endsWith("aeolus.places"),
+              );
+              const { at, ...place } = JSON.parse(all[key])[id];
+              return place;
+            },
+            [id, up],
+          ),
+        /** Which part of the row is above the list, and how high it is. */
+        part: (id) =>
+          ui.item(id).evaluate((row) => {
+            const { top, height } = row.getBoundingClientRect();
+            const list = row.closest('[data-testid="entries"]');
+            return [(list.getBoundingClientRect().top - top) / height, height];
+          }),
+      });
+    }
+    /** The line is in its place in every painted frame after `change`. */
+    async function kept(ui, key, part, change, text) {
+      const samples = await ui.frames(
+        [list, `[data-testid="${key}"]`],
+        change,
+        700,
+      );
+      const high = ([, row]) => Math.round(row.bottom - row.top);
+      const first = samples.findIndex((x) => high(x) !== high(samples[0]));
+      const off = samples
+        .slice(first)
+        .map(([list, row]) =>
+          Math.round(list.top - row.top - part * (row.bottom - row.top)),
+        );
+      // The room above a message has a fixed height.
+      assert(
+        off.every((y) => Math.abs(y) <= 2),
+        `${text}: the line moved: ${off}`,
+      );
+    }
+
+    // In the middle of a long message, once in a history that is mounted as a
+    // whole and once where only the rows near the reader are.
+    for (const [subject, key] of [
+      [id, row + 25],
+      ["notes", "entry-reply-notes505"],
+    ]) {
+      const ui = await reader(subject, 1360);
+      await ui.open(subject, key.slice(6));
+      const [, high] = await ui.part(key);
+      assert(high > 500, "a long message: " + high);
+      await ui.wheel((await ui.top(key)) + high * 0.4);
+      await ui.rest();
+      const [part] = await ui.part(key);
+      assert(part > 0.3 && part < 0.5, "in its middle: " + part);
+      const place = await ui.stored(subject);
+      assert.deepEqual([place.id, place.end], [key.slice(6), false]);
+      const heights = new Set();
+      for (const width of series) {
+        await kept(ui, key, part, () => ui.turn(width), subject + width);
+        heights.add((await ui.part(key))[1]);
+        assert.deepEqual(await ui.stored(subject), place);
+        assert.equal(await ui.item("latest").count(), 1);
+      }
+      assert(heights.size > 1, "the lines break elsewhere");
+      for (let i = 0; i < 3; i++) {
+        await kept(
+          ui,
+          key,
+          part,
+          async () => {
+            for (const width of series) await ui.turn(width);
+          },
+          subject + " fast",
+        );
+        assert.deepEqual(await ui.stored(subject), place);
+      }
+      // The reader leads again.
+      const top = await ui.top(key);
+      await ui.wheel(-50);
+      await ui.rest();
+      assert(Math.abs((await ui.top(key)) - top - 50) <= 1);
+      const [next] = await ui.part(key);
+      await kept(ui, key, next, () => ui.turn(420), subject + " further up");
+      assert((await ui.stored(subject)).part < place.part - 0.02);
+
+      const from = await ui.stored(subject);
+      const { part: left } = await ui.stored(subject, 60);
+      const [now, all] = await ui.part(key);
+      const moved = (from.part - left) * all;
+      assert(Math.abs(moved - 60) <= 2, "left after a movement: " + moved);
+      await ui.rest();
+      await kept(ui, key, now, () => ui.turn(700), subject + " after that");
+      // Something else can draw the list before the movement is reported.
+      await ui.item(key).evaluate((row) => {
+        row.closest('[data-testid="entries"]').scrollTop -= 60;
+        getSelection().selectAllChildren(row);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      await ui.rest();
+      const [drawn, tall] = await ui.part(key);
+      const { part: selected } = await ui.stored(subject);
+      const by = (left - selected) * tall;
+      assert(Math.abs(by - 60) <= 2, "drawn after a movement: " + by);
+      await kept(ui, key, drawn, () => ui.turn(420), subject + " selected");
+      await ui.close();
+      ok(subject + ": another width keeps the line of the reader");
+    }
+
+    // The end can come near a line, which makes no reader of the end.
+    const near = await reader("near", 420);
+    const last = row + 29;
+    await near.open(id);
+    await near.late();
+    await near.wheel(-100);
+    await near.rest();
+    const [part] = await near.part(last);
+    assert((await near.place()).left > 60);
+    const place = await near.stored(id);
+    // In a high window nothing is left below the line, so it moves down.
+    for (let i = 0; i < 2; i++) {
+      await near.turn(1360, 1300);
+      await near.rest();
+      assert(Math.abs((await near.place()).left) <= 1);
+      assert.deepEqual(await near.stored(id), place);
+      const again = () => near.turn(420);
+      await kept(near, last, part, again, "in a lower window again");
+      assert.deepEqual(await near.stored(id), place);
+    }
+    await kept(near, last, part, () => near.turn(1360), "near the end");
+    const { left } = await near.place();
+    assert(left > 0 && left < 60, "the end is near: " + left);
+    // The browser reports a scroll position again, which nobody has changed.
+    await near.list.evaluate((n) => n.dispatchEvent(new Event("scroll")));
+    await near.rest();
+    assert.deepEqual(await near.stored(id), place);
+    assert.equal(await near.item("latest").count(), 1);
+    await kept(near, last, part, () => near.turn(420), "away from the end");
+    await near.close();
+    ok("the end that comes near a line is not followed");
+
+    const end = await reader("end", 1360);
+    await end.open(id);
+    await end.late();
+    await end.rest();
+    for (const width of series) {
+      await end.pinned("the end at " + width, () => end.turn(width));
+      assert.equal((await end.stored(id)).end, true);
+    }
+    await end.pinned("the end in a fast series", async () => {
+      for (const width of series) await end.turn(width);
+    });
+    assert.equal((await end.stored(id)).end, true);
+    assert.equal(await end.item("latest").count(), 0);
+    await end.close();
+    ok("a reader at the end stays there at every width");
+
+    // A reply that is being written has another line at the same part of it.
+    const ui = await reader("live", 1360);
+    let blocks = 14;
+    await ui.rewrite((state) => {
+      state.runs.push({
+        id: "turned",
+        subject: id,
+        architect: "claude",
+        attempt: "one",
+        status: "running",
+        started: Date.now() - 60000,
+        text: "Check it",
+        interimReply: {
+          text: reply("turned", blocks),
+          at: Date.now(),
+          attempt: "one",
+          readId: "reply-turned",
+          read: true,
+          truncated: false,
+        },
+      });
+    });
+    const publish = () => data.subject("signal", fresh("Signal"));
+    publish();
+    await ui.open(id);
+    const live = "entry-reply-turned";
+    await ui.item(live).waitFor();
+    await ui.rest();
+    await ui.wheel(-300);
+    await ui.rest();
+    const [reached] = await ui.part(live);
+    assert(reached > 0.05 && reached < 0.9, "in the reply: " + reached);
+    await kept(ui, live, reached, () => ui.turn(420), "a live reply");
+    await ui.still(live, "a live reply that grows", async () => {
+      blocks = 30;
+      publish();
+      await ui.rest(500);
+    });
+    await ui.close();
+    ok("a reply that is being written grows below the line");
+  },
+
   /** A visit begins where the last one ended, or at what is new since. */
   async remembering() {
     const id = "places";

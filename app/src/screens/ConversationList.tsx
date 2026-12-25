@@ -20,7 +20,7 @@ import {
   type ScrollEvent,
   type ScrollViewInstance,
 } from "react-native";
-import type { Spot } from "../../../client/position.js";
+import { lasting, type Spot } from "../../../client/position.js";
 import type { Exposure } from "../../../client/reading.js";
 import { Appear, column, side, themed, useReducedMotion } from "../ui";
 import { move } from "../ui/motion";
@@ -171,8 +171,11 @@ export function ConversationList(props: {
     /** The list went from the end to a new message, and nobody moved since. */
     let brought = false;
     let goal: Goal | undefined = {};
-    /** The place of a reader who has not moved since. */
-    let line: Goal | undefined;
+    /**
+     * The place of a reader who has not moved since the list opened or since
+     * its width changed.
+     */
+    let line: Required<Place> | undefined;
     // keep() has told the scroll view which row to hold and waits for it.
     let keeping = false;
     let frame: number | undefined;
@@ -366,14 +369,97 @@ export function ConversationList(props: {
       moved(0);
       if (key !== undefined) {
         held = key;
-        follow(close(y));
-        if (part) line = { key, offset: below, part };
+        // Another width can bring the end near a line. The reader is not there.
+        follow(!(line && part !== undefined) && close(y));
+        if (!follows && below !== undefined && part !== undefined)
+          line = { key, offset: below, part };
         if (below === undefined && seq !== undefined) mark({ key, seq });
       }
       if (!settled) {
         settled = true;
         move(visible, 1, "appear");
       }
+      check();
+      latest.current.onMove();
+    }
+
+    /** The message of the line. */
+    const kept = () => line && rows![at.index(line.key) ?? -1];
+    /** Events can still arrive after the list is gone. */
+    const breadth = () => list.current?.getBoundingClientRect().width ?? 0;
+    /**
+     * Where the scroll view is before it is drawn again or a place is read. The
+     * event about it can still be on its way, but a reader who has moved has
+     * left the line. At a new width the rows still have their old heights, so
+     * turn() comes first.
+     */
+    function look() {
+      if (Math.abs(breadth() - width) >= 1) return;
+      const now = offset(list.current!) ?? y;
+      if (Math.abs(now - y) > 1) line = undefined;
+      y = now;
+    }
+    /**
+     * The children of the scroll view, if all that was drawn is there. Android
+     * creates its screen again for a new font or window size. React can draw the
+     * old one once more, which then has nothing or still an earlier drawing.
+     */
+    function views() {
+      const nodes = list.current?.getInnerViewRef()?.children;
+      const { first, end } = next.range;
+      return nodes && nodes.length >= end - first + 4 ? nodes : undefined;
+    }
+    /** The rows that are mounted, as they are now. */
+    function measure() {
+      const nodes = views();
+      const { first, end } = next.range;
+      if (!nodes) return;
+      head = nodes[0].getBoundingClientRect().height;
+      for (let i = first; i < end; i++)
+        at.measure(
+          at.key(i)!,
+          nodes[2 + i - first].getBoundingClientRect().height,
+        );
+    }
+    /**
+     * Another width breaks all lines elsewhere. Whoever hears of it first
+     * remembers the one at the upper edge, while the old heights are known. The
+     * events about it can be out of date, so look.
+     */
+    function turn(): boolean {
+      const now = breadth();
+      if (!now || Math.abs(now - width) < 1) return false;
+      if (width && !follows && !goal && !keeping && !line) {
+        const spot = state.current!.handle.spot(() => true);
+        line = spot && { key: spot.id, offset: spot.offset, part: spot.part };
+        held = line?.key;
+      }
+      if (width) change(measure);
+      const turned = !!width;
+      width = now;
+      return turned;
+    }
+    /** Go back to that line after its message has got another height. */
+    function back() {
+      const place = goal ? goal.part !== undefined && goal : line;
+      if (!place || keeping || at.index(place.key!) === undefined) return;
+      const now = offset(list.current!);
+      if (now !== undefined) {
+        y = now;
+        moved(0);
+      }
+      const to = want(place);
+      if (Math.abs(y + shift - to) <= 0.5) return;
+      list.current!.scrollTo({ y: to, animated: false });
+      if (now !== undefined) y = offset(list.current!)!;
+      else if (!goal) go({ ...place });
+    }
+    function sized(high: number) {
+      const turned = turn();
+      if (!turned && high === height) return;
+      height = high;
+      if (follows) hurry();
+      else back();
       check();
       latest.current.onMove();
     }
@@ -391,6 +477,7 @@ export function ConversationList(props: {
 
     return {
       touched,
+      look,
       /** While rendering: which rows to mount and which one to hold. */
       draw(next_: RowModel[]) {
         const { shown } = latest.current;
@@ -466,20 +553,11 @@ export function ConversationList(props: {
       /** After React has committed what draw() returned. */
       commit(hold: number) {
         const view = list.current!;
-        const nodes = view.getInnerViewRef()!.children;
-        // Android creates its screen again for a new font or window size. React
-        // can draw the old one once more after its views are gone.
-        if (!nodes.length) return;
+        if (!views()) return;
         const { range } = next;
         fresh.clear();
-        change(() => {
-          head = nodes[0].getBoundingClientRect().height;
-          for (let i = range.first; i < range.end; i++)
-            at.measure(
-              at.key(i)!,
-              nodes[2 + i - range.first].getBoundingClientRect().height,
-            );
-        });
+        const turned = turn();
+        change(measure);
         drawn = {
           first: at.key(range.first) ?? "",
           last: at.key(range.end - 1) ?? "",
@@ -492,6 +570,11 @@ export function ConversationList(props: {
           y = now;
           moved(0);
         }
+        if (turned) back();
+        // Only a finished message has the same line at the same part of it.
+        const row = kept();
+        if (!goal && !(row?.kind === "message" && lasting(row.entry)))
+          line = undefined;
         const key = follows ? tall() : undefined;
         if (key !== undefined) {
           held = key;
@@ -507,16 +590,11 @@ export function ConversationList(props: {
       /** While a row mounts: whether it is there without a movement. */
       known: (key: string) => !fresh.has(key),
       open() {
-        const off = holdAlways(list.current!, touched, (hold, now) => {
+        const off = holdAlways(list.current!, touched, (hold, high) => {
           this.commit(hold);
-          // Other letters break the lines elsewhere. Keep the one at the edge.
-          const place = now === width ? (goal ?? line) : undefined;
-          if (!place?.part || held !== place.key || drawn.anchor !== held)
-            return;
-          const to = want(place);
-          if (Math.abs(y - to) <= 0.5) return;
-          list.current!.scrollTo({ y: to, animated: false });
-          y = offset(list.current!)!;
+          sized(high);
+          // Other letters break the lines elsewhere as well.
+          back();
         });
         return () => {
           gone = true;
@@ -528,18 +606,21 @@ export function ConversationList(props: {
         };
       },
       scrolled({ nativeEvent }: ScrollEvent) {
+        const turned = turn();
         const to = nativeEvent.contentOffset.y;
         const before = y + shift;
         // An event can still describe the content from before the change.
         if (Math.abs(to - y) >= Math.abs(to - before)) moved(0);
         y = to;
         const by = y + shift - before;
-        if (!goal && !keeping) {
+        if (turned) back();
+        else if (!goal && !keeping) {
           if (Math.abs(by) > 1) {
             held = undefined;
             brought = false;
+            line = undefined;
           }
-          if (close(to)) follow(true);
+          if (!line && close(to)) follow(true);
           // Only the reader leaves the end. A keyboard does not.
           else if (by < -1) follow(false);
         }
@@ -547,16 +628,7 @@ export function ConversationList(props: {
         latest.current.onMove();
       },
       resized({ nativeEvent: { layout } }: LayoutChangeEvent) {
-        if (layout.width !== width) {
-          if (width) change(at.forget);
-          line = undefined;
-          width = layout.width;
-        }
-        if (layout.height === height) return;
-        height = layout.height;
-        if (follows) hurry();
-        check();
-        latest.current.onMove();
+        sized(layout.height);
       },
       grown(_: number, height: number) {
         // The same height can arrive with another rounding.
@@ -565,7 +637,7 @@ export function ConversationList(props: {
         if (goal || keeping) return;
         if (follows) hurry();
         // Something short was added or unfolded. Follow what comes next.
-        else if (settled && close(y + shift)) follow(true);
+        else if (settled && !line && close(y + shift)) follow(true);
       },
       measured(key: string, height: number) {
         if (at.index(key) === undefined) return;
@@ -663,7 +735,14 @@ export function ConversationList(props: {
         steady: () => settled && !goal && !keeping && !shift,
         spot(may: (row: RowModel) => boolean) {
           if (!settled || !rows?.length) return;
-          y = offset(list.current!) ?? y;
+          look();
+          // The line itself. On the screen it can be rounded, or lower down
+          // because the end came too near.
+          const row = goal ? undefined : kept();
+          if (row && may(row)) {
+            const { key: id, offset, part } = line!;
+            return { id, offset, part, end: false };
+          }
           const edge = position() - head;
           const begin = (i: number) => at.top(i) + lead(i);
           const first = at.at(edge);
@@ -693,7 +772,7 @@ export function ConversationList(props: {
           };
         },
         reached() {
-          y = offset(list.current!) ?? y;
+          look();
           const edge = y + height - head - LINE;
           const i = at.at(edge);
           return at.top(i) <= edge ? i : -1;
@@ -703,7 +782,7 @@ export function ConversationList(props: {
           const have = mounted();
           if (i === undefined || !have || i < have.first || i >= have.end)
             return;
-          y = offset(list.current!) ?? y;
+          look();
           const top = head + at.top(i);
           const total = text(i);
           const first = y - top < BLANK ? 0 : y - top;
@@ -715,7 +794,10 @@ export function ConversationList(props: {
   }
 
   const { range, above, below, floor, hold } = live.draw(rows);
-  useLayoutEffect(() => live.commit(hold));
+  useLayoutEffect(() => {
+    live.look();
+    live.commit(hold);
+  });
   useLayoutEffect(() => live.open(), [live]);
   useImperativeHandle(props.ref, () => live.handle, [live]);
   useEffect(() => {

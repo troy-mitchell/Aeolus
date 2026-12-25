@@ -45,11 +45,6 @@ export function places() {
       heights.set(key, height);
       tops = undefined;
     },
-    /** Text of another width has another height. */
-    forget() {
-      heights.clear();
-      tops = undefined;
-    },
     at,
     index: (key: string) => index.get(key),
     key: (i: number): string | undefined => rows[i]?.key,

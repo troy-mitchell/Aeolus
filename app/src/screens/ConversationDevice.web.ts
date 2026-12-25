@@ -84,7 +84,7 @@ const KEYS = /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/;
 export function holdAlways(
   list: ScrollViewInstance,
   taken: () => boolean,
-  changed: (index: number, width: number) => void,
+  changed: (index: number, height: number) => void,
 ) {
   const node = scroller(list);
   // The browser would hold a node of its own choice as well.
@@ -97,7 +97,7 @@ export function holdAlways(
     remember(node, index());
   }
   // Runs after layout and before paint.
-  const sizes = new ResizeObserver(() => changed(index(), node.offsetWidth));
+  const sizes = new ResizeObserver(() => changed(index(), node.offsetHeight));
   observers.set(node, sizes);
   sizes.observe(node);
   sizes.observe(node.firstElementChild!);

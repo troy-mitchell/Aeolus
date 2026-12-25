@@ -25,8 +25,8 @@ export const holdChild = (_list: ScrollViewInstance, _index: number) => {};
 /**
  * Hold it also when a row changes by itself, as in a browser when a font
  * arrives after the text. Here a text has its height at once. `changed` has to
- * measure the rows and hold the child at `index`. It learns how wide the list
- * is now, because the event about that comes later. `taken` reports that the
+ * measure the rows and hold the child at `index`. It learns the height of the
+ * list, because the event about that comes later. `taken` reports that the
  * reader scrolls, where the scroll view does not tell a hand from a command.
  * It returns whether the list was moving by itself, which then has to stop.
  */
@@ -34,7 +34,7 @@ export const holdAlways =
   (
     _list: ScrollViewInstance,
     _taken: () => boolean,
-    _changed: (index: number, width: number) => void,
+    _changed: (index: number, height: number) => void,
   ) =>
   () => {};
 
