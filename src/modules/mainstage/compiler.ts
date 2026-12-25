@@ -1,4 +1,5 @@
 import type { Store } from "../../core/db.ts";
+import { deletedTarget } from "../../core/deleted.ts";
 import type { Adoption } from "../../contracts/session.ts";
 import type { Exchange } from "./types.ts";
 
@@ -36,7 +37,11 @@ export function compile(
   refs?: string[],
   requestRange?: Adoption["requestRange"],
 ) {
-  const read = (key: string) => db.get<Exchange>("exchanges", key);
+  const read = (key: string) => {
+    const x = db.get<Exchange>("exchanges", key);
+    if (x.deleted) throw Error(deletedTarget);
+    return x;
+  };
   if (requestRange && (sources.length !== 1 || prior || refs?.length))
     throw Error("A request excerpt must belong to exactly one console turn.");
   const texts = [...new Set(sources)]

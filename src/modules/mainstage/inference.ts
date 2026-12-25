@@ -189,7 +189,7 @@ export const overhead = (
 
 export class InvalidDispatch extends Error {}
 export async function infer(
-  service: ModelService,
+  service: Pick<ModelService, "infer">,
   settings: ModelSettings,
   text: string,
   exchangeId?: string,

@@ -29,10 +29,11 @@ the project's final result.
 - Keep title generation independent of routing. Use bounded visible evidence and discard late suggestions after a manual change.
 - Share in-flight compaction. Advance the settled prefix and late-event cursor only on a valid summary and matching version.
 - Mark interrupted inference on restart without silently resending it.
+- Keep deleted conversations out of every model request. Store the subject and source turns on each new kind of exchange, or deletion cannot find it. Refuse a recorded ID before any fallback. Check for a deletion before each request that follows an asynchronous step. Titles of deleted conversations are a hint, never a safeguard.
 
 ## Verification
 
-Run `node --test tests/console-report.test.ts tests/path-references.test.ts tests/stage-daemon.test.ts tests/fork.test.ts tests/daemon.test.ts tests/adoption.test.ts tests/semantic-routing.test.ts tests/console-questions.test.ts tests/architect-turns.test.ts`.
+Run `node --test tests/console-report.test.ts tests/path-references.test.ts tests/stage-daemon.test.ts tests/fork.test.ts tests/daemon.test.ts tests/adoption.test.ts tests/semantic-routing.test.ts tests/console-questions.test.ts tests/removal.test.ts tests/architect-turns.test.ts`.
 Exercise reversed completion, a gap during compaction, a late report,
 ambiguous follow-ups, repeated lookups, work in the same turn as a closure
 report, adjacent path text and a restart. Inspect the next model input and

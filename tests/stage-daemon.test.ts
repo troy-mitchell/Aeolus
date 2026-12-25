@@ -1187,6 +1187,62 @@ test("subject choices bind only listed IDs and never attach a prior action to an
   );
 });
 
+test("provider requests after a deletion carry only the remaining project", async (t) => {
+  const secret = "zebrafish";
+  const f = await fixture(t, async (text, key) => {
+    if (text.startsWith("inspect")) return create(key, text.split(" ")[1]);
+    if (text.startsWith("delete"))
+      return {
+        name: "manage_subject",
+        args: { exchangeId: key, operation: "delete" },
+      };
+    if (text === "go on there") return resume(key, gone.subject!);
+    return "public answer";
+  });
+  const report = (x: Exchange, word: string) =>
+    f.db.tx(() => {
+      const r = f.db.run(x.run!);
+      r.notify = true;
+      finish(f.db, r, "completed", word + " result");
+    });
+  const kept = await f.ask("inspect Parser with the albatross in " + project);
+  const gone = await f.ask(`inspect Compiler with the ${secret} in ` + project);
+  report(kept, "albatross");
+  report(gone, secret);
+  await f.ask("which results are there?");
+  assert(JSON.stringify(f.requests.at(-1)).includes(secret + " result"));
+  const proposal = await f.ask("delete Compiler");
+  const item = f.db.pendingNotices().find((n) => n.source === proposal.id)!;
+  const { exchangeId } = f.db.tx(() =>
+    f.stage.respond(item, { decision: "approve" }),
+  );
+  f.stage.tick();
+  assert.equal((await f.done(exchangeId!)).kind, "managed");
+  const first = f.requests.length;
+  const actions = f.actions.length;
+  await f.ask("and now?");
+  const refused = await f.ask("go on there");
+  assert.equal(refused.kind, "failed");
+  assert.match(refused.answer!, /deleted. Nothing was sent/);
+  assert.equal(f.actions.length, actions);
+  f.restart();
+  const { models } = f.stage.cfg;
+  models!.fast = { ...models!.fast!, threshold: 1, retain: 0 };
+  await f.ask("and after a summary?");
+  const later = f.requests.slice(first).map((r) => JSON.stringify(r));
+  assert.equal(later.length, 4);
+  assert(!later.join().includes(secret));
+  assert(!later.join().includes(gone.subject!));
+  assert(later[0].includes("albatross result"));
+  const summary = later.find((r) => !r.includes("exchangeId="))!;
+  assert(summary.includes("albatross result"));
+  assert(!summary.includes("deletedConversations"));
+  for (const r of later.filter((r) => r !== summary)) {
+    assert.equal(r.split("deletedConversations").length, 2);
+    assert.match(r, /titles[\\"]+:\[[\\"]+Compiler/);
+  }
+});
+
 test("a stalled fast model is aborted with no dispatch or automatic retry", async (t) => {
   const gate = Promise.withResolvers<string>();
   const f = await fixture(t, () => gate.promise);

@@ -24,11 +24,12 @@ checks and version discovery. Keep scheduling in control.
 - Muting a notice changes presentation only. Keep its source, answer
   address and resolution requirement. Withdrawing the source retires it.
 - Retire used request IDs during deletion. Journal only local cleanup handles and never replay a native write during recovery.
+- Erase linked console turns, record the subject ID and mark running turns in the deletion transaction. Overwrite text, because an older reader ignores a flag. A new link between console turns must be followed in `eraseTurns`. Keep `forget` independent of the console module.
 - Keep dirty checkout detection separate from the published package version.
 
 ## Verification
 
-Run `node --test tests/core.test.ts tests/models.test.ts tests/version.test.ts tests/inbox.test.ts tests/architect-turns.test.ts`.
+Run `node --test tests/core.test.ts tests/models.test.ts tests/version.test.ts tests/inbox.test.ts tests/removal.test.ts tests/architect-turns.test.ts`.
 Check upgrade, restart, invalid settings and operation outside Git. For
 storage changes, compare persistent state across a failed open and test
 rollback and retry. Include lifecycle tests when changing workspace identity.

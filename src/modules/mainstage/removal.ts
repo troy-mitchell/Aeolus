@@ -2,9 +2,10 @@ import type { Confirmation, Removal } from "../../contracts/session.ts";
 import { artifacts, forget } from "../../core/cleanup.ts";
 import { id, type Config } from "../../core/config.ts";
 import type { Store } from "../../core/db.ts";
+import { invalidate } from "../../core/inbox.ts";
 import type { Architects } from "../architects/index.ts";
 import { removable } from "../sessions/external.ts";
-import { currentTarget, invalidate, stamp } from "./management.ts";
+import { currentTarget, stamp } from "./management.ts";
 import type { Plan } from "./router.ts";
 
 function check(db: Store, request: Confirmation, owner?: string) {
@@ -19,6 +20,12 @@ function check(db: Store, request: Confirmation, owner?: string) {
     throw Error("Conversation changed. Request deletion again.");
   return s;
 }
+
+// Another request can finish the same deletion first.
+export const alreadyDeleted: Plan = {
+  kind: "managed",
+  answer: "This conversation is already deleted.",
+};
 
 export function claim(db: Store, job: Removal, exchange: string) {
   const s = check(db, job.request);
@@ -67,7 +74,7 @@ export async function prepareRemoval(
           "Subject " + s.id,
           s.adapter + " · " + s.session,
           removal.description,
-          "Delete local history, bindings, run records and drafts. Keep the project, shared console, older generations and other clients' sessions.",
+          "Delete local history, bindings, run records, drafts and linked console messages. Keep the project, older generations and other clients' sessions.",
           "Close other clients first. This cannot be undone.",
         ].join("\n"),
       };

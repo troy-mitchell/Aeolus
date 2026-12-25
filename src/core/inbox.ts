@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SessionDecision } from "../contracts/session.ts";
 import type { Form } from "../contracts/question.ts";
-import type { ReplyPreview, Run, Store } from "./db.ts";
+import type { Exchange, ReplyPreview, Run, Store } from "./db.ts";
 import { id } from "./config.ts";
 
 // Private data for one addressed decision. Never accept it from a client.
@@ -103,6 +103,21 @@ export function withdraw(db: Store, source: string) {
     db.event("inbox.removed", String(dependent.id));
   }
   return String(row.id);
+}
+
+// Retire console decisions that address a conversation being hidden.
+export function invalidate(db: Store, subject: string) {
+  for (const item of db.all<Notice>("inbox")) {
+    const a = item.action;
+    if (
+      (a?.type === "confirmChange" && a.target.id === subject) ||
+      (a?.type === "selectSubject" && a.options.some((t) => t.id === subject))
+    )
+      withdraw(db, item.source);
+  }
+  for (const x of db.all<Exchange>("exchanges"))
+    if (x.clarify && (x.subject === subject || x.candidates?.includes(subject)))
+      withdraw(db, x.id);
 }
 
 function attached(db: Store, key: string) {

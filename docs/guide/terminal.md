@@ -202,8 +202,19 @@ Delete the Parser investigation conversation.
 ```
 
 The default removes local subject history, run records, saved bindings
-and its draft. It keeps the project and every native conversation.
+and its draft. It also removes the linked messages and answers from the
+console. It keeps the project and every native conversation.
 `Space b d` only closes a pinned tab.
+
+The console no longer uses the deleted conversation as context. A console
+message that is being processed during the deletion fails and says so. Send
+it again if you still need it. For 30 days the console model is told the
+titles of up to three recently deleted conversations, so that it does not
+continue them. To work on the topic again, ask for a new conversation.
+
+Aeolus finds console messages by their link to the conversation, not by
+their words. A general question, a status list or a follow-up that only
+mentions the project stays visible and can still reach the console model.
 
 To remove the current native conversation as well, say so explicitly.
 
@@ -217,9 +228,9 @@ Delete Parser investigation and its current native session too.
 
 Claude Code removal covers one local JSONL transcript. Codex removal
 requests deletion of one thread. Older generations, other clients,
-executor histories, attachments, shared console messages and backups
-have separate lifetimes. If verification fails, local history stays
-available. Check the native client after an interrupted deletion.
+executor histories, attachments and backups have separate lifetimes.
+If verification fails, local history stays available. Check the native
+client after an interrupted deletion.
 See [recovery](maintenance.md#session-removal) for details.
 
 ## Find a conversation

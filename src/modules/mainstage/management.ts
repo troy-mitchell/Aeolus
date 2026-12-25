@@ -11,7 +11,8 @@ import type {
   Operation,
   Confirmation,
 } from "../../contracts/session.ts";
-import { withdraw, type Notice } from "../../core/inbox.ts";
+import { invalidate, type Notice } from "../../core/inbox.ts";
+import { deletedTarget, isDeleted } from "../../core/deleted.ts";
 import type { Plan } from "./router.ts";
 import { answerText } from "../../contracts/question.ts";
 import { requestText } from "./compiler.ts";
@@ -46,6 +47,8 @@ export function confirmSession(
   const { refreshed, lookupId, request, requestRange } = options;
   return {
     kind: "confirm",
+    // The preview repeats this request.
+    sources: request && [request.id],
     action: {
       type: "adopt",
       candidate: c,
@@ -186,6 +189,7 @@ export function selectSubject(
 }
 
 export function currentTarget(db: Store, t: Target) {
+  if (isDeleted(db, t.id)) throw Error(deletedTarget);
   const s = db.subject(t.id);
   if (s.removing) throw Error("Conversation deletion is in progress.");
   if (target(s).revision !== t.revision)
@@ -265,7 +269,7 @@ export function proposeChange(
       s.cwd,
       s.adapter + " · " + s.id,
       operation === "delete"
-        ? "Remove local history, run records, bindings and drafts. Keep project files and shared console messages." +
+        ? "Remove local history, run records, bindings, drafts and linked console messages. Keep project files." +
           (includeNative
             ? "\nNext, verify the current native session and confirm again. Nothing is deleted at this step."
             : " Keep all native sessions. This cannot be undone.")
@@ -274,20 +278,6 @@ export function proposeChange(
           : "Hide this conversation and its pending results. Keep history, drafts and native sessions for restoration.",
     ].join("\n"),
   };
-}
-
-export function invalidate(db: Store, subject: string) {
-  for (const item of db.all<Notice>("inbox")) {
-    const a = item.action;
-    if (
-      (a?.type === "confirmChange" && a.target.id === subject) ||
-      (a?.type === "selectSubject" && a.options.some((t) => t.id === subject))
-    )
-      withdraw(db, item.source);
-  }
-  for (const x of db.all<Exchange>("exchanges"))
-    if (x.clarify && (x.subject === subject || x.candidates?.includes(subject)))
-      withdraw(db, x.id);
 }
 
 export function changeVisibility(db: Store, action: Confirmation): Plan {

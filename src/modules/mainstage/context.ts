@@ -1,5 +1,6 @@
 import { summaryLimit } from "../../contracts/architect.ts";
 import type { Store } from "../../core/db.ts";
+import { checkDeletions, deletions } from "../../core/deleted.ts";
 import type { ModelSettings } from "../../core/models.ts";
 import type { ConsoleProfile } from "../profiles/index.ts";
 import { estimate, infer, overhead, nativeFraming } from "./inference.ts";
@@ -127,6 +128,7 @@ export class History {
       LEFT JOIN subjects s ON s.id=json_extract(r.body,'$.subject')
       WHERE e.rowid>? AND json_extract(e.body,'$.subject')='main'
         AND json_extract(s.body,'$.detached') IS NOT 1
+        AND json_type(s.body,'$.removing') IS NULL
         AND json_type(e.body,'$.routing') IS NOT 'null' ORDER BY e.rowid`,
       )
       .all(summaryLimit, summaryLimit, start.eventThrough)) {
@@ -148,6 +150,7 @@ export class History {
     profile?: ConsoleProfile,
   ) {
     // Snapshot events before a cold local lookup yields to another exchange.
+    const since = deletions(this.db);
     let state = this.current();
     const snapshot = this.snapshot(x, previous, state);
     const frame = overhead(model, adoption, profile) + estimate(x.text);
@@ -169,6 +172,9 @@ export class History {
     if (fixed > budget)
       throw Error("Input exceeds the fast model context. Split the message.");
     for (;;) {
+      // A lookup or another compaction can yield to a deletion. The rows
+      // read before it must neither be compacted nor sent.
+      checkDeletions(this.db, since);
       const rows = snapshot.filter(
         (r) => r.seq > (r.event ? state.eventThrough : state.through),
       );
