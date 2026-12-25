@@ -56,7 +56,11 @@ body {
   margin: 0;
   overflow: hidden;
 }
+/* A sheet reaches below the window. The browser scrolls a hidden overflow by
+   itself to show a focused field when the window shrinks for a keyboard, and
+   nobody could scroll it back. */
 #root {
   display: flex;
   height: 100%;
+  overflow: clip;
 }
