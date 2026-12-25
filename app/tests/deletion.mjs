@@ -176,7 +176,8 @@ async function scenario(options) {
   // The settings have it below everything else. The way back returns there.
   await item("conversation").click();
   await item("delete").waitFor();
-  assert((await box("delete")).y > (await box("delegation")).y);
+  const tops = await d.tops("delegation", "delete");
+  assert(tops[0] < tops[1], "order: " + tops);
   await capture("settings");
   await item("delete").click();
   await item("delete-gone").waitFor();

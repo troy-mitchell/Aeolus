@@ -699,8 +699,8 @@ async function scenario(options) {
   // nothing here, and the next press is a new request.
   await item("conversation").click();
   await item("archive").waitFor();
-  const [above, below] = [await box("archive"), await box("delete")];
-  assert(above.y > (await box("delegation")).y && above.y < below.y);
+  const tops = await d.tops("delegation", "archive", "delete");
+  assert(tops[0] < tops[1] && tops[1] < tops[2], "order: " + tops);
   await capture("settings");
   d.answer = lost;
   await item("archive").click();

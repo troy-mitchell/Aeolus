@@ -58,6 +58,21 @@ export async function device(
       };
     },
     item: (id) => page.getByTestId(id),
+    /**
+     * The upper edges of several items, read in one call. A sheet that opens
+     * is below its place for a moment, so two calls can see it at both.
+     */
+    tops: (...ids) =>
+      page.evaluate(
+        (ids) =>
+          ids.map(
+            (id) =>
+              document
+                .querySelector(`[data-testid="${id}"]`)
+                .getBoundingClientRect().y,
+          ),
+        ids,
+      ),
     gone: (id) => page.getByTestId(id).waitFor({ state: "detached" }),
     shows: (text) => page.getByText(text, { exact: true }).last().waitFor(),
     /** The conversation is open in full, also if it floated first. */
