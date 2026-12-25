@@ -66,7 +66,11 @@ export const spin = turn.interpolate({
   outputRange: ["0deg", "360deg"],
 });
 export function startSpin() {
-  if (!turning++) loop.start();
+  if (!turning++) {
+    // In a browser a stopped loop does not start again before this.
+    loop.reset();
+    loop.start();
+  }
   return () => {
     if (!--turning) loop.stop();
   };

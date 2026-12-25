@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ModelService } from "../models/index.ts";
 import type { ModelSettings } from "../../core/models.ts";
 import type { ConsoleProfile } from "../profiles/index.ts";
+import type { Progress } from "./live.ts";
 import type { Proposal } from "./types.ts";
 
 const value = z.string().min(1);
@@ -204,6 +205,7 @@ export async function infer(
     page: number,
     run?: string,
   ) => { text: string; page: number; more: boolean },
+  live?: Progress,
 ): Promise<Proposal> {
   const input = {
     system:
@@ -236,6 +238,7 @@ export async function infer(
           system: preferences(profile) + input.system,
           kind: "turn",
           tools: offer ? [...tools, skillTool] : tools,
+          onThinking: live?.thinking(),
         }
       : { ...input, kind: "summary", tools: [] },
     signal,
@@ -254,6 +257,7 @@ export async function infer(
     )
       throw Error("Invalid console skill proposal");
     signal?.throwIfAborted();
+    live?.phase("reading");
     const { skill } = parsed.data;
     const prefix = preferences(
       profile,
@@ -277,6 +281,7 @@ export async function infer(
         kind: "turn",
         system: prefix + input.system,
         tools,
+        onThinking: live?.thinking(),
       },
       signal,
     );
@@ -291,6 +296,7 @@ export async function infer(
     )
       throw Error("Invalid report request");
     signal?.throwIfAborted();
+    live?.phase("reading");
     const { subjectId, earlier = 0, page = 1, runId } = parsed.data;
     const report = readReport(subjectId, earlier, page, runId);
     if (!report.text)
@@ -323,6 +329,7 @@ export async function infer(
         history:
           estimate(history) + 1 <= room ? history + "\n" + evidence : evidence,
         tools: [],
+        onThinking: live?.thinking(),
       },
       signal,
     );

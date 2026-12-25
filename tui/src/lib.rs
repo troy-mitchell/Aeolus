@@ -2,6 +2,7 @@ pub mod clipboard;
 pub mod daemon;
 mod feed;
 mod i18n;
+mod live;
 pub mod markdown;
 mod reader;
 pub mod shell;

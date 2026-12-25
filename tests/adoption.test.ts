@@ -18,6 +18,7 @@ const { select, rotate, finish } =
 const { artifacts, forget } = await import("../src/core/cleanup.ts");
 const { discover, attach } =
   await import("../src/modules/sessions/external.ts");
+const { browserState } = await import("../src/server/browser-state.ts");
 
 function synthetic(
   t: TestContext,
@@ -607,6 +608,77 @@ test("new work in a closure report takes precedence and stays exact through a se
   assert.deepEqual(sent.sources, [mixed.id]);
   assert.equal(f.db.run(sent.run!).text, task);
   assert.equal(f.db.snapshot().runs.length, 1);
+});
+
+for (const [work, message, request] of [
+  ["saved", "It is closed now.", "Explain the sorting failure."],
+  ["combined", "Closed. Name the slow step.", "Name the slow step."],
+] as const)
+  test(`every client learns that a note previews the ${work} request`, async (t) => {
+    const { f, find, target, reply } = conversation(t);
+    await find();
+    if (work === "saved") await reply("request", request);
+    const read = browserState(f.dispatcher);
+    const { revision } = read("");
+    delete target.activity;
+    const sent =
+      work === "saved"
+        ? await reply("closed", message)
+        : await reply("combined", message, request);
+    assert.equal(f.db.run(sent.run!).text, request);
+    assert(sent.answer!.endsWith("\n\nRequest · " + request));
+    const { patch } = JSON.parse(JSON.stringify(read(revision)));
+    const at = f.db.snapshot().exchanges.length - 1;
+    assert.equal(patch.exchanges.edits.at(-1)[0], at);
+    assert.equal(patch.exchanges.edits.at(-1)[1].previewsRequest, true);
+    const marked = () => {
+      const all = f.db.snapshot().exchanges;
+      const app = JSON.parse(JSON.stringify(browserState(f.dispatcher)("")));
+      assert.deepEqual(
+        app.state.exchanges.map((x: Exchange) => x.previewsRequest),
+        all.map((x) => x.previewsRequest),
+      );
+      return all.flatMap((x) => ("previewsRequest" in x ? x : []));
+    };
+    // Only this one, and a restart does not forget it.
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual(
+        marked().map((x) => [x.id, x.previewsRequest]),
+        [[sent.id, true]],
+      );
+      f.restart();
+    }
+  });
+
+test("a note previews no request when the project got other text or none", async (t) => {
+  let replyTo: string | undefined;
+  const { f, all, find } = synthetic(t, ({ text }, exchangeId) =>
+    call("dispatch_to_subject", {
+      exchangeId,
+      replyTo,
+      newTopic: { title: "Build", cwd: replyTo && text },
+    }),
+  );
+  // The request and the directory for it arrive in two messages.
+  const asked = await f.ask("Explain the build.");
+  assert.equal(asked.clarify, "project");
+  replyTo = asked.id;
+  const sent = await f.ask(project);
+  assert.equal(sent.kind, "dispatch");
+  assert.deepEqual(sent.sources, [asked.id, sent.id]);
+  assert.notEqual(f.db.run(sent.run!).text, sent.text);
+  // An adoption without a request sends nothing.
+  all.pop();
+  await find();
+  const linked = await f.done(
+    f.answer(
+      f.db.snapshot().inbox.find((n) => n.kind === "confirmation")!,
+      { decision: "approve" },
+    ).exchangeId!,
+  );
+  assert.equal(linked.kind, "managed");
+  for (const x of f.db.all<Exchange>("exchanges"))
+    assert(!("previewsRequest" in x), x.text);
 });
 
 test("an updated preview retains only the verified work when the user approves manually", async (t) => {

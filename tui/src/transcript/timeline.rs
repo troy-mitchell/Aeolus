@@ -75,6 +75,7 @@ fn progress(
     if run["started"].is_number() {
         label += &format!(" · {duration}");
     }
+    let top = lines.len();
     let live = matches!(
         run["status"].as_str(),
         Some("running" | "delegated" | "waiting_quota" | "queued" | "waiting" | "uncertain")
@@ -138,9 +139,45 @@ fn progress(
             lines.push(Line::from(format!("     {step}").fg(FG)));
         }
     }
+    // It takes the place of the block of the console and keeps its height.
+    if !folded {
+        let rows = |line| crate::reader::rows(line, width);
+        let used = lines[top..].iter().map(rows).sum();
+        lines.extend((used..work::ROWS).map(|_| work::blank()));
+    }
 }
 
-pub(super) fn render(app: &App, width: usize, turns: &[Value]) -> (Lines, Starts) {
+/// The console's notes that it has passed a request on, when the turn shows
+/// the work itself. A message to a running turn has an input, and its note
+/// says how far it got. After an adoption only the note tells which request
+/// was sent.
+fn passed<'a>(data: &'a Value, turn: &'a Value, x: &'a Value) -> impl Fn(&Value) -> bool + 'a {
+    let entries = items(&data["entries"]);
+    let runs = items(&data["runs"]);
+    let own = move |e: &Value| e["run"] == x["id"];
+    let shows = || {
+        let run = index(&turn["run"]).and_then(|i| runs.get(i));
+        run.is_some_and(|r| r["parent"].is_null())
+            || turn["previous"].is_object()
+            || items(&turn["entries"])
+                .iter()
+                .filter_map(|i| entries.get(index(i)?))
+                .any(|e| !own(e))
+    };
+    let passed = x["kind"] == "dispatch"
+        && x["run"].is_string()
+        && x["inputId"].is_null()
+        && x["previewsRequest"] != true
+        && shows();
+    move |e| passed && own(e) && !items(&data["inbox"]).iter().any(|n| n["id"] == e["id"])
+}
+
+pub(super) fn render(
+    app: &App,
+    width: usize,
+    turns: &[Value],
+    blocks: &mut Vec<work::Block>,
+) -> (Lines, Starts) {
     let mut starts = Starts::new();
     let mut lines = Lines::new();
     let data = &app.data;
@@ -150,6 +187,11 @@ pub(super) fn render(app: &App, width: usize, turns: &[Value]) -> (Lines, Starts
     let inputs: HashMap<_, _> = items(&data["inputs"])
         .iter()
         .filter_map(|i| Some((i["id"].as_str()?, i)))
+        .collect();
+    let sent: HashMap<_, _> = entries
+        .iter()
+        .filter(|e| e["subject"] == "main" && e["role"] == "You")
+        .filter_map(|e| Some((e["run"].as_str()?, e["at"].as_u64()?)))
         .collect();
     let titles: HashMap<_, _> = items(&data["subjects"])
         .iter()
@@ -171,9 +213,8 @@ pub(super) fn render(app: &App, width: usize, turns: &[Value]) -> (Lines, Starts
         let folded = key(data, turn).is_some_and(|k| direct ^ app.console_folds.contains(&k));
         let title = |row: &Value| row["subject"].as_str().and_then(|id| titles.get(id));
         let input = |e: &Value| e["inputId"].as_str().and_then(|id| inputs.get(id).copied());
-        if let Some(i) = index(&turn["exchange"])
-            && let Some(x) = exchanges.get(i)
-        {
+        let exchange = index(&turn["exchange"]).and_then(|i| Some((i, exchanges.get(i)?)));
+        if let Some((i, x)) = exchange {
             starts.push((lines.len(), Message::Prompt(i)));
             let text = x["text"].as_str().unwrap_or_default();
             let mut label = format!("{} {}", if folded { "▸" } else { "▾" }, tr("You"));
@@ -190,13 +231,20 @@ pub(super) fn render(app: &App, width: usize, turns: &[Value]) -> (Lines, Starts
             if let Some(cmd) = input(x) {
                 lines.push(Line::from(format!("   {}", receipt(cmd)).fg(WARN)));
             }
-            if let Some(label) = exchange_status(x) {
+            if !folded && crate::live::unanswered(&x["status"]) {
+                let sent = x["id"].as_str().and_then(|id| sent.get(id).copied());
+                work::push(&mut lines, blocks, &app.live, width, x, sent);
+            } else if let Some(label) = exchange_status(x) {
                 lines.push(Line::from(format!("   {label}").fg(WARN)));
             }
         }
+        let passed = exchange.map(|(_, x)| passed(data, turn, x));
 
         for i in items(&turn["entries"]).iter().filter_map(index) {
             let Some(e) = entries.get(i) else { continue };
+            if passed.as_ref().is_some_and(|passed| passed(e)) {
+                continue;
+            }
             let first = direct && index(&turn["target"]) == Some(i);
             let cmd = first.then(|| input(e)).flatten();
             let author = if e["role"] == "Architect" {

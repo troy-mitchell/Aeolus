@@ -86,7 +86,7 @@ function project(d: Dispatcher) {
         !!item.requiresResolution,
     })),
     exchanges: exchanges.map(
-      ({ id, text, status, kind, answer, subject, run, inputId }) => ({
+      ({
         id,
         text,
         status,
@@ -95,6 +95,17 @@ function project(d: Dispatcher) {
         subject,
         run,
         inputId,
+        previewsRequest,
+      }) => ({
+        id,
+        text,
+        status,
+        kind,
+        answer,
+        subject,
+        run,
+        inputId,
+        previewsRequest,
       }),
     ),
   };

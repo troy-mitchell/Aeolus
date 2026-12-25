@@ -39,6 +39,30 @@ impl Row {
             w => usize::from(w),
         }
     }
+    fn new(message: Message, offset: usize, line: &Line<'_>) -> Self {
+        Self {
+            message,
+            offset,
+            text: Self::text(line),
+            bytes: vec![],
+            widths: vec![],
+            wraps: vec![],
+        }
+    }
+    fn text(line: &Line<'_>) -> String {
+        let mut text = line.to_string();
+        if text.starts_with(' ') {
+            text.remove(0);
+        }
+        text
+    }
+    fn index(&mut self) {
+        for (idx, g) in self.text.grapheme_indices(true) {
+            self.bytes.push(idx);
+            self.widths.push(u8::try_from(g.width()).unwrap_or(u8::MAX));
+        }
+        self.bytes.push(self.text.len());
+    }
     fn rewrap(&mut self, width: usize) {
         self.wraps.clear();
         self.wraps.push(0);
@@ -117,6 +141,13 @@ impl Row {
         }
         found
     }
+}
+/// The visual rows that the reader needs for a line.
+pub(crate) fn rows(line: &Line<'_>, width: usize) -> usize {
+    let mut row = Row::new(Message::System, 0, line);
+    row.index();
+    row.rewrap(width);
+    row.wraps.len()
 }
 
 #[derive(Default, Clone, Copy)]
@@ -287,18 +318,7 @@ impl Reader {
                 if marks.peek().is_some_and(|m| m.0 == i) {
                     current = *marks.next().unwrap();
                 }
-                let mut text = l.to_string();
-                if text.starts_with(' ') {
-                    text.remove(0);
-                }
-                let mut row = Row {
-                    message: current.1,
-                    offset: i - current.0,
-                    text,
-                    bytes: vec![],
-                    widths: vec![],
-                    wraps: vec![],
-                };
+                let mut row = Row::new(current.1, i - current.0, l);
                 // Sidebars change the wrap points but leave most logical
                 // lines intact. Width-dependent Markdown can still change.
                 if let Some(old) = self.rows.get_mut(i).filter(|old| old.text == row.text) {
@@ -309,11 +329,7 @@ impl Reader {
                         return row;
                     }
                 } else {
-                    for (idx, g) in row.text.grapheme_indices(true) {
-                        row.bytes.push(idx);
-                        row.widths.push(u8::try_from(g.width()).unwrap_or(u8::MAX));
-                    }
-                    row.bytes.push(row.text.len());
+                    row.index();
                 }
                 row.rewrap(width);
                 row
@@ -410,6 +426,28 @@ impl Reader {
             };
             self.viewport = Viewport::Unseen;
         }
+    }
+    /// Change a line that takes one visual row before and after. Nothing else
+    /// moves, so the rest of the transcript keeps its layout.
+    pub(crate) fn replace(&mut self, i: usize, line: &Line<'_>) {
+        let text = Row::text(line);
+        let Some(row) = self.rows.get_mut(i).filter(|row| row.text != text) else {
+            return;
+        };
+        row.text = text;
+        row.bytes.clear();
+        row.widths.clear();
+        row.index();
+        row.rewrap(self.width);
+        debug_assert_eq!(row.wraps.len(), 1);
+        if self.cursor.0 == i {
+            self.cursor.1 = self.cursor.1.min(row.last());
+        }
+    }
+    /// Where the last frame drew a line, from the upper edge of the reader.
+    pub(crate) fn painted(&self, i: usize, height: u16) -> Option<u16> {
+        let y = self.starts.get(i)?.checked_sub(self.painted_top)?;
+        u16::try_from(y).ok().filter(|&y| y < height)
     }
     pub(crate) fn locate(&mut self, message: Message) -> bool {
         let Some(index) = self.rows.iter().position(|row| row.message == message) else {

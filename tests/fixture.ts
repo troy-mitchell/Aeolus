@@ -33,7 +33,7 @@ if(process.argv.includes("--system-prompt-file")){
  const packet=JSON.parse(request.untrustedHistory||request.currentRequest)
  const model=args.includes("--model")?args[args.indexOf("--model")+1]:"claude-default-1"
  const proposal=request.untrustedHistory?{name:request.currentRequest.split(" ").at(-1),value:JSON.stringify({text:"Decision on "+packet.job.task})}:packet.job.task.includes("stall")?{name:"investigate_stop",value:JSON.stringify({reason:"Validation repeated without output"})}:{name:"continue",value:"{}"}
- log({is_error:false,subtype:"success",num_turns:1,modelUsage:{[model]:{}},result:JSON.stringify(proposal),usage:{input_tokens:1,output_tokens:1}})
+ log({type:"result",is_error:false,subtype:"success",num_turns:1,modelUsage:{[model]:{}},result:JSON.stringify(proposal),usage:{input_tokens:1,output_tokens:1}})
  process.exit(0)
 }
 if(process.argv[2]==="agents"){

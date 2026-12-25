@@ -31,6 +31,7 @@ import { folded, useNear } from "./ConversationDevice";
 import { RunCard, RunOutcome } from "./RunCard";
 import { gutter } from "./RunCardView";
 import { RunMark, tones } from "./RunMark";
+import { WorkCard } from "./WorkCard";
 
 export type RowModel = Item;
 
@@ -63,7 +64,7 @@ export function spacing(row: RowModel, next: RowModel | undefined) {
       : row.folded
         ? 0
         : row.mine
-          ? next?.kind === "progress"
+          ? next?.kind === "progress" || next?.kind === "work"
             ? 12
             : 16
           : next && next.kind !== "message"
@@ -76,6 +77,7 @@ export function spacing(row: RowModel, next: RowModel | undefined) {
 export function guess(row: RowModel) {
   if (row.kind === "previous") return 42;
   if (row.kind === "progress") return row.outcome ? 46 : 150;
+  if (row.kind === "work") return 101;
   if (row.kind === "folded") return 40;
   return row.folded ? 44 : 80 + row.text.length * 0.7;
 }
@@ -88,6 +90,7 @@ export const ConversationRow = memo(function ConversationRow(props: {
   const { row } = props;
   if (row.kind === "previous") return <Text kind="small">{row.text}</Text>;
   if (row.kind === "progress") return <Work row={row} />;
+  if (row.kind === "work") return <WorkCard row={row} />;
   // A reply has the key of the line that stood for its turn.
   return (
     <Appear still again={row.kind}>
@@ -221,7 +224,7 @@ function Tools({ row, divided }: { row: Message; divided: boolean }) {
 
 /** Folded, or without a name, the mark needs no line of its own. */
 const beside = (row: Message) =>
-  !!row.turn && (row.folded || (!row.source && row.mine));
+  !!row.turn && (row.folded || (!row.source && !row.unplaced && row.mine));
 
 // The mark that folds a turn stays where it is. With a source it stood on a
 // line of its own above the text, so the folded line moves up to it.

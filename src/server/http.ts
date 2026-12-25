@@ -80,6 +80,7 @@ export function application(d: Dispatcher, local = false, web?: () => WebListene
         }
         const target = /^\/v1\/subjects\/([\w-]+)\/deletion$/.exec(url)?.[1];
         if (target) return json(d.deletions.preview(target));
+        if (url === "/v1/live") return json({ turns: d.stage?.live() ?? [] });
         if (url === "/v1/health") return json(health);
         if (local && url === "/v1/events/stream") {
           let seq = Number(req.headers["last-event-id"] ?? 0);

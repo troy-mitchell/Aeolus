@@ -1,3 +1,4 @@
+import { unanswered } from "./live.js";
 import { tr } from "./text.js";
 
 // Read a snapshot without a page. Every function takes the state it needs.
@@ -33,6 +34,8 @@ import { tr } from "./text.js";
  *   on. The turn shows the work itself.
  * @property {{ actor?: string, id: string, superseded: boolean, elapsed: number }} [previous]
  * @property {Run} [progress]
+ * @property {string} [work] The exchange that the console is working on.
+ * @property {string} [stands] The row of that work. This one takes its place.
  */
 
 const names = new Map([
@@ -398,6 +401,17 @@ function previous(run, index) {
     },
   };
 }
+/**
+ * What the console does until it answers, in the place of what comes of it.
+ * @param {{ id: string, status: string }} exchange
+ * @param {Entry} [prompt]
+ */
+const workRow = ({ id, status }, prompt) => ({
+  id: "work:" + id,
+  work: id,
+  stage: status,
+  at: prompt?.at,
+});
 /** @param {Run} run */
 function progressRow(run) {
   const current = command(run);
@@ -433,11 +447,13 @@ function consoleMessages(state, toggles) {
     const group = { turn: key, folded };
     const project = target?.subject ?? x?.subject;
     // The console has only passed this request on. A message to a running
-    // turn has an input, and its note says how far it got.
+    // turn has an input, and its note says how far it got. After an adoption
+    // only the note tells which request was sent.
     const passed =
       x?.kind === "dispatch" &&
       !!x.run &&
       !x.inputId &&
+      !x.previewsRequest &&
       (!!(run && !run.parent) ||
         !!turn.previous ||
         turn.entries.some((i) => {
@@ -502,7 +518,14 @@ function consoleMessages(state, toggles) {
       );
       if (old) rows.push({ ...group, ...old });
     }
-    if (run && !run.parent) rows.push({ ...group, ...progressRow(run) });
+    if (run && !run.parent)
+      rows.push({
+        ...group,
+        ...progressRow(run),
+        stands: x && workRow(x).id,
+      });
+    if (x && unanswered(x.status))
+      rows.push({ ...group, ...workRow(x, prompts.get(x.id)) });
   }
   return rows;
 }
@@ -603,6 +626,7 @@ export function messages(state, id, toggles = new Set()) {
           ? [{ role: "Console", text: x.answer }]
           : []
       ).map((e) => ({ ...e, link: x.subject })),
+      ...(unanswered(x.status) ? [workRow(x, prompt)] : []),
       ...after,
     ]),
   );

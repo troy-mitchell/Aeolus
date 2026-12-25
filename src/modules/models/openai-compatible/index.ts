@@ -2,6 +2,7 @@ import { Agent } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import type { ModelProvider } from "../../../contracts/model.ts";
+import { thinkingParts } from "../thinking.ts";
 
 export const pi: ModelProvider = {
   async infer(cfg, request) {
@@ -61,6 +62,14 @@ export const pi: ModelProvider = {
       },
       finishTurn: () => ({ action: "end" }),
     });
+    const think = thinkingParts(request);
+    if (think)
+      agent.subscribe((event) => {
+        if (event.type !== "message_update") return;
+        const part = event.assistantMessageEvent;
+        if (part.type === "thinking_delta")
+          think(part.contentIndex, part.delta);
+      });
     const abort = () => agent.abort();
     signal.throwIfAborted();
     signal.addEventListener("abort", abort, { once: true });

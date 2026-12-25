@@ -2,6 +2,7 @@
 // and one for what came of it.
 import { outcome } from "./card.js";
 import { release } from "./compose.js";
+import { receipt as consoleReceipt, unanswered } from "./live.js";
 import { emphasis, plainText } from "./markdown.js";
 import {
   active,
@@ -54,6 +55,8 @@ import { date, excerpt, tr } from "./text.js";
  * @property {string} [reason] Why it was not delivered.
  * @property {{ key: string | null | undefined, label: string }} [turn] Starts a turn that a press folds or unfolds.
  * @property {{ label: string, open: Place }} [source] The conversation it came from.
+ * @property {boolean} [unplaced] The console may still name a source. Keep
+ *   its room, so that nothing moves when it does.
  * @property {Action[]} actions
  *
  * @typedef {{ kind: "previous", key: string, text: string }} Previous An interrupted command.
@@ -65,6 +68,16 @@ import { date, excerpt, tr } from "./text.js";
  * @property {Outcome} [outcome] Set once it is over.
  * @property {boolean} [previewAbove] Its public reply has a measurable row.
  * @property {{ label: string, open: Place }} [source] Set outside of a turn.
+ * @property {string} [stands] It takes the place of the row with this key.
+ *
+ * @typedef {object} Working What the console does with a message that has no
+ *   answer yet. `work` in `live.js` says what it shows. Whatever comes of the
+ *   message stands in its place, and the card of a turn has its height.
+ * @property {"work"} kind
+ * @property {string} key
+ * @property {string} id The exchange, which names its live turn.
+ * @property {string} status
+ * @property {number} [at] When the message was sent.
  *
  * @typedef {object} Folded What came of a folded turn, or where it is.
  * @property {"folded"} kind
@@ -83,7 +96,7 @@ import { date, excerpt, tr } from "./text.js";
  * @property {string} [unread]
  * @property {Action[]} actions
  *
- * @typedef {Message | Previous | Progress | Folded} Item
+ * @typedef {Message | Previous | Progress | Working | Folded} Item
  */
 
 const PAGE = 36;
@@ -108,8 +121,9 @@ function receipt(e, input) {
       ]).get(input.status) ?? input.status
     );
   const { stage } = e;
-  if (stage === "queued") return tr("Console · Received");
-  if (stage === "running") return tr("Console · Processing…");
+  // An open turn has a row for it.
+  if (stage && unanswered(stage))
+    return e.folded ? consoleReceipt(stage) : undefined;
   if (stage === "interrupted") return tr("Interrupted");
   if (stage === "failed") return tr("Failed");
   return stage && stage !== "done" ? tr(stage) : undefined;
@@ -217,12 +231,15 @@ function message(state, id, e, key) {
       ? { key: e.turn, label: folded ? tr("Expand turn") : tr("Fold turn") }
       : undefined,
     source: e.link ? source(state, e.link, e.source) : undefined,
+    unplaced: (!folded && !!e.stage && unanswered(e.stage)) || undefined,
     actions,
   };
 }
 
-/** @param {State} state @param {string} id @param {Row} e @param {string} key @returns {Message | Previous | Progress} */
+/** @param {State} state @param {string} id @param {Row} e @param {string} key @returns {Message | Previous | Progress | Working} */
 function row(state, id, e, key) {
+  if (e.work)
+    return { kind: "work", key, id: e.work, status: e.stage ?? "", at: e.at };
   if (e.previous) {
     const { actor, id, superseded, elapsed } = e.previous;
     const text = [
@@ -240,6 +257,7 @@ function row(state, id, e, key) {
     key,
     run,
     outcome: finished(run) ? outcome(state, run) : undefined,
+    stands: e.stands,
   };
 }
 
@@ -247,7 +265,7 @@ function row(state, id, e, key) {
  * The rows of a folded turn on two lines, or on one if nothing came of it yet.
  * @param {State} state
  * @param {string | null | undefined} turn
- * @param {(Message | Previous | Progress)[]} rows
+ * @param {(Message | Previous | Progress | Working)[]} rows
  * @returns {Item[]}
  */
 function fold(state, turn, rows) {
@@ -302,7 +320,7 @@ function fold(state, turn, rows) {
  * @param {Row[]} all
  */
 function turns(state, id, all) {
-  /** @type {{ turn?: string | null, folded: boolean, items: (Message | Previous | Progress)[] }[]} */
+  /** @type {{ turn?: string | null, folded: boolean, items: (Message | Previous | Progress | Working)[] }[]} */
   const groups = [];
   let named = false;
   /** Turns whose end is told by a note, which carries their state. */

@@ -1,8 +1,9 @@
 // The forms of a turn that the gallery shows, from a snapshot of their own.
 import { useState } from "react";
 import { card, outcome } from "../../client/card.js";
-import type { Run, State } from "../../client/snapshot.js";
-import { OutcomeView, RunCardView } from "./screens/RunCardView";
+import { work } from "../../client/live.js";
+import type { LiveTurn, Run, State } from "../../client/snapshot.js";
+import { OutcomeView, RunCardView, WorkView } from "./screens/RunCardView";
 import { Button, useReducedMotion } from "./ui";
 
 const minute = 60000;
@@ -150,6 +151,19 @@ function example(now: number): { runs: Run[]; over: Run[]; state: State } {
   };
 }
 
+/** What the console does with a message before one of the runs begins. */
+const steps: Record<string, Partial<LiveTurn>> = {
+  received: { phase: "received" },
+  thinking: {
+    phase: "thinking",
+    text:
+      "The request names the import and the export. Both keep the order of " +
+      "the source, so the check belongs to the shared reader. First compare " +
+      "the reports of the last two runs, then decide which project owns it.",
+  },
+  counting: { phase: "thinking", tokens: 1234 },
+};
+
 /** A copy whose clocks stand still. */
 const hold = <T,>(view: T, now: number): T =>
   JSON.parse(JSON.stringify(view), (_, value) =>
@@ -169,6 +183,11 @@ export function Runs() {
   const open = () => {};
   return (
     <>
+      {Object.entries(steps).map(([id, turn]) => {
+        const status = turn.phase === "received" ? "queued" : "running";
+        const view = work({ status, at: now - 9000 }, turn as LiveTurn);
+        return <WorkView key={id} id={id} work={show(view)} />;
+      })}
       {runs.map((run) => {
         const view = show(card(state, run, now));
         return (

@@ -1,0 +1,464 @@
+{
+  "work": [
+    {
+      "name": "a message that waits for its turn",
+      "status": "queued",
+      "at": 1790000000000,
+      "shows": {
+        "label": "Console \u00b7 Received",
+        "word": "Received",
+        "waits": true,
+        "text": "",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "a waiting turn that the daemon knows",
+      "status": "queued",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "received"
+      },
+      "shows": {
+        "label": "Console \u00b7 Received",
+        "word": "Received",
+        "waits": true,
+        "text": "",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "a turn that has begun",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "received"
+      },
+      "shows": {
+        "label": "Console \u00b7 Received",
+        "word": "Received",
+        "waits": false,
+        "text": "",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "the history",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "history"
+      },
+      "shows": {
+        "label": "Console \u00b7 Tidying history",
+        "word": "Tidying history",
+        "waits": false,
+        "text": "",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "thinking without a word yet",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking"
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "thinking with a text",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking",
+        "text": "Look at the parser."
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "Look at the parser.",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "a text wins over a count",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking",
+        "text": "Look.",
+        "tokens": 50
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "Look.",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "7 tokens",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking",
+        "tokens": 7
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "",
+        "count": "about 7 tokens of thinking",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "99 tokens",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking",
+        "tokens": 99
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "",
+        "count": "about 99 tokens of thinking",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "104 tokens",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking",
+        "tokens": 104
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "",
+        "count": "about 100 tokens of thinking",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "857 tokens",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking",
+        "tokens": 857
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "",
+        "count": "about 860 tokens of thinking",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "1234 tokens",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking",
+        "tokens": 1234
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "",
+        "count": "about 1,200 tokens of thinking",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "12345 tokens",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking",
+        "tokens": 12345
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "",
+        "count": "about 12,300 tokens of thinking",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "1234567 tokens",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking",
+        "tokens": 1234567
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "",
+        "count": "about 1,234,600 tokens of thinking",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "no tokens",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking",
+        "tokens": 0
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "reading keeps the text",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "reading",
+        "text": "Look."
+      },
+      "shows": {
+        "label": "Console \u00b7 Reading",
+        "word": "Reading",
+        "waits": false,
+        "text": "Look.",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "dispatching",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "dispatching"
+      },
+      "shows": {
+        "label": "Console \u00b7 Dispatching",
+        "word": "Dispatching",
+        "waits": false,
+        "text": "",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "the snapshot is behind",
+      "status": "queued",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking"
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "a phase from a newer daemon",
+      "status": "running",
+      "at": 1790000000000,
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "pondering"
+      },
+      "shows": {
+        "label": "Console \u00b7 Working",
+        "word": "Working",
+        "waits": false,
+        "text": "",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "an older daemon",
+      "status": "running",
+      "at": 1790000000000,
+      "shows": {
+        "label": "Console \u00b7 Working",
+        "word": "Working",
+        "waits": false,
+        "text": "",
+        "since": 1790000000000
+      }
+    },
+    {
+      "name": "a message without a time",
+      "status": "running",
+      "turn": {
+        "since": 1790000000300,
+        "at": 1790000000300,
+        "seq": 1,
+        "phase": "thinking"
+      },
+      "shows": {
+        "label": "Console \u00b7 Thinking",
+        "word": "Thinking",
+        "waits": false,
+        "text": "",
+        "since": 1790000000300
+      }
+    },
+    {
+      "name": "no time at all",
+      "status": "running",
+      "shows": {
+        "label": "Console \u00b7 Working",
+        "word": "Working",
+        "waits": false,
+        "text": ""
+      }
+    }
+  ],
+  "roll": [
+    {
+      "name": "the first text",
+      "before": "",
+      "next": "The parser drops the last line of a file. ",
+      "shows": "The parser drops the last line of a file. "
+    },
+    {
+      "name": "it grows",
+      "before": "The parser drops the last line of a file. ",
+      "next": "The parser drops the last line of a file. A test for this does not exist yet. ",
+      "shows": "The parser drops the last line of a file. A test for this does not exist yet. "
+    },
+    {
+      "name": "its beginning is cut off",
+      "before": "The parser drops the last line of a file. A test for this does not exist yet. ",
+      "next": "drops the last line of a file. A test for this does not exist yet. So write one first.",
+      "shows": "The parser drops the last line of a file. A test for this does not exist yet. So write one first."
+    },
+    {
+      "name": "nothing new",
+      "before": "The parser drops the last line of a file. A test for this does not exist yet. ",
+      "next": "A test for this does not exist yet. ",
+      "shows": "The parser drops the last line of a file. A test for this does not exist yet. "
+    },
+    {
+      "name": "another text",
+      "before": "The parser drops the last line of a file. A test for this does not exist yet. ",
+      "next": "Now read the report of the last run.",
+      "shows": "Now read the report of the last run."
+    },
+    {
+      "name": "too little in common",
+      "before": "Read.",
+      "next": "Read. Then write.",
+      "shows": "Read. Then write."
+    },
+    {
+      "name": "a repeated phrase",
+      "before": "A test for this does not exist yet. A test for this does not exist yet. A test for this does not exist yet. ",
+      "next": "A test for this does not exist yet. A test for this does not exist yet. So write one first.",
+      "shows": "A test for this does not exist yet. A test for this does not exist yet. A test for this does not exist yet. So write one first."
+    }
+  ],
+  "plain": [
+    {
+      "name": "terminal sequences",
+      "text": "a\u001b[31mred\u001b[0m b\u001b]0;title\u0007c\u001b]8;;https://example.com\u001b\\d",
+      "shows": "ared bcd"
+    },
+    {
+      "name": "control and format characters",
+      "text": "a\u0000b\u202ec\u200bd\u007fe\u009b2Jf",
+      "shows": "abcdef"
+    },
+    {
+      "name": "blank lines and spaces",
+      "text": " one \r\n\n\t two\t three\n",
+      "shows": "one\ntwo three"
+    },
+    {
+      "name": "Markdown stays as it is",
+      "text": "# **not** a [link](https://example.com)",
+      "shows": "# **not** a [link](https://example.com)"
+    }
+  ]
+}

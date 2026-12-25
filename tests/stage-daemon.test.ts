@@ -79,6 +79,8 @@ async function fixture(
 ) {
   mkdirSync(process.env.AEOLUS_HOME!);
   const requests: any[] = [];
+  // Set to keep an answer back after its thinking was sent.
+  const hold: { until?: Promise<void> } = {};
   const http = createServer(async (req, res) => {
     let raw = "";
     for await (const s of req) raw += s;
@@ -101,12 +103,7 @@ async function fixture(
         : summary;
     const delta =
       typeof result === "string"
-        ? {
-            content: result,
-            ...(result === "public answer"
-              ? { reasoning_content: "private chain" }
-              : {}),
-          }
+        ? { content: result }
         : {
             tool_calls: [result].flat().map(({ name, args }, index) => ({
               index,
@@ -116,10 +113,19 @@ async function fixture(
             })),
           };
     res.writeHead(200, { "content-type": "text/event-stream" });
+    const thinking =
+      result === "public answer"
+        ? ["private ", "chain of ", "thought"].map((reasoning_content) => [
+            { role: "assistant", reasoning_content },
+            null,
+          ])
+        : [];
     for (const [d, reason] of [
+      ...thinking,
       [{ role: "assistant", ...delta }, null],
       [{}, typeof result === "string" ? "stop" : "tool_calls"],
-    ]) {
+    ] as [object, string | null][]) {
+      if ("content" in d) await hold.until;
       res.write(
         "data: " +
           JSON.stringify({
@@ -218,6 +224,7 @@ async function fixture(
     return done(key);
   }
   return {
+    hold,
     get db() {
       return db;
     },
@@ -1275,9 +1282,33 @@ test("a stalled fast model is aborted with no dispatch or automatic retry", asyn
 });
 test("private thinking stays out of the ledger and an oversized summary never advances either cursor", async (t) => {
   const f = await fixture(t, async () => "public answer", {}, "✓".repeat(1000));
-  const reply = await f.ask("hello");
+  const gate = Promise.withResolvers<void>();
+  f.hold.until = gate.promise;
+  const key = f.send("hello");
+  const events = f.db.seq();
+  f.stage.tick();
+  await until(() => f.stage.live()[0]?.text !== undefined);
+  // The person who waits can read it. Only the start of the turn is an event.
+  const [turn] = f.stage.live();
+  assert.equal(turn.phase, "thinking");
+  assert.match(turn.text!, /^private/);
+  await until(() => f.stage.live()[0]?.text === "private chain of");
+  assert.deepEqual(
+    f.db.events(events).map((event) => event.topic),
+    ["exchange.started"],
+  );
+  gate.resolve();
+  const reply = await f.done(key);
   assert.equal(reply.answer, "public answer");
-  assert(!JSON.stringify(f.db.snapshot()).includes("private chain"));
+  assert.deepEqual(f.stage.live(), []);
+  await f.ask("and again");
+  assert(!JSON.stringify(f.requests).includes("private chain"));
+  const tables = f.db.db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+    .all()
+    .map(({ name }) => f.db.db.prepare(`SELECT * FROM "${name}"`).all());
+  for (const kept of [f.db.snapshot(), tables])
+    assert(!JSON.stringify(kept).includes("private"));
   const history = f.stage.history;
   const before = history.current();
   await assert.rejects(
@@ -1290,6 +1321,64 @@ test("private thinking stays out of the ledger and an oversized summary never ad
     /Invalid summary/,
   );
   assert.deepEqual(history.current(), before);
+});
+
+test("a client follows a running turn over the socket and the browser listener", async (t) => {
+  const loop = await fixture(t, async () => "public answer");
+  const gate = Promise.withResolvers<void>();
+  loop.hold.until = gate.promise;
+  const probe = createServer();
+  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
+  const listen = "127.0.0.1:" + (probe.address() as { port: number }).port;
+  await new Promise((r) => probe.close(r));
+  const { api, until, dir, close } = await setup({
+    web: { enabled: true, listen },
+    models: {
+      fast: { model: "fast", baseUrl: loop.stage.cfg.models!.fast.baseUrl },
+    },
+  });
+  t.after(close);
+  const origin = "http://" + listen;
+  const token = readFileSync(join(dir, "state", "web.token"), "utf8").trim();
+  const browser = async () => {
+    const response = await fetch(origin + "/v1/live", {
+      headers: { authorization: "Bearer " + token, origin },
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.deepEqual(await browser(), { turns: [] });
+  const { exchangeId } = await api("mainstage/send", { text: "hello" });
+  let live = await api("live");
+  for (let n = 0; !live.turns[0]?.text && n < 500; n++) {
+    await delay(10);
+    live = await api("live");
+  }
+  const { throughSeq } = await api("snapshot");
+  await delay(600);
+  live = await api("live");
+  assert.deepEqual(live.turns, [
+    {
+      id: exchangeId,
+      phase: "thinking",
+      since: live.turns[0].since,
+      at: live.turns[0].at,
+      seq: live.turns[0].seq,
+      text: "private chain of",
+    },
+  ]);
+  assert.deepEqual(await browser(), live);
+  const state = await api("snapshot");
+  assert.equal(state.throughSeq, throughSeq);
+  assert(!JSON.stringify(state).includes("private chain"));
+  gate.resolve();
+  await until((s) =>
+    s.exchanges.some(
+      (x: Exchange) => x.id === exchangeId && x.answer === "public answer",
+    ),
+  );
+  assert.deepEqual(await api("live"), { turns: [] });
+  assert.deepEqual(await browser(), { turns: [] });
 });
 
 for (const [text, proposed, target = proposed] of [

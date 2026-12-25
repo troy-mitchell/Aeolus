@@ -155,6 +155,30 @@ Run the [native probes](../PROBES.md#continuity-observations) separately
 when client versions change. The PTY script also exercises a wait,
 a retained draft and cancellation.
 
+## Running console turns
+
+Run `node --test tests/console-progress.test.ts tests/console-thinking.test.ts tests/model-service.test.ts tests/web.test.ts tests/removal.test.ts`.
+The first suite covers phases, the rate of changes, late reports, turns side
+by side and every way a turn ends. It searches the database, the files and
+the next requests for the shown thinking. The second one streams every known
+credential character by character, also with invisible characters in it and
+where the kept text is cut. Repeat it after a change to the credential masks.
+`tests/stage-daemon.test.ts` holds an answer back behind its thinking and
+follows the turn over the socket and the browser listener.
+`tests/native-console.test.ts` covers the reports of the native clients.
+
+`node --test tests/client-live.test.ts` and the Rust tests `live` and `work`
+read the same cases for what a client shows. They also cover the order of the
+records and the requests with a controlled clock. In
+`app/tests/conversation.mjs` the case `consoleTurn` measures the block, what
+stands around it and the card in every painted frame. `consoleReads` counts
+the requests and checks what a new page, a failure and a deletion leave of a
+turn.
+`tests/browser.mjs console` follows a real daemon in two browsers.
+`test_console_turn` in `tui/tests/tmux.py` does it in the terminal. It compares
+the processor time with and without a block. `test_attention` checks that a
+reply beside a moving block still counts as read.
+
 ## Console skills
 
 Run `node --test tests/profiles.test.ts tests/console-skills.test.ts tests/stage-daemon.test.ts tests/fast-opt-in.test.ts`.
@@ -510,7 +534,7 @@ phone's form for an address, which only an export with
 | `access.mjs` | Browser sign-in: tabs, a remembered browser, expiry, revocation, slow and refused answers, state left by the earlier page and a listener without sign-in |
 | `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, the three appearances, a lost revocation and the daemon's checks after a reconnect |
 | `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, work that fades in and out of the panel, clocks without a snapshot, the usage bars in every painted frame while the first answer arrives, each usage check while they are visible, hidden or offline, and the height of the usage on a phone |
-| `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, both edges of a running card while its updates, tools, subagents and jobs change, the reader's place while all turns fold, read receipts, what fades in and what does not, touch targets for short send labels, sends, lost answers and drafts. A third argument names the cases to run |
+| `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, both edges of a running card while its updates, tools, subagents and jobs change, the block of a running console turn and its requests, the reader's place while all turns fold, read receipts, what fades in and what does not, touch targets for short send labels, sends, lost answers and drafts. A third argument names the cases to run |
 | `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings, the actions and search: lost, late and refused answers, the keyboard, names, touch sizes and overflow at every screenshot, and every painted frame while a sheet changes its height or replaces another |
 | `deletion.mjs` | Deleting a conversation from the actions and the settings on two devices: both lists, the checkbox, blocked, changed, offline and lost, one request ID across a new process, the return to the console, what each device stores afterwards and an older daemon. A third argument names the views to run |
 | `navigation.mjs` | The header, the way back, the browser's history and addresses, also a former one, the place in a text after a return, and every painted frame while a drawer closes and the next place appears. A third argument names the cases to run |

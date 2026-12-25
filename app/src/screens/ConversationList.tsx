@@ -160,6 +160,11 @@ export function ConversationList(props: {
     let drawn = { first: "", last: "", anchor: "" };
     let next = { range: { first: 0, end: 0 } as Range, anchor: "" };
 
+    /** The card of a turn takes the place of what the console did for it. */
+    const stands = (row: RowModel) =>
+      row.kind === "progress" &&
+      row.stands !== undefined &&
+      at.index(row.stands) !== undefined;
     const size = () => head + at.total + TAIL;
     const end = () => Math.max(0, size() - height);
     /** The upper edge of the screen in the content. */
@@ -336,8 +341,10 @@ export function ConversationList(props: {
           // What arrives for a reader at the end, or what a press unfolds.
           const joins = settled && (follows || goal?.before === rows);
           fresh = new Set(
-            next_.flatMap(({ key }) =>
-              joins && at.index(key) === undefined ? key : [],
+            next_.flatMap((row) =>
+              joins && at.index(row.key) === undefined && !stands(row)
+                ? row.key
+                : [],
             ),
           );
           rows = next_;

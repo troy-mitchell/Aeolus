@@ -150,7 +150,9 @@ writer on another host.
 Create one subject bound to the original native ID. With a request,
 enqueue the original user text in the same transaction. Never send the
 closure report as the task. Show a short preview of the sent request
-separately from the subject title. Manual confirmation without a saved request
+separately from the subject title. The console's note carries it. Mark the
+exchange with `previewsRequest`, so that every client keeps this note beside
+the progress of the turn. Manual confirmation without a saved request
 only adopts the session. Retain only bounded visible conversation evidence,
 excluding private reasoning, tool data and internal prompts. Keep it out of
 the global routing history. After confirmation, those visible messages

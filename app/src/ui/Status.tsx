@@ -33,11 +33,18 @@ export function Dot({ tone = "accent" }: { tone?: Tone }) {
   return <View style={[styles.dot, { backgroundColor: colors[tone] }]} />;
 }
 
-/** Something is running. It stands still under reduced motion. */
-export function Spinner(props: { size?: number; tone?: Tone }) {
-  const { size = 13, tone = "green" } = props;
+/**
+ * Something is running. It stands still under reduced motion, and with `still`
+ * for what has not begun.
+ */
+export function Spinner(props: {
+  size?: number;
+  tone?: Tone;
+  still?: boolean;
+}) {
+  const { size = 13, tone = props.still ? "muted" : "green" } = props;
   const color = useColors()[tone];
-  const still = useReducedMotion();
+  const still = useReducedMotion() || !!props.still;
   useEffect(() => (still ? undefined : startSpin()), [still]);
   return (
     <Animated.View
@@ -49,7 +56,8 @@ export function Spinner(props: { size?: number; tone?: Tone }) {
         borderColor: color + "40",
         borderTopColor: color,
         borderRightColor: color,
-        transform: [{ rotate: spin }],
+        // Every spinner shares its turn, so this one may not take part.
+        transform: props.still ? undefined : [{ rotate: spin }],
       }}
     />
   );

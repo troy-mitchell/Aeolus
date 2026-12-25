@@ -1,5 +1,12 @@
-import { memo, type ReactNode } from "react";
-import { View } from "react-native";
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
+import { Animated, StyleSheet, View } from "react-native";
 import type {
   Card,
   CardLine,
@@ -8,7 +15,9 @@ import type {
   Outcome,
   Target,
 } from "../../../client/card.js";
+import type { Work } from "../../../client/live.js";
 import type { Head } from "../../../client/run.js";
+import { tr } from "../../../client/text.js";
 import {
   Elapsed,
   Emphasis,
@@ -19,6 +28,7 @@ import {
   themed,
   touch,
 } from "../ui";
+import { move } from "../ui/motion";
 import { RunMark, tones } from "./RunMark";
 
 type Open = (target: Target) => void;
@@ -83,6 +93,79 @@ export function RunCardView(props: {
   );
 }
 
+/**
+ * What the console does with a message, in the shape of a card. The card of
+ * the turn that it begins stands in the same place, so this one is built from
+ * its lines and has its height.
+ */
+export function WorkView({ id, work }: { id: string; work: Work }) {
+  const styles = useStyles();
+  const { head, waits, text, count } = work;
+  return (
+    <View testID={"work-" + id} style={styles.card}>
+      {/* A screen reader says this once. Everything else changes all the time.
+          Android repeats a region whose content does, so it is none of that. */}
+      <Text
+        accessibilityLiveRegion="polite"
+        selectable={false}
+        style={styles.said}
+      >
+        {tr("Console is working")}
+      </Text>
+      <View aria-hidden pointerEvents="none">
+        <HeadLine head={head} still={waits} />
+        <View>
+          {lines.map((line) => (
+            <LineView key={line.key} line={line} />
+          ))}
+          <View testID="thinking" style={styles.thinking}>
+            {count ? (
+              <Text kind="small">{count + "\n" + blank}</Text>
+            ) : (
+              <Tail text={text} />
+            )}
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** The last two lines of a text that grows. What is above them rolls away. */
+function Tail({ text }: { text: string }) {
+  const styles = useStyles();
+  const room = useRef<ComponentRef<typeof View>>(null);
+  const words = useRef<ComponentRef<typeof View>>(null);
+  const at = useRef(new Animated.Value(0)).current;
+  const place = useRef(0);
+  const follow = useCallback(() => {
+    const height = room.current!.getBoundingClientRect().height;
+    const to = Math.min(
+      0,
+      height - words.current!.getBoundingClientRect().height,
+    );
+    const lines = (place.current - to) / (height / 2);
+    if (Math.abs(lines) < 0.1) return;
+    place.current = to;
+    // Another text, or a long one at once, has no way to go.
+    if (lines > 0 && lines < 4) move(at, to, "settle");
+    else at.setValue(to);
+  }, [at]);
+  useLayoutEffect(follow, [follow, text]);
+  return (
+    <View ref={room} style={styles.tail}>
+      <Text kind="small">{blank + "\n" + blank}</Text>
+      <Animated.View
+        style={[styles.words, { transform: [{ translateY: at }] }]}
+      >
+        <View ref={words} onLayout={follow}>
+          <Text kind="small">{text}</Text>
+        </View>
+      </Animated.View>
+    </View>
+  );
+}
+
 /** A turn that is over, in one line, and why it failed unless `told`. */
 export function OutcomeView(props: {
   id?: string;
@@ -118,7 +201,13 @@ export function OutcomeView(props: {
   );
 }
 
-function HeadLine(props: { head: Head; jobs?: string; over?: boolean }) {
+function HeadLine(props: {
+  head: Head;
+  jobs?: string;
+  over?: boolean;
+  /** It has not begun. */
+  still?: boolean;
+}) {
   const styles = useStyles();
   const { mark, agent, word, clock } = props.head;
   const quiet = props.over && mark !== "failed";
@@ -126,7 +215,7 @@ function HeadLine(props: { head: Head; jobs?: string; over?: boolean }) {
     // On a card the button behind it has the same name.
     <View aria-hidden={!props.over} style={styles.head}>
       <View style={styles.mark}>
-        <RunMark mark={mark} size={14} />
+        <RunMark mark={mark} size={14} still={props.still} />
       </View>
       <Text
         kind={quiet ? "small" : "label"}
@@ -136,7 +225,12 @@ function HeadLine(props: { head: Head; jobs?: string; over?: boolean }) {
       >
         {agent}
       </Text>
-      <Text kind="small" lines={1} tone={tones[mark]} style={styles.shrink}>
+      <Text
+        kind="small"
+        lines={1}
+        tone={props.still ? "muted" : tones[mark]}
+        style={styles.shrink}
+      >
         {word}
       </Text>
       {!!props.jobs && (
@@ -152,6 +246,11 @@ function HeadLine(props: { head: Head; jobs?: string; over?: boolean }) {
 
 // A line without a text still has the height of one.
 const blank = "\u00a0";
+/** The two lines of a card that has nothing to say. */
+const lines: CardLine[] = [
+  { key: "update", text: "" },
+  { key: "step", text: "" },
+];
 
 const LineView = memo(function LineView({ line }: { line: CardLine }) {
   const styles = useStyles();
@@ -310,6 +409,12 @@ const useStyles = themed((c) => ({
     gap: 10,
     paddingLeft: gutter,
   },
+  // It covers the card for a screen reader and draws nothing.
+  said: { ...StyleSheet.absoluteFill, color: "transparent" },
+  // On the lines of the card, which keep the height.
+  thinking: { position: "absolute", bottom: 0, left: gutter, right: 0 },
+  tail: { overflow: "hidden" },
+  words: { position: "absolute", top: 0, left: 0, right: 0 },
   caption: { paddingLeft: gutter },
   text: { flex: 1, minWidth: 0 },
   rows: { gap: 1 },

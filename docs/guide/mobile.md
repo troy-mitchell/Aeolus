@@ -112,6 +112,12 @@ means that the daemon may or may not have received your message. Send the
 unchanged text again. The daemon records it once, even if the app has been
 closed in between. An unsent draft also stays.
 
+Until the console answers, a block below your message shows its
+[current step](web.md#watch-the-console-work), the time and the end of what the
+console model is thinking. Some models give only a count of tokens. The
+thinking is kept nowhere, also not on the phone. With reduced motion the sign
+and the text do not glide, but both stay up to date.
+
 The app closes its connection in the background and reads the current state
 when you return. It sends no notifications.
 

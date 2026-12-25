@@ -35,6 +35,7 @@ import {
 } from "./ConversationList";
 import { useReading } from "./ConversationReading";
 import { Fold, type RowModel } from "./ConversationRow";
+import { useWatching } from "./WorkCard";
 
 /** What outlives a visit to another conversation, for one connection. */
 type Memory = {
@@ -134,6 +135,11 @@ export function Conversation() {
   }, [memory, subject]);
 
   const observe = useReading(reads, rows, list, leaving);
+  const look = useWatching(rows, list, leaving);
+  const moved = useCallback(() => {
+    observe();
+    look();
+  }, [observe, look]);
   useLayoutEffect(() => {
     if (shown) reads.visit(entry?.visit ? shown.key : undefined);
   }, [shown]);
@@ -177,7 +183,7 @@ export function Conversation() {
             shown={shown}
             start={before?.spot}
             onFollow={follow}
-            onMove={observe}
+            onMove={moved}
             head={
               <View style={[{ paddingTop: above }, empty && styles.alone]}>
                 {more && (

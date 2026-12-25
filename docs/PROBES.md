@@ -472,8 +472,10 @@ next model request sees completion and can compare its receipt without rerunning
 ## Console provider evaluation
 
 Run `node probes/console-providers.ts` to reproduce the
-[loopback observations](PROVIDER-EVALUATION.md). The command only
-measures capabilities and startup. Use the following plan for the
+[loopback observations](PROVIDER-EVALUATION.md). The command measures
+capabilities and startup. It also keeps each answer back until the client
+has passed on the thinking before it, and prints those updates. Claude Code
+runs with the arguments and the reader of the console. Use the following plan for the
 remaining comparison against the [provider contract](specs/10-model-providers.md).
 Check permitted use and authentication first. Use local fixtures by
 default. Require explicit approval for each live run, including subscription

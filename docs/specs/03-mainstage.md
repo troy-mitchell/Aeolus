@@ -49,6 +49,14 @@ or summary input. Each exchange produces at most one final proposal.
    request does not block a second one. Each reply remains attached to its
    own request even if the second reply arrives first.
 
+While a turn runs, the daemon can tell its signed-in user what the turn is
+doing. Each step reports a phase, and the console model's thinking can be
+shown as it arrives. See [running console
+turns](07-event-delivery.md#running-console-turns). This lives in memory
+only. Never put it into an exchange, an entry, an event, the history, a
+summary or a model request. Bind each report to one model request of one
+turn, so that a late one changes nothing.
+
 These temporary contexts do not create additional user sessions. Concurrent
 turns cannot assume that the other turn has finished. A project result can
 arrive after the console has already acknowledged dispatch.

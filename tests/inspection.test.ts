@@ -283,7 +283,7 @@ assert(!JSON.stringify(input).includes("private-checkout"));
 assert.deepEqual(JSON.parse(system.slice(system.indexOf("Available proposals: ")+21)).map(t=>t.name),["continue","defer","investigate_stop","needs_user"]);
 const model=args[args.indexOf("--model")+1];
 const result=JSON.stringify({name:"defer",value:JSON.stringify({checkAfter:"2h",reason:"Benchmark batch"})});
-console.log(JSON.stringify({is_error:false,subtype:"success",num_turns:1,modelUsage:{[model]:{}},result,usage:{input_tokens:1,output_tokens:2}}));
+console.log(JSON.stringify({type:"result",is_error:false,subtype:"success",num_turns:1,modelUsage:{[model]:{}},result,usage:{input_tokens:1,output_tokens:2}}));
 `,
       { mode: 0o700 },
     );

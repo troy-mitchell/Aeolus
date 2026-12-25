@@ -7,6 +7,8 @@ health, quota and the event stream. Coordinate payloads with the Rust client.
 - Keep command identity stable across retries. Reject mismatched payloads.
 - Take the deletion step from `deletions.prepare` before opening the receipt transaction. It runs Git. Keep `deleted` in both snapshots and free of titles.
 - Preserve snapshot capability flags and explicit errors for disabled services.
+- Serve running console turns from `/v1/live` without an event, a snapshot or
+  a write. The thinking in it belongs in no log.
 - Respect stream backpressure and release timers when clients disconnect.
 - Keep event order and resume cursors compatible with the terminal reader.
 - Derive the console timeline from the visible snapshot. References are

@@ -129,7 +129,7 @@ assert(!args.join(" ").includes("Do not use client tools."));
 const input=JSON.parse(fs.readFileSync(0,"utf8"));
 const model=args[args.indexOf("--model")+1];
 const result=JSON.stringify({name:"direct",value:input.currentRequest});
-console.log(JSON.stringify({is_error:false,subtype:"success",num_turns:1,modelUsage:{[model]:{}},result,usage:{input_tokens:1,output_tokens:2}}));
+console.log(JSON.stringify({type:"result",is_error:false,subtype:"success",num_turns:1,modelUsage:{[model]:{}},result,usage:{input_tokens:1,output_tokens:2}}));
 `;
 const codex = String.raw`
 assert(args.includes("app-server")&&args.includes("features.code_mode_host=false"));
@@ -239,6 +239,195 @@ test("invalid native JSON, invented actions and proposals in summaries fail clos
     /Unexpected/,
   );
 });
+// A Codex server that thinks before it answers.
+const thinkingCodex = codex.replace(
+  ' notify("item/started",{item:{type:"userMessage"}});',
+  String.raw`
+ assert.equal(p.summary,text==="summary"?undefined:"auto");
+ const think=(kind,fields,delta)=>notify("item/reasoning/"+kind,{itemId:"a",...fields,delta});
+ notify("item/started",{item:{type:"reasoning"}});
+ notify("item/reasoning/summaryPartAdded",{itemId:"a",summaryIndex:0});
+ think("summaryTextDelta",{summaryIndex:0},"First ");
+ think("textDelta",{contentIndex:0},"the reasoning itself");
+ think("summaryTextDelta",{summaryIndex:0,turnId:"other"},"foreign");
+ think("summaryTextDelta",{summaryIndex:0,threadId:"other"},"foreign");
+ think("summaryTextDelta",{summaryIndex:0},5);
+ think("summaryTextDelta",{summaryIndex:0},"part");
+ think("summaryTextDelta",{summaryIndex:1},"second part");
+ think("summaryTextDelta",{itemId:"b",summaryIndex:1},"another item");
+ notify("item/completed",{item:{type:"reasoning"}});
+ Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,300);`,
+);
+test(
+  "Codex reports its reasoning summary before the answer and nothing else changes",
+  { skip },
+  async () => {
+    profiles();
+    command("codex", check + thinkingCodex);
+    const service = createModelService();
+    const input = {
+      kind: "turn" as const,
+      system: "Answer",
+      text: "Check",
+      history: "",
+      tools: [],
+    };
+    const seen: { text?: string; at: number }[] = [];
+    const output = await service.infer(settings("codex"), {
+      ...input,
+      onThinking: ({ text }) => seen.push({ text, at: performance.now() }),
+    });
+    assert(performance.now() - seen.at(-1)!.at > 200);
+    assert.deepEqual(output, { text: "Check" });
+    assert.equal(
+      seen.map(({ text }) => text).join(""),
+      "First part\n\nsecond part\n\nanother item",
+    );
+    assert.equal(service.totals.input, 5);
+    assert.equal(service.totals.output, 2);
+    // Without a reader, as for a summary, the client is not asked for one.
+    assert.deepEqual(
+      await infer(service, settings("codex"), "summary"),
+      { name: "direct", text: "summary" },
+    );
+    // A failing reader does not fail the request.
+    assert.deepEqual(
+      await service.infer(settings("codex"), {
+        ...input,
+        onThinking: () => {
+          throw Error("Reader failed");
+        },
+      }),
+      { text: "Check" },
+    );
+  },
+);
+// The lines around the result as Claude Code writes them while it thinks.
+const thinkingClaude = claude.replace(
+  'console.log(JSON.stringify({type:"result"',
+  String.raw`
+const line=value=>fs.writeSync(1,JSON.stringify(value)+"\n");
+const tokens=(estimated_tokens,estimated_tokens_delta)=>line({type:"system",subtype:"thinking_tokens",estimated_tokens,estimated_tokens_delta});
+const say=(content,parent_tool_use_id=null)=>line({type:"assistant",parent_tool_use_id,message:{id:"m",content}});
+line({type:"system",subtype:"init",tools:[]});
+fs.writeSync(1,"\n");
+tokens(50,50);tokens(100,50);tokens(100,"x");tokens(100,-5);
+say([{type:"thinking",thinking:"",signature:"s"}]);
+tokens(25,25);
+if(input.currentRequest==="aloud"){
+ say([{type:"thinking",thinking:"First note"}]);
+ say([{type:"thinking",thinking:"foreign"}],"tool");
+ say([{type:"thinking",thinking:"second note"}]);
+}
+line({type:"later_kind",is_error:false,subtype:"success",num_turns:1,modelUsage:{[model]:{}},result});
+say([{type:"text",text:"The answer as it is written"}]);
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,300);
+$&`,
+);
+test(
+  "Claude Code reports its thinking before the answer and only the result counts",
+  { skip },
+  async () => {
+    profiles();
+    const service = createModelService();
+    let seen: { text?: string; tokens?: number; at: number }[] = [];
+    const ask = (text: string) => {
+      seen = [];
+      return service.infer(settings("claude"), {
+        kind: "turn",
+        system: "Do not use client tools.",
+        text,
+        history: "",
+        tools: [],
+        onThinking: (update) => seen.push({ ...update, at: performance.now() }),
+      });
+    };
+    command("claude", check + thinkingClaude);
+    assert.deepEqual(await ask("quiet"), { text: "quiet" });
+    assert(performance.now() - seen.at(-1)!.at > 200);
+    assert.deepEqual(
+      seen.map(({ text, tokens }) => text ?? tokens),
+      [50, 100, 125],
+    );
+    assert.equal(service.totals.input, 1);
+    assert.equal(service.totals.output, 2);
+    assert.deepEqual(await ask("aloud"), { text: "aloud" });
+    assert.equal(
+      seen.map(({ text }) => text ?? "").join(""),
+      "First note\n\nsecond note",
+    );
+    // A summary reads the same stream without a reader.
+    assert.deepEqual(await infer(service, settings("claude"), "summary"), {
+      name: "direct",
+      text: "summary",
+    });
+    // A sign-in report can span several lines.
+    command(
+      "claude",
+      check +
+        thinkingClaude.replace(
+          'subscriptionType:"pro"})',
+          'subscriptionType:"pro"},null,2)',
+        ),
+    );
+    assert.deepEqual(await ask("quiet"), { text: "quiet" });
+    for (const [change, pattern] of [
+      // A result counts only once the client reports success.
+      ["$&;process.exitCode=1", /Native console failed/],
+      ['console.log("{}")', /requested model/],
+      ["console.log('{\"type\":\"result\"')", /Invalid native console/],
+      ["", /requested model/],
+    ] as const) {
+      command(
+        "claude",
+        check + thinkingClaude.replace(/console\.log\(.*type:"result".*(?=;)/, change),
+      );
+      await assert.rejects(ask("quiet"), pattern);
+    }
+  },
+);
+test(
+  "progress does not use up the limit of a response and has one of its own",
+  { skip },
+  async () => {
+    profiles();
+    const service = createModelService();
+    const flood = (method: string, megabytes: number) =>
+      command(
+        "codex",
+        check +
+          codex.replace(
+            ' notify("item/started"',
+            ` for(let i=0;i<${megabytes}*16;i++)notify("${method}",{itemId:"a",summaryIndex:0,delta:"x".repeat(65536)});$&`,
+          ),
+      );
+    const ask = (client: keyof typeof ids = "codex") =>
+      infer(service, settings(client), "test", "turn");
+    flood("item/reasoning/summaryTextDelta", 6);
+    assert.deepEqual(await ask(), { name: "direct", text: "test" });
+    flood("item/other", 6);
+    await assert.rejects(ask(), /too large/);
+    flood("item/reasoning/summaryTextDelta", 33);
+    await assert.rejects(ask(), /too large/);
+    for (const [subtype, pattern] of [
+      ["thinking_tokens", undefined],
+      ["other", /too large/],
+    ] as const) {
+      const line = `{type:"system",subtype:"${subtype}",x:"x".repeat(65536)}`;
+      command(
+        "claude",
+        check +
+          claude.replace(
+            'console.log(JSON.stringify({type:"result"',
+            `for(let i=0;i<96;i++)console.log(JSON.stringify(${line}));$&`,
+          ),
+      );
+      const answer = ask("claude");
+      if (pattern) await assert.rejects(answer, pattern);
+      else assert.deepEqual(await answer, { name: "direct", text: "test" });
+    }
+  },
+);
 test(
   "native adapters reject login, model, isolation and tool failures without fallback",
   { skip },

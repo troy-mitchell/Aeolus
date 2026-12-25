@@ -6,6 +6,7 @@ pub(crate) mod timeline;
 pub(crate) use parallel::{claims, parallel_lines};
 use subagents::live_children;
 pub(crate) use subagents::subagent_lines;
+pub(crate) mod work;
 
 use crate::i18n::tr;
 use crate::{
@@ -283,11 +284,13 @@ pub enum Message {
     System,
 }
 pub type Starts = Vec<(usize, Message)>;
-pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
+/// The console, and where the blocks are that change by themselves.
+pub(crate) fn stage(app: &App, width: usize) -> (Lines, Starts, Vec<work::Block>) {
+    let mut blocks = vec![];
     let (mut lines, mut starts) = if let Some(turns) = app.data["timeline"].as_array() {
-        timeline::render(app, width, turns)
+        timeline::render(app, width, turns, &mut blocks)
     } else {
-        legacy_stage(app, width)
+        legacy_stage(app, width, &mut blocks)
     };
     if app.data["mainstage"] == false {
         starts.push((lines.len(), Message::System));
@@ -298,15 +301,14 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
             tr(" Check aeolus doctor. Restart the daemon when idle.").fg(ACCENT),
         ));
     }
-    (lines, starts)
+    (lines, starts, blocks)
 }
 
 fn exchange_status(x: &Value) -> Option<&'static str> {
     match (x["kind"].as_str(), x["status"].as_str()) {
         (Some("failed"), _) | (_, Some("failed")) => Some(tr("Failed")),
         (Some("interrupted"), _) | (_, Some("interrupted")) => Some(tr("Interrupted")),
-        (_, Some("queued")) => Some(tr("Console · Received")),
-        (_, Some("running")) => Some(tr("Console · Processing…")),
+        (_, Some(status @ ("queued" | "running"))) => Some(crate::live::receipt(status)),
         (_, Some("unknown" | "uncertain")) => Some(tr("Needs review")),
         (_, Some("waiting")) => Some(tr("Waiting for reply")),
         (_, Some("waiting_quota")) => Some(tr("Waiting for quota")),
@@ -315,7 +317,7 @@ fn exchange_status(x: &Value) -> Option<&'static str> {
 }
 
 // Preserve the older wire format when only the terminal has been upgraded.
-fn legacy_stage(app: &App, width: usize) -> (Lines, Starts) {
+fn legacy_stage(app: &App, width: usize, blocks: &mut Vec<work::Block>) -> (Lines, Starts) {
     let mut starts = vec![];
     let mut lines = vec![];
     let xs = items(&app.data["exchanges"]);
@@ -442,7 +444,14 @@ fn legacy_stage(app: &App, width: usize) -> (Lines, Starts) {
                 entry(&mut lines, app, e, width);
             }
         }
-        if let Some(label) = exchange_status(x) {
+        if crate::live::unanswered(&x["status"]) {
+            let sent = entries
+                .iter()
+                .find(|e| e["subject"] == "main" && e["role"] == "You" && e["run"] == x["id"]);
+            let sent = sent.and_then(|e| e["at"].as_u64());
+            work::push(&mut lines, blocks, &app.live, width, x, sent);
+            lines.push(Line::default());
+        } else if let Some(label) = exchange_status(x) {
             lines.push(Line::from(format!(" {label}").fg(WARN)));
         }
         if let Some(subject) = x["subject"].as_str() {

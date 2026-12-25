@@ -171,6 +171,13 @@ session, so any place that shows a turn uses it. `RunCard` connects it to the
 session. Keep the height of each of its lines independent of its text. The
 `working` case of the conversation scenario measures that in every frame.
 
+`WorkView` in the same file is the console at work. It has the lines of a card,
+because the card of the turn takes its place. `WorkCard` connects it to
+`turns` of `useActions()`, which is no part of `View`, so a report draws that
+one row. `useWatching` lets the conversation ask the daemon only while such a
+row is on the screen. The cases `consoleTurn` and `consoleReads` measure the
+block and count the requests.
+
 ## Conversation list
 
 `src/screens/ConversationList.tsx` mounts only the rows near the reader. A

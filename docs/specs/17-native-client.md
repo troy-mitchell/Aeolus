@@ -153,6 +153,15 @@ shows its work or a reply. Decide that from the kind of the exchange and its
 run, never from the text. Every other answer of the console stays, and so does
 a note that the inbox lists. A project is named once in a turn, at the request.
 
+After an [adoption](12-session-management.md) the note previews the request
+that was sent, which can be another one than the message. The exchange then has
+`previewsRequest`, and the note stays beside the work. Exchanges from earlier
+versions and from an older daemon lack this mark. Their note is left out like
+any other.
+
+The console at work has a block of its own, see
+[below](#running-console-turns).
+
 A folded turn is one line for its request and one for its result or state, with
 the number of jobs. All turns fold and unfold together from the actions. The
 first row that begins on the screen and remains keeps its place. If one turn
@@ -258,6 +267,45 @@ no screen has to.
 - What a sheet, a question or a drawer covers cannot take the focus. Closing it
   returns the focus to where it was, also to a button that was busy meanwhile.
   A project that moves to another group takes the focus along.
+
+## Running console turns
+
+Each message to the console without an answer has a block in the place of what
+will come of it. [One module](../../client/live.js) decides what it shows. The
+terminal has the same rules, and both read their cases from
+[one file](../../tests/fixtures/console-work.json).
+
+- The block has the lines of a card: the step with a sign and the time, and
+  two lines for the thinking. They keep their height without a text. The card
+  of the turn that follows stands in the same place from one frame to the next.
+  An answer, a question, a failure or an interruption changes the height once.
+  The line above the request keeps the room for the name of its project.
+- The step is the `phase` of the [live record](07-event-delivery.md#running-console-turns).
+  Show **Working** for an unknown phase or an older daemon. Without a record a
+  queued message says **Received**. Its sign stands still.
+- The time counts from the message, so it does not begin again when the daemon
+  restarts. Take `since` only without a time of the message.
+- Show the last two lines of `text` as they are drawn. Continue the text on the
+  screen with each new end of it, so that lines keep their breaks. Hold no more
+  than 4000 characters. Without a text show the count of `tokens`, rounded.
+- The text is untrusted and plain. Remove terminal sequences and control
+  characters again. Never draw it as Markdown or a link.
+- Read `/v1/live` only while a block is on the screen, the client is connected
+  and in the foreground, and the daemon offers it. Ask one request at a time,
+  500 ms after the last answer. After failures wait up to five seconds and show
+  nothing of them.
+- Ignore a record whose `seq` is not higher than the one on the screen, and one
+  for a message that the snapshot no longer reports as unanswered.
+- Drop all records when the newest entry of the snapshot's `deleted` list
+  changes, and ignore an answer to a request from before. The thinking of a
+  running turn can quote the deleted conversation. The next answer brings back
+  the turns that the daemon still lists.
+- Keep the records in memory beside the snapshot. They cause no read of the
+  snapshot, enter no draft, cache or log, and end with the answer. Draw only
+  the block when one changes.
+- A screen reader hears **Console is working** once. The rest of the block is
+  hidden from it. Under reduced motion the sign stands still and new lines
+  appear at once.
 
 ## Delete a conversation
 

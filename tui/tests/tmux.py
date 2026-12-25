@@ -141,8 +141,9 @@ def test_attention():
                     return
             raise AssertionError((labels, screen))
 
-        router = subprocess.Popen([node, ROOT / "tests/router-fixture.ts"], env=env,
-                                  stdout=subprocess.PIPE)
+        router = subprocess.Popen([node, ROOT / "tests/router-fixture.ts",
+                                   "Local reply held", "Step # goes on. "], env=env,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         daemon = client = None
         try:
             config.write_text(json.dumps(dict(models=json.loads(router.stdout.readline()),
@@ -217,6 +218,17 @@ def test_attention():
             assert restored["inbox"][0]["id"] == muted[0]["id"]
             assert "muted" not in restored["inbox"][0]
             assert not restored["runs"] and not restored["inputs"]
+            # The sign of a console turn moves with every draw. A reply beside
+            # it still counts as read.
+            run("send-keys", "-t", second, "Escape")
+            api("Local reply held")
+            expect(second, "Console · Thinking", "Step ")
+            api("Local reply beside")
+            expect(second, "Console response beside", "Console · Thinking", "Unread 0")
+            assert [i["id"] for i in api()["inbox"]] == [muted[0]["id"]]
+            router.stdin.write(b"\n")
+            router.stdin.flush()
+            expect(second, "Console response held", "Unread 0")
             assert not (home / "unexpected-launch").exists()
         finally:
             subprocess.run(tmux + ["kill-server"], env=env, capture_output=True, timeout=5)
@@ -454,10 +466,12 @@ def claude_fixture():
 
 
 @contextlib.contextmanager
-def daemon_pane(prefix, client, script, config):
+def daemon_pane(prefix, client, script, config, thinks=None):
     """Run the built terminal in a private tmux server against the real daemon
     in a disposable home. `script` becomes the architect client `client`.
     `config` is the daemon configuration or a function of the home.
+    `thinks` returns a request for the home and the words that the console's
+    model repeats as its reasoning until `answer` lets the answer through.
     The router fixture answers console turns, so any console routing would
     leave an exchange in the snapshot."""
     node = shutil.which("node")
@@ -512,9 +526,15 @@ def daemon_pane(prefix, client, script, config):
             raise AssertionError((what, current.get("subjects"), current.get("runs"),
                                   current.get("inputs"), current.get("inbox")))
 
-        router = subprocess.Popen([node, ROOT / "tests/router-fixture.ts"], env=env,
-                                  stdout=subprocess.PIPE)
+        router = subprocess.Popen([node, ROOT / "tests/router-fixture.ts",
+                                   *(thinks(home) if thinks else ())], env=env,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         daemon = None
+
+        def answer():
+            router.stdin.write(b"\n")
+            router.stdin.flush()
+
         try:
             config_path.write_text(json.dumps(dict(
                 config(home) if callable(config) else config, models=json.loads(router.stdout.readline()),
@@ -538,7 +558,7 @@ def daemon_pane(prefix, client, script, config):
                 raise AssertionError(("selection kept changing", key, labels))
 
             yield dict(home=home, project=project, api=api, until=until,
-                       screen=screen, select=select, run=run, pane=pane)
+                       screen=screen, select=select, run=run, pane=pane, answer=answer)
         finally:
             settled = ("completed", "failed", "cancelled")
             try:
@@ -1033,7 +1053,105 @@ def test_settings_hints():
         assert len(writes) == 1, writes
 
 
+def test_console_turn():
+    """The block of a running console turn against the real daemon and a model
+    that reports its reasoning slowly: it moves, its text rolls, the card of
+    the turn follows in the same rows, and the terminal is quiet afterwards."""
+    script = (ROOT / "tests/fixtures/interrupt.cjs").read_text()
+    script = script.replace('text.startsWith("hold ")', '/(^|\\nCurrent request:\\n)hold /.test(text)')
+    request = lambda home: f"hold the reports in {home}/project"
+    thinks = lambda home: (request(home), "Step # compares both reports of the import. ")
+    with daemon_pane("aeolus-work-", "codex", script,
+                     {"architect": {"adapter": "codex"}, "timeoutMs": 40000}, thinks=thinks) as d:
+        run, pane, screen, until = d["run"], d["pane"], d["screen"], d["until"]
+        pid = run("display-message", "-p", "-t", pane, "#{pane_pid}")
+        written = d["home"] / "written"
+
+        def used():
+            # Processor time of the main loop in milliseconds. It is far more
+            # exact than clock ticks, and the load of the computer hardly counts.
+            return int(Path(f"/proc/{pid}/schedstat").read_text().split()[0]) / 1e6
+
+        def quiet(label, seconds=1.5):
+            size, before = written.stat().st_size, used()
+            time.sleep(seconds)
+            assert written.stat().st_size == size, "drawn " + label
+            cost = (used() - before) / seconds
+            print(f"{label}: {cost:.1f} ms of processor time per second")
+            return cost
+
+        def frames(done, timeout=8):
+            seen = []
+            deadline = time.monotonic() + timeout
+            while not (seen and done(seen)):
+                assert time.monotonic() < deadline, seen[-1]
+                text = run("capture-pane", "-p", "-t", pane).splitlines()
+                if not seen or seen[-1] != text:
+                    seen.append(text)
+                time.sleep(0.01)
+            return seen
+
+        def head(frame):
+            rows = [i for i, row in enumerate(frame)
+                    if re.search("Console · [A-Z]|Architect-Codex .* · ", row)]
+            assert len(rows) == 1, frame
+            return rows[0]
+
+        screen("Press i to type", "●")
+        run("pipe-pane", "-t", pane, "-o", "exec cat >" + shlex.quote(str(written)))
+        time.sleep(0.5)
+        before = quiet("before a request")
+        run("send-keys", "-t", pane, "-l", "i" + request(d["home"]))
+        run("send-keys", "-t", pane, "Enter")
+        screen("Console · ", "Step ")
+        run("send-keys", "-t", pane, "Escape")
+        screen("NORMAL")
+        signs, steps = set(), set()
+        for width in ("120", "80"):
+            run("resize-window", "-x", width)
+            # The terminal clears the pane for its new size. Begin with the
+            # first whole frame, whose lines reach the new edge.
+            frames(lambda seen: len(seen[-1]) == 30 and "Step " in "\n".join(seen[-1])
+                   and seen[-1][1].endswith("╮") and len(seen[-1][1]) == int(width))
+            spent, began = used(), time.monotonic()
+            thinking = frames(lambda seen: time.monotonic() > began + 2.5)
+            busy = (used() - spent) / (time.monotonic() - began)
+            print(f"{width} columns: {busy:.1f} ms of processor time per second")
+            [row] = {head(frame) for frame in thinking}
+            for frame in thinking:
+                assert "Console · Thinking" in frame[row] and re.search(r"\d+s │$", frame[row]), frame
+                signs.add(frame[row].strip("│▎ ")[0])
+                steps.update(map(int, re.findall(r"Step (\d+)", "".join(frame[row + 1:row + 3]))))
+                # Nothing but the block moves. The status line can still
+                # change after the request.
+                assert frame[:row] + frame[row + 3:-1] == \
+                    thinking[0][:row] + thinking[0][row + 3:-1], frame
+            show(f"a console turn at {width} columns", "\n".join(thinking[-1]))
+        assert len(signs) >= 6 and len(steps) >= 6, (signs, steps)
+        assert signs <= set("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"), signs
+
+        d["answer"]()
+        rest = frames(lambda seen: "Architect-Codex" in "\n".join(seen[-1]))
+        until(lambda s: s["runs"] and s["runs"][0].get("activity", {}).get("current"), "held run")
+        rest += frames(lambda seen: "git fetch" in "\n".join(seen[-1]))
+        for frame in rest:
+            assert head(frame) == row, frame
+            assert not re.search("Dispatched|Step.*Architect-Codex", "\n".join(frame)), frame
+            # The header counts the running project and the keys follow it.
+            assert frame[1:row] + frame[row + 3:-1] == \
+                thinking[0][1:row] + thinking[0][row + 3:-1], frame
+        show("the card of the turn", "\n".join(rest[-1]))
+        d["api"]("runs/" + d["api"]()["runs"][0]["id"] + "/cancel", confirm=True)
+        until(lambda s: s["runs"][0]["status"] == "cancelled", "cancelled run")
+        screen("Cancelled")
+        time.sleep(0.6)
+        after = quiet("after the turn")
+        # A frame without a change writes nothing, but it still costs time.
+        assert max(before, after) < busy / 3, (before, busy, after)
+
+
 if __name__ == "__main__":
+    test_console_turn()
     test_stop_hints()
     test_settings_hints()
     test_caret()

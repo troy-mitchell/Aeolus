@@ -7,6 +7,9 @@ The mainstage owns history and applies validated proposals.
 - Keep native and endpoint settings separate. Validate returned model identity.
 - Apply cancellation and deadlines across provider loading and inference.
 - Stop outstanding requests on disposal. Distinguish missing usage from measured zero.
+- Report thinking of a console turn through `onThinking` only. A report never
+  changes the answer, usage, deadline or cancellation, and a failing reader
+  never fails a request. Drop reports after the request ended.
 - Keep turns, summaries and titles distinct. Reject invalid outputs before routing.
 - Give job inspection its own service and deadline so it cannot delay
   console inference. Only an unpinned inspection may accept the client's

@@ -57,7 +57,7 @@ fn main_preserves_input_order_and_event_position() {
     }));
     let s = screen(&a, 120);
     assert!(!s.contains("/hidden") && !s.contains("private"));
-    assert!(s.contains("Console·Processing…") && s.contains("answerB"));
+    assert!(s.contains("Console·Working") && s.contains("answerB"));
     assert_eq!(s.matches("promptA").count(), 1);
     a.paste(" continue\n follow-up ");
     let (path, body) = a.request().unwrap();
@@ -4729,7 +4729,7 @@ fn native_subagents_do_not_leak_across_runs_or_require_a_console_dispatch() {
         ],
         "entries":[{"id":"e","subject":"s","role":"You","run":"old","text":"Earlier"}]
     }));
-    let (_, starts) = stage(&a, 120);
+    let (_, starts, _) = stage(&a, 120);
     assert!(starts.iter().any(|(_, m)| *m == Message::Card(2)));
     let console = screen(&a, 120);
     assert!(console.contains("700tokens") && !console.contains("300tokens"));
@@ -6168,7 +6168,8 @@ fn a_background_correction_replaces_the_live_card_in_both_readers() {
         "inputs":[{"id":"new","subject":"s","run":"old","mode":"interrupt","status":"started","text":"Redirect"}],
         "timeline":[{"target":0,"entries":[0],"previous":{"run":0,"segment":0}},{"target":1,"entries":[1],"run":0}]
     }));
-    for (lines, starts) in [stage(&a, 120), transcript(&a, "s", None, 120)] {
+    let (lines, starts, _) = stage(&a, 120);
+    for (lines, starts) in [(lines, starts), transcript(&a, "s", None, 120)] {
         let text = lines.iter().map(|l| l.to_string()).collect::<String>();
         assert_eq!(
             text.matches("old · Superseded · 1m 1s").count(),
@@ -8857,13 +8858,13 @@ fn console_progress_tracks_the_exchange_without_an_architect_or_unrelated_update
         a.update_snapshot(next.clone());
         a.update_snapshot(queued);
         let active = screen(&a, width);
-        assert!(active.contains("Console·Processing…") && !active.contains("Received"));
+        assert!(active.contains("Console·Working") && !active.contains("Received"));
         assert!(!active.contains("Architect") && !active.contains("Running1"));
         a.console_folds.insert("exchange:x".into());
         next["language"] = json!("zh-CN");
         a.update_snapshot(next.clone());
         let folded = screen(&a, width);
-        assert!(folded.contains("主台·处理中…") && folded.contains("▸"));
+        assert!(folded.contains("主台·处理中") && folded.contains("▸"));
         next["throughSeq"] = json!(3);
         next["language"] = json!("en");
         next["exchanges"][0]["status"] = json!("done");
@@ -8875,7 +8876,7 @@ fn console_progress_tracks_the_exchange_without_an_architect_or_unrelated_update
         next["timeline"][0]["entries"] = json!([1]);
         a.update_snapshot(next);
         let done = screen(&a, width);
-        assert!(done.contains("Result") && !done.contains("Processing"));
+        assert!(done.contains("Result") && !done.contains("Working"));
     }
 }
 
@@ -8890,7 +8891,6 @@ fn console_timeline_places_each_status_with_its_request_and_skips_unrelated_acti
         "Delegating",
         "sample",
         "Newrequest",
-        "Dispatched",
         "Queued",
     ] {
         rest = rest
@@ -8899,6 +8899,8 @@ fn console_timeline_places_each_status_with_its_request_and_skips_unrelated_acti
             .1;
     }
     assert!(!text.contains("orphan") && !text.contains("Compiledrequest"));
+    // The card shows the work itself.
+    assert!(!text.contains("Dispatched"));
     assert!(!text.contains("Endofreport") && !text.contains("Waitingforworkspace"));
     let mut state = a.data.clone();
     state["runs"][2]["status"] = json!("running");

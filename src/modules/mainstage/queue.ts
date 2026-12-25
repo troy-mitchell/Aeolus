@@ -52,6 +52,7 @@ import { compile } from "./compiler.ts";
 import { checkBinding, checkedDirectory, Router, type Plan } from "./router.ts";
 import { checkReplacement } from "./clarification.ts";
 import type { Exchange } from "./types.ts";
+import { LiveTurns } from "./live.ts";
 
 type Result = {
   subjectId?: string;
@@ -72,6 +73,7 @@ export class MainStage {
   private readonly search = new TopicSearch();
   private readonly architects: Architects;
   private readonly models: ReturnType<typeof createModelService>;
+  private readonly turns = new LiveTurns();
   // The next check for deleted titles past their time, in Unix milliseconds.
   private expiry = 0;
   constructor(
@@ -126,7 +128,15 @@ export class MainStage {
   }
   stop() {
     this.lifetime.abort();
+    this.turns.clear();
     this.search.close();
+  }
+  // What the unanswered messages are doing. The ledger decides which ones
+  // still exist: a message can be rolled back or deleted. A turn that ran
+  // during a deletion can repeat what is gone, so it is left out as well.
+  live() {
+    const pending = this.db.pendingExchanges().filter((x) => !x.deleted);
+    return this.turns.list(pending.map((x) => x.id));
   }
   interrupt(x: Exchange) {
     if (x.job?.type === "remove") {
@@ -262,6 +272,7 @@ export class MainStage {
     };
     this.db.put("exchanges", x);
     this.db.entry("main", "You", text, x.id);
+    this.turns.open(x.id);
     return { exchangeId: x.id };
   }
   tick() {
@@ -277,7 +288,8 @@ export class MainStage {
         .then((plan) => this.merge(x.id, plan))
         .catch((error) => {
           this.merge(x.id, { kind: "failed", answer: String(error) });
-        });
+        })
+        .finally(() => this.turns.end(x.id));
     }
     if (Date.now() >= this.expiry) {
       this.expiry = Date.now() + 60 * 60 * 1000;
@@ -335,6 +347,8 @@ export class MainStage {
   }
   private async prepare(x: Exchange): Promise<Plan> {
     const signal = this.lifetime.signal;
+    const live = this.turns.open(x.id);
+    if (x.job) live.phase("dispatching");
     if (x.job?.type === "remove" || x.job?.type === "reviewRemoval")
       return prepareRemoval(
         this.db,
@@ -346,6 +360,7 @@ export class MainStage {
       );
     if (x.job?.type === "adopt") return this.adopt(x.job, false);
     const plan: Plan = x.job ? { management: x.job } : await this.branch(x);
+    live.phase("dispatching");
     if (plan.adoption) {
       // Don't open the selected session after a decline during inference.
       this.claims(x, plan);
@@ -396,6 +411,8 @@ export class MainStage {
         return this.models.infer(...request);
       },
     };
+    const live = this.turns.open(x.id);
+    live.phase("history");
     const profile = consoleProfile(this.cfg.dir);
     const history = await this.history.prepare(
       fast,
@@ -420,6 +437,7 @@ export class MainStage {
         this.lifetime.signal,
         repair,
         !repair && router.canRead ? router.readReport.bind(router) : undefined,
+        live,
       );
     try {
       const first = await route();
@@ -711,8 +729,10 @@ export class MainStage {
                     : "Dispatched · " +
                       db.subject(plan.subject!).title +
                       " · Press Enter to view";
-        if (plan.attachment)
+        if (plan.attachment) {
           plan.answer += "\n\nRequest · " + excerpt(body.text!, 160);
+          x.previewsRequest = true;
+        }
       }
       this.save(x, plan);
     });

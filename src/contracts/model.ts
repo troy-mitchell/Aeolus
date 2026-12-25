@@ -1,5 +1,11 @@
 import type { ModelSettings } from "../core/models.ts";
 
+// Progress of one inference while it runs. `text` continues the thinking
+// exactly where the previous update ended. `tokens` is the estimated number of
+// thinking tokens so far and replaces the previous number. A provider without
+// such data never reports.
+export type Thinking = { text?: string; tokens?: number };
+
 export type ModelInput = {
   system: string;
   text: string;
@@ -9,6 +15,9 @@ export type ModelInput = {
   | {
       kind: "turn";
       tools: { name: string; description: string; parameters: object }[];
+      // Only a console turn has a reader. Its owner accepts an update at any
+      // time and never throws to the provider.
+      onThinking?: (update: Thinking) => void;
     }
 );
 

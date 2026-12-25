@@ -12,10 +12,11 @@ export const tones: Record<Mark, Tone> = {
   unknown: "muted",
 };
 
-/** What a run, a job or a subagent is up to. */
-export function RunMark({ mark, size = 13 }: { mark: Mark; size?: number }) {
+/** What a run, a job or a subagent is up to. `still` if it has not begun. */
+export function RunMark(props: { mark: Mark; size?: number; still?: boolean }) {
+  const { mark, size = 13, still } = props;
   // The ring is drawn to its edge, the icons are not.
-  if (mark === "running") return <Spinner size={size - 1} />;
+  if (mark === "running") return <Spinner size={size - 1} still={still} />;
   return (
     <Icon
       name={

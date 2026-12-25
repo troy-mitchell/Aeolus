@@ -50,6 +50,8 @@
  * @property {string} [run] The turn it was passed to.
  * @property {string} [inputId]
  * @property {string} [answer]
+ * @property {boolean} [previewsRequest] The answer previews the request that
+ *   was sent, which can be another one than `text`.
  *
  * @typedef {object} Profile
  * @property {string} adapter
@@ -193,6 +195,18 @@
  * @property {string[]} [inbox]
  * @property {string[]} [subjects]
  * @property {string[]} [environment]
+ * @property {string[]} [live] What GET /v1/live lists, such as turns.
+ *
+ * A console message without its answer, from GET /v1/live. The daemon keeps
+ * it in memory only, so a snapshot never holds it.
+ * @typedef {object} LiveTurn
+ * @property {string} id The exchange.
+ * @property {"received" | "history" | "thinking" | "reading" | "dispatching"} phase
+ * @property {number} since
+ * @property {number} at
+ * @property {number} seq Rises with each change. A lower one is older.
+ * @property {string} [text] The end of the thinking, with credentials masked.
+ * @property {number} [tokens] An estimate, when there is no text.
  *
  * @typedef {object} State
  * @property {number} throughSeq
