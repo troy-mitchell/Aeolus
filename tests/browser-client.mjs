@@ -9,6 +9,16 @@ export async function connect(page, listen, token) {
 }
 
 /**
+ * Load the page again once nothing covers it. What was closed last, such as a
+ * sheet or the form to sign in, takes its step out of the browser's history
+ * first. A reload that meets this way back is aborted.
+ */
+export async function reload(page) {
+  await page.waitForFunction(() => !history.state?.cover);
+  await page.reload();
+}
+
+/**
  * Open the list of projects where it is a drawer or hidden. On a narrow page
  * only the console has a button for it. A finger draws it in anywhere, and a
  * mouse goes back first.

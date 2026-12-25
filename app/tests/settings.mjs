@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { chromium } from "playwright-core";
+import { reload } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { serveExport } from "./serve.mjs";
@@ -218,7 +219,7 @@ async function setupScreen(served, token) {
 
   // The next start finds the saved connection.
   restore = await s.route("/v1/snapshot", (r) => r.abort());
-  await page.reload();
+  await reload(page);
   await item("edit").click();
   assert.deepEqual([await value("host"), await value("port")], [host, port]);
   assert.equal(await value("token"), "");
@@ -230,7 +231,7 @@ async function setupScreen(served, token) {
   step("the setup leads back to a saved connection");
 
   restore = await s.route("/v1/snapshot", (r) => r.fulfill({ status: 401 }));
-  await page.reload();
+  await reload(page);
   await text("Invalid access token").waitFor();
   assert.deepEqual([await value("host"), await value("port")], [host, port]);
   assert.equal(await item("cancel").count(), 0);

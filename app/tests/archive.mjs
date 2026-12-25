@@ -13,6 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { chromium } from "playwright-core";
 import { choice, spoken } from "../../client/archive.js";
 import { language, tr, translations } from "../../client/text.js";
+import { reload } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { database, long as conversation } from "./conversation-data.mjs";
@@ -890,8 +891,7 @@ async function scenario(options) {
   d.snapshot = (state) => {
     for (const row of state.entries) if (row.id === second.id) row.text = full;
   };
-  await page.waitForFunction(() => !history.state?.cover);
-  await page.reload();
+  await reload(page);
   await d.drawer();
   await item("notice-" + second.id).click();
   await item("answer-approve").waitFor();
@@ -952,8 +952,7 @@ async function scenario(options) {
     delete state.archived;
     delete state.archiveAfterDays;
   };
-  await page.waitForFunction(() => !history.state?.cover);
-  await page.reload();
+  await reload(page);
   await item("language").or(item("tab-general")).first().waitFor();
   assert.equal(await item("archive-rule").count(), 0);
   if (phone) await item("back").click();

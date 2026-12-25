@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { shortcuts } from "../../client/keys.js";
-import { settled as shown } from "../../tests/browser-client.mjs";
+import { reload, settled as shown } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
@@ -471,7 +471,9 @@ const cases = {
           autoRepeat,
         });
       const sent = [press("keyDown", false)];
-      for (let i = 0; i < 30; i++) {
+      const steps = () => page.evaluate(() => window.seen.length);
+      // A finger holds the key until something moves, however slow it is.
+      for (let i = 0; i < 30 || (i < 300 && (await steps()) < 2); i++) {
         await ui.rest(20);
         sent.push(press("keyDown", true));
       }
@@ -1052,7 +1054,7 @@ const cases = {
         await page.keyboard.press("Enter");
         await ui.title("Console");
         await page.evaluate(() => localStorage.setItem("aeolus.keys", "off"));
-        await page.reload();
+        await reload(page);
         await item("draft").waitFor();
         await shown(page);
         await page.evaluate(() => document.activeElement.blur());
@@ -1189,7 +1191,7 @@ const cases = {
 
         // Without the single keys the tab key goes on from the row.
         await page.evaluate(() => localStorage.setItem("aeolus.keys", "off"));
-        await page.reload();
+        await reload(page);
         await item("draft").waitFor();
         await shown(page);
         await item("new-project").focus();
@@ -1818,7 +1820,7 @@ const cases = {
       await ui.landed();
     };
     await off();
-    await page.reload();
+    await reload(page);
     await item("draft").waitFor();
     await shown(page);
     await off();

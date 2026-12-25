@@ -64,6 +64,11 @@ async function client(
   });
   page.on("console", (message) => {
     const text = message.text();
+    // Chrome can still ask for the icon as the user goes back to the page
+    // before the app. It refuses that to the blank page and says so twice.
+    const icon = /\/mark(-waiting)?\.svg\b/;
+    if (/origin 'null'/.test(text) && icon.test(text)) return;
+    if (/ERR_FAILED/.test(text) && icon.test(message.location().url)) return;
     if (
       ["error", "warning"].includes(message.type()) &&
       !expected.some((start) => text.startsWith(start))
@@ -630,6 +635,13 @@ const cases = {
       });
       await change();
       await page.waitForTimeout(700);
+      // On a busy machine the end of the movement comes later.
+      await page.waitForFunction(() => {
+        const last = window.painted
+          .slice(-12)
+          .map(({ time, ...frame }) => JSON.stringify(frame));
+        return last.length === 12 && new Set(last).size === 1;
+      });
       return page.evaluate(() => {
         window.sampling = false;
         return window.painted;

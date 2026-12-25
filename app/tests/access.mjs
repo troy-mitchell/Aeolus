@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { enter } from "../../tests/browser-client.mjs";
+import { enter, reload } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { database, long } from "./conversation-data.mjs";
@@ -240,7 +240,7 @@ async function restore(served, token) {
   await item("draft").waitFor();
   let answer = (route) => route.fulfill({ status: 503 });
   const release = await s.route("/v1/snapshot", (route) => answer(route));
-  await page.reload();
+  await reload(page);
   await item("retry").waitFor();
   await text(unreachable).waitFor();
   await s.capture("failed");
@@ -269,7 +269,7 @@ async function restore(served, token) {
   await release();
   await item("retry").click();
   await item("draft").waitFor();
-  await page.reload();
+  await reload(page);
   await item("draft").waitFor();
   assert.equal(await s.showedForm(), false);
   await f.restart(async () => {
@@ -302,7 +302,7 @@ async function restore(served, token) {
 
   await page.clock.install();
   const stalled = await s.route("/v1/snapshot", () => {});
-  await page.reload();
+  await reload(page);
   await text("Connecting…").waitFor();
   // The clock also runs by itself. Leave a slow machine two seconds.
   await page.clock.fastForward(14000);

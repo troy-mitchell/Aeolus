@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { language, tr, translations } from "../../client/text.js";
+import { reload } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { device as open, faults, red } from "./device.mjs";
@@ -289,8 +290,7 @@ async function scenario(options) {
   await capture("unconfirmed");
   await item("dismiss").click();
   await d.gone("confirm");
-  await page.waitForFunction(() => !history.state?.cover);
-  await page.reload();
+  await reload(page);
   await d.heading("Reader");
   await d.confirmation(reader, "Reader");
   await d.ready().waitFor();
@@ -377,8 +377,7 @@ async function scenario(options) {
   d.snapshot = (state) => {
     state.features.subjects = ["configure"];
   };
-  await page.waitForFunction(() => !history.state?.cover);
-  await page.reload();
+  await reload(page);
   await d.visit(old, "Notes");
   await item("more").click();
   await item("action-new").waitFor();

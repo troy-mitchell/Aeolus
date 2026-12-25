@@ -13,7 +13,7 @@ import { language, tr, translations } from "../../client/text.js";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
-import { enter, openDrawer } from "../../tests/browser-client.mjs";
+import { enter, openDrawer, reload } from "../../tests/browser-client.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots] = process.argv.slice(2);
@@ -188,11 +188,6 @@ async function scenario(options) {
   const shows = (key, inside = page) =>
     inside.getByText(tr(key), { exact: true }).last().waitFor();
   const back = () => page.keyboard.press("Escape");
-  // What was closed last takes its step out of the browser's history first.
-  async function reload() {
-    await page.waitForFunction(() => !history.state?.cover);
-    await page.reload();
-  }
   const focused = () =>
     page.evaluate(() => document.activeElement.dataset.testid);
   const box = (id) => item(id).boundingBox();
@@ -329,7 +324,7 @@ async function scenario(options) {
   await capture("project-refused");
   await back();
   await gone("create");
-  await reload();
+  await reload(page);
   await item("status").waitFor();
   await item("more").click();
   await item("action-new").click();
@@ -436,7 +431,7 @@ async function scenario(options) {
   await item("answer").fill("Neither of them");
   await back();
   await gone("answer");
-  await reload();
+  await reload(page);
   await drawer();
   await item("notice-" + single.id).click();
   assert.equal(await item("answer").inputValue(), "Neither of them");
@@ -550,7 +545,7 @@ async function scenario(options) {
     state.entries = state.entries.filter((e) => e.id !== approved.id);
     state.mainstage = false;
   });
-  await reload();
+  await reload(page);
   await drawer();
   await item("notice-" + approved.id).click();
   await shows("Full confirmation unavailable.");
