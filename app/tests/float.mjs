@@ -418,6 +418,14 @@ const cases = {
       const list = item("entries").first();
       const line = "open-reply-notes57";
       const wide = width >= 800;
+      // Earlier cases can add enough turns to leave this one offscreen.
+      // Record the reader's position after bringing the link into view.
+      const pane = await list.boundingBox();
+      const link = item(line);
+      const offset = (await link.boundingBox()).y - pane.y;
+      await ui.scroll(list, offset - pane.height / 3);
+      const hit = await link.boundingBox();
+      assert(hit.y >= pane.y && hit.y + hit.height <= pane.y + pane.height);
       const before = await ui.place(list);
       const ways = {
         close: () => item("close").click(),
