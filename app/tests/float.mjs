@@ -12,6 +12,7 @@ import {
   settled as shown,
   swipe,
   until,
+  wheel,
 } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
@@ -195,17 +196,7 @@ async function client(name, options = {}) {
     },
     rest: (time) => page.waitForTimeout(time),
     /** With the wheel, because a list takes only a hand for its reader. */
-    async scroll(list, by) {
-      const { x, y, width, height } = await list.boundingBox();
-      await page.mouse.move(x + width / 2, y + height / 2);
-      const top = () => list.evaluate((list) => list.scrollTop);
-      const from = await top();
-      const end = await list.evaluate((n) => n.scrollHeight - n.clientHeight);
-      if (Math.abs(Math.max(0, Math.min(end, from + by)) - from) < 1) return;
-      await page.mouse.wheel(0, by);
-      await until(async () => (await top()) !== from, "it scrolls");
-      await ui.rest(200);
-    },
+    scroll: (list, by) => wheel(page, list, by),
     /** Give the page only a part of the machine from now on. */
     async slow(rate) {
       const cdp = await context.newCDPSession(page);

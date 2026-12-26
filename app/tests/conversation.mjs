@@ -23,6 +23,7 @@ import {
   settled as shown,
   swipe,
   until,
+  wheel,
 } from "../../tests/browser-client.mjs";
 import { serveExport } from "./serve.mjs";
 
@@ -184,12 +185,7 @@ async function client(name, options = {}) {
         height: n.clientHeight,
         rows: n.firstElementChild.children.length - 4,
       })),
-    async wheel(dy) {
-      const box = await list.boundingBox();
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.wheel(0, dy);
-      await ui.rest(120);
-    },
+    wheel: (by) => wheel(page, list, by),
     /** Where a test ID is, from the upper edge of the list. */
     async top(id) {
       const [box, edge] = await Promise.all([
@@ -266,7 +262,10 @@ async function client(name, options = {}) {
     async blank(change, time) {
       const rooms = [child(":nth-child(2)"), child(":nth-last-child(2)")];
       const samples = await frames([edges, ...rooms], change, time);
-      return samples.map(([list, above, below]) =>
+      // A room that was replaced before its report is missing in that frame.
+      const whole = samples.filter((sample) => sample.every(Boolean));
+      assert(whole.length > 5, `only ${whole.length} whole frames`);
+      return whole.map(([list, above, below]) =>
         Math.max(
           0,
           above.bottom - list.top,
@@ -789,11 +788,13 @@ const cases = {
         window.late = false;
         window.report = () => {
           const events = waiting.splice(0);
+          if (!events.length) return false;
           for (const event of events) report(event);
           // Android repeats a report with another rounding.
           const { layout } = events.at(-1).nativeEvent;
           const again = { ...layout, height: layout.height + 0.4 };
           report({ nativeEvent: { layout: again } });
+          return true;
         };
         Object.defineProperty(content, "__reactLayoutHandler", {
           get: () => (event) =>
@@ -802,7 +803,8 @@ const cases = {
         });
       });
       const late = (on) => page.evaluate((on) => (window.late = on), on);
-      const reported = () => page.evaluate(() => window.report());
+      // The browser measures with a frame, which can be late.
+      const reported = () => page.waitForFunction(() => window.report());
       const open = async (expanded) => {
         const now = await item(row).getAttribute("aria-expanded");
         if (now === String(expanded)) return;

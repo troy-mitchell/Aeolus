@@ -13,7 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { chromium } from "playwright-core";
 import { choice, spoken } from "../../client/archive.js";
 import { language, tr, translations } from "../../client/text.js";
-import { leave, reload, until } from "../../tests/browser-client.mjs";
+import { leave, reload, until, wheel } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { database, long as conversation } from "./conversation-data.mjs";
@@ -362,11 +362,8 @@ async function scenario(options) {
     await press("Field notes");
     await floats("Field notes");
     await of("draft").fill("Above the console");
-    const { x, y, width: wide } = await box(of("entries"));
-    await page.mouse.move(x + wide / 2, y + 60);
     const before = await place();
-    await page.mouse.wheel(0, -1700);
-    await page.waitForTimeout(300);
+    await wheel(page, of("entries"), -1700);
     const there = await place();
     assert.notDeepEqual(there, before);
 

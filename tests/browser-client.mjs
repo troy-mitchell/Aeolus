@@ -129,6 +129,41 @@ export const settled = (page) =>
     return true;
   });
 
+/**
+ * Turn the wheel over a list and wait until the list has moved and stands
+ * still. The page learns of both with its frames, which a slow machine paints
+ * far apart. At the end of its way a list does not move.
+ */
+export async function wheel(page, list, by) {
+  const { x, y, width, height } = await list.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  const from = await list.evaluate((n) => n.scrollTop);
+  await page.mouse.wheel(0, by);
+  const stands = await list.evaluate(
+    async (n, [from, by]) => {
+      const end = performance.now() + 15000;
+      let last = n.scrollTop;
+      let since = performance.now();
+      for (let same = 0; performance.now() < end;) {
+        await new Promise(requestAnimationFrame);
+        if (n.scrollTop !== last) {
+          last = n.scrollTop;
+          since = performance.now();
+          same = 0;
+          continue;
+        }
+        const left = n.scrollHeight - n.clientHeight - last;
+        const arrived = last !== from || (by < 0 ? last < 1 : left < 2);
+        if (++same > 4 && arrived && performance.now() - since > 120)
+          return true;
+      }
+      return false;
+    },
+    [from, by],
+  );
+  if (!stands) throw Error("Timeout: the wheel moves the list");
+}
+
 /** A sheet stays transparent until its height is known, then it appears. */
 export const opened = (page) =>
   page.waitForFunction(() => {

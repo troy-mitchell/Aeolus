@@ -989,6 +989,7 @@ async function scenario(options) {
               if (veil) light *= 1 - 0.37 * getComputedStyle(veil).opacity;
             }
             frames.push({
+              time: performance.now(),
               top: sheet
                 ?.querySelector("[role=heading], h1, h2, h3")
                 .getBoundingClientRect().top,
@@ -1013,7 +1014,12 @@ async function scenario(options) {
     assert(whole > 15, "the sheet grew by " + whole);
     for (let i = 1; i < tops.length; i++) {
       const step = tops[i - 1] - tops[i];
-      assert(step >= -1 && step < whole * 0.75, `a step of ${step}`);
+      // Whatever a busy machine paints after a while is further on its way.
+      // A frame can show what was set in the one before.
+      const near = marked.slice(Math.max(0, i - 2), i + 1);
+      const quick = near.every((f, j) => !j || f.time - near[j - 1].time < 35);
+      const most = quick ? whole * 0.75 : whole + 1;
+      assert(step >= -1 && step < most, `a step of ${step}`);
     }
     // The button that was pressed stays under the finger.
     assert(marked.every((f) => Math.abs(f.foot - marked[0].foot) < 1));

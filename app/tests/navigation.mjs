@@ -12,6 +12,7 @@ import {
   leave,
   openDrawer,
   settled as shown,
+  wheel,
 } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
@@ -139,11 +140,7 @@ async function client(
               .bottom - list.getBoundingClientRect().bottom,
         };
       }),
-    async scroll(by) {
-      await item("entries").hover();
-      await page.mouse.wheel(0, by);
-      await page.waitForTimeout(150);
-    },
+    scroll: (by) => wheel(page, item("entries"), by),
     /**
      * Press the button of the browser and wait until the history has moved.
      * The button counts from a step that is under way. page.goBack() names an
@@ -242,7 +239,14 @@ const cases = {
       await page.setViewportSize({ width, height: 420 });
       await ui.choose("settings-link");
       const top = () => item("settings").evaluate((n) => n.scrollTop);
-      await item("settings").evaluate((n) => (n.scrollTop = 120));
+      // The page hears of it with a frame and takes a moment to note it.
+      await item("settings").evaluate(
+        (n) =>
+          new Promise((done) => {
+            n.addEventListener("scroll", () => done(), { once: true });
+            n.scrollTop = 120;
+          }),
+      );
       await page.waitForTimeout(150);
       if (phone) await ui.back();
       else await ui.choose("main-link");
@@ -363,16 +367,16 @@ const cases = {
       const { back } = history;
       history.back = () => {
         history.back = back;
-        setTimeout(() => {
+        window.takeBack = () => {
           addEventListener("popstate", () => (window.returned = true));
           back.call(history);
-        }, 1000);
+        };
       };
     });
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
     await ui.drawer();
-    assert(!(await page.evaluate(() => window.returned)), "still under way");
+    await page.evaluate(() => window.takeBack());
     await page.waitForFunction(() => window.returned && history.state?.cover);
     await page.waitForTimeout(300);
     assert(await panel.isVisible(), "the drawer stays");
@@ -648,6 +652,16 @@ const cases = {
         return window.painted;
       });
     };
+    /**
+     * How many places a movement shows within a tenth of a second, up to
+     * `most`. A busy machine paints fewer frames of it.
+     */
+    const pace = (frames) => {
+      const gaps = frames.slice(1).map((p, i) => p.time - frames[i].time);
+      return gaps.sort((a, b) => a - b)[gaps.length >> 1] ?? Infinity;
+    };
+    const places = (frames, most) =>
+      Math.min(most, Math.max(1, Math.floor(100 / pace(frames))));
     // From one project to another. From the console one would float.
     await ui.choose("subject-other");
     await ui.drawer();
@@ -660,21 +674,25 @@ const cases = {
     const steps = new Set(
       chosen.slice(named, drawn).map((p) => Math.round(p.drawer)),
     );
-    assert(steps.size >= 4, "the drawer moves: " + [...steps]);
+    assert(steps.size >= places(chosen, 4), "the drawer moves: " + [...steps]);
     // Its way is seen from the beginning, also with few frames a second.
     const open = chosen[named].drawer;
     const start = chosen.findIndex((p) => p.drawer < open - 1);
     const early = chosen.filter(
       (p, i) => i >= start && p.time < chosen[start].time + 30,
     );
-    assert(early.at(-1).drawer > open * 0.6, "not at once");
+    // Between two frames that are far apart nothing can be seen.
+    const about = chosen.slice(Math.max(0, start - 2), start + early.length);
+    const gaps = about.slice(1).map((p, i) => p.time - about[i].time);
+    if (Math.max(...gaps) < 30)
+      assert(early.at(-1).drawer > open * 0.6, "not at once");
     const pale = Math.min(...chosen.slice(0, drawn).map((p) => p.shown));
     assert(pale > 0.3 && pale < 0.9, "the last place turns pale: " + pale);
     assert(chosen[drawn].drawer < 40, "and is gone: " + chosen[drawn].drawer);
     // It fades in from the right and ends at its place.
     const rising = chosen.slice(drawn);
     const levels = new Set(rising.map((p) => p.shown.toFixed(1)));
-    assert(levels.size >= 3, "it fades in: " + [...levels]);
+    assert(levels.size >= places(rising, 3), "it fades in: " + [...levels]);
     assert.equal(rising.at(-1).shown, 1);
     assert.equal(rising.at(-1).x, 0);
     assert(Math.max(...rising.map((p) => p.x)) > 2);
@@ -683,7 +701,8 @@ const cases = {
     await ui.drawer();
     await page.waitForTimeout(500);
     const closed = await frames(() => page.touchscreen.tap(370, 500));
-    assert(new Set(closed.map((p) => Math.round(p.drawer))).size >= 5);
+    const slid = new Set(closed.map((p) => Math.round(p.drawer)));
+    assert(slid.size >= places(closed, 5), "the drawer closes: " + [...slid]);
     assert.equal(closed.at(-1).drawer, 0);
 
     // The way back comes from the other side and waits for nothing.

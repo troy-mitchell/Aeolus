@@ -13,6 +13,7 @@ import {
   reload,
   settled as shown,
   until,
+  wheel,
 } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
@@ -217,13 +218,18 @@ async function client(name, options = {}) {
         async () => (await ui.focused()) === key,
         `the focus on ${key}, not on ${await ui.focused()}`,
       );
-      const row = (await ui.rows()).find((row) => row.key === key);
-      const { left } = await ui.place();
-      assert(row.focused);
-      assert(
-        Math.abs(row.top) <= 1 || (left <= 1 && row.top > 0),
-        `${key} begins ${row.top} below the edge, ${left} above the end`,
-      );
+      // The list moves with the next frame, which can be late.
+      let where;
+      await until(async () => {
+        const row = (await ui.rows()).find((row) => row.key === key);
+        const { left } = await ui.place();
+        where = `it begins ${row?.top} below the edge, ${left} above the end`;
+        return (
+          row?.focused && (Math.abs(row.top) <= 1 || (left <= 1 && row.top > 0))
+        );
+      }, key + " at its place").catch((error) => {
+        throw Error(`${error.message}, but ${where}`);
+      });
       assert(await ui.framed(), key + " has a visible focus");
     },
     /** Whether the focus on a message can be seen. */
@@ -238,11 +244,7 @@ async function client(name, options = {}) {
         return borderLeftWidth === "2px" && content !== "none";
       }),
     async wheel(by) {
-      const list = (await front()).getByTestId("entries").first();
-      const { x, y, width, height } = await list.boundingBox();
-      await page.mouse.move(x + width / 2, y + height / 2);
-      await page.mouse.wheel(0, by);
-      await ui.rest(150);
+      await wheel(page, (await front()).getByTestId("entries").first(), by);
       await ui.still();
     },
     /** Open a project from the console in full. */
@@ -382,6 +384,7 @@ const cases = {
       // At the last one there is nothing to do, and nobody takes the press.
       await ui.wheel(1e5);
       await ui.press("previous");
+      await ui.at("reply-notes59");
       const before = await ui.place();
       assert.equal(await ui.answered("j"), false);
       await ui.at("reply-notes59");
