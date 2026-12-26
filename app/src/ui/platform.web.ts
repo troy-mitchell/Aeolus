@@ -10,6 +10,7 @@ import {
 import type {
   GestureResponderEvent,
   PressableProps,
+  ScrollViewInstance,
   TextInputInstance,
   TextProps,
   TextStyle,
@@ -21,6 +22,10 @@ import { touch, type Side } from "./sizes";
 import { store } from "./store";
 
 export const nativeDriver = false;
+
+/** The browser may still have the scroll event queued when a view leaves. */
+export const scrollOffset = (list: ScrollViewInstance): number | undefined =>
+  (list.getScrollableNode() as unknown as HTMLElement | null)?.scrollTop;
 
 // Type for headings, body, and code. The system covers other scripts.
 export const sans: TextStyle = { fontFamily: "Geist, System" };

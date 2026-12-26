@@ -13,10 +13,6 @@ import {
 import { tr } from "../../../client/text.js";
 import type { Cursor } from "./ConversationVisits";
 
-/** How far a list is scrolled, if that is known without waiting for an event. */
-export const offset = (_list: ScrollViewInstance): number | undefined =>
-  undefined;
-
 /**
  * Hold the child at `index` in place while the content of a scroll view
  * changes. React Native does it in the same frame as the change, through

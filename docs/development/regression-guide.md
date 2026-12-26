@@ -425,8 +425,10 @@ alone cannot check the connection to that keyboard.
 Shrink and pan only the visual viewport in the navigation scenario.
 Keep the focused field inside it. Try pinch zoom and a temporarily empty
 viewport before restoring the full height. Verify the draft, focus and
-the same input element. Repeat in a short window in WebKit and go back
-to a scrolled settings page.
+the same input element. Repeat in a short window in WebKit. Leave Settings
+before the browser reports a scroll and return with browser history. Check
+the previous offset, then open Settings from the menu and check the top.
+See [returning](../../app/tests/navigation.mjs).
 
 Open a [project preview](../../tests/browser-thread.mjs) while writing in
 the console. Close it, reopen it and expand it. Check each draft, the

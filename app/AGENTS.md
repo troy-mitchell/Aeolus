@@ -156,6 +156,9 @@ Import them from `src/ui`. The comments there describe the properties.
 - Use `SidePage` for a full page beside the conversation. Keep its return
   target outside the scrolling content on a phone. Keep the workspace
   Activity panel available on desktop, even when the page changes.
+  History restores the scroll position. A fresh visit starts at the top.
+  On the web read the offset before detaching the page. A delayed scroll
+  event belongs to that visit only.
 - Use `UsageOverview` for a named quota. The ring, figures and detail bars
   share one reading. Never round the graphic separately or combine accounts
   in the ring. The glass button with role summaries uses the same reader.

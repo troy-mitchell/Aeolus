@@ -34,12 +34,11 @@ import {
   Text,
 } from "../ui";
 import { move } from "../ui/motion";
-import { nativeDriver } from "../ui/platform";
+import { nativeDriver, scrollOffset as offset } from "../ui/platform";
 import {
   complete,
   holdAlways,
   holdChild,
-  offset,
   selecting,
 } from "./ConversationDevice";
 import { keyed } from "./ConversationKeys";

@@ -36,8 +36,6 @@ const observers = new WeakMap<HTMLElement, ResizeObserver>();
 
 const scroller = (list: ScrollViewInstance) =>
   list.getScrollableNode() as unknown as HTMLElement;
-export const offset = (list: ScrollViewInstance): number | undefined =>
-  scroller(list).scrollTop;
 const top = (node: HTMLElement, child: Element) =>
   child.getBoundingClientRect().top -
   node.firstElementChild!.getBoundingClientRect().top;

@@ -3,6 +3,7 @@ import { BackHandler, Linking, Platform } from "react-native";
 import type {
   GestureResponderEvent,
   PressableProps,
+  ScrollViewInstance,
   TextInputInstance,
   TextProps,
   TextStyle,
@@ -13,6 +14,10 @@ import { column, touch, type Side } from "./sizes";
 import { store } from "./store";
 
 export const nativeDriver = true;
+
+/** Native lists report their position through scroll events. */
+export const scrollOffset = (_list: ScrollViewInstance): number | undefined =>
+  undefined;
 
 /** The platform's own font. */
 export const sans: TextStyle = {};

@@ -238,29 +238,40 @@ const cases = {
 
       // A page continues where it was, too.
       await page.setViewportSize({ width, height: 420 });
-      await ui.choose("settings-link");
       const top = () => item("settings").evaluate((n) => n.scrollTop);
-      // The page hears of it with a frame and takes a moment to note it.
-      await item("settings").evaluate(
-        (n) =>
-          new Promise((done) => {
-            n.addEventListener("scroll", () => done(), { once: true });
-            n.scrollTop = 120;
-          }),
-      );
-      await page.waitForTimeout(150);
-      if (phone) await ui.back();
-      else await ui.choose("main-link");
-      await ui.gone("settings");
-      if (phone) await page.goForward();
-      else await ui.back();
-      await item("settings").waitFor();
-      await page.waitForFunction(
-        () =>
-          document.querySelector("[data-testid=settings]").scrollTop === 120,
-      );
-      if (phone) await ui.back();
-      else await ui.choose("main-link");
+      // Check both a normal scroll and Back before the page hears of it.
+      for (const report of [true, false]) {
+        await ui.choose("settings-link");
+        assert.equal(await top(), 0);
+        await item("settings").evaluate((n, report) => {
+          const heard = new Promise((done) => {
+            n.addEventListener(
+              "scroll",
+              (event) => {
+                if (!report) event.stopImmediatePropagation();
+                done();
+              },
+              { capture: true, once: true },
+            );
+          });
+          n.scrollTop = 120;
+          if (report) return heard;
+        }, report);
+        assert.equal(await top(), 120);
+        if (phone) await ui.back();
+        else await ui.choose("main-link");
+        await ui.gone("settings");
+        if (phone) await page.goForward();
+        else await ui.back();
+        await item("settings").waitFor();
+        await page.waitForFunction(
+          () =>
+            document.querySelector("[data-testid=settings]").scrollTop === 120,
+        );
+        if (phone) await ui.back();
+        else await ui.choose("main-link");
+        await ui.gone("settings");
+      }
       await ui.choose("settings-link");
       assert.equal(await top(), 0);
       await ui.close();
@@ -808,7 +819,6 @@ const cases = {
     // From one project to another. From the console one would float.
     await ui.choose("subject-other");
     await ui.drawer();
-    await settledDock("left");
     await settledDock("left");
     const chosen = await frames(() => item("subject-notes").click());
     const named = chosen.findIndex((p) => p.title === "Field notes");
