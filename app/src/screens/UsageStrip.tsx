@@ -3,6 +3,8 @@ import { share, summary, until, type Role } from "../../../client/usage.js";
 import { useHint } from "../keys";
 import { useActions } from "../session";
 import {
+  AgentMark,
+  Frost,
   Icon,
   Press,
   radius,
@@ -10,27 +12,57 @@ import {
   Text,
   themed,
   touch,
-  usePanels,
 } from "../ui";
 import { segments, useUsage } from "../usage";
 
 /** Two rows, the same without numbers, or one line with the next reset. */
 export type Form = "rows" | "bars" | "line";
 
+// The icon and meter widths are fixed. Only the two text slots scale.
+// Reserve a reset slot for both roles, including the one without a date.
+const badge = 15;
+const gap = 5;
+const meter = { long: 72, short: 34 };
+const rowEdge = 12;
+const lineEdge = 14;
+const roleGap = 12;
+const largest = 1.3;
+function slots(fontScale: number) {
+  const scale = Math.min(Math.max(fontScale, 1), largest);
+  return {
+    number: Math.ceil(35 * scale),
+    small: Math.ceil(31 * scale),
+    reset: Math.ceil(38 * scale),
+  };
+}
+
 /** The usage at a glance, in the header of the console. */
-export function UsageStrip() {
+export function UsageStrip({
+  room,
+  compact,
+}: {
+  room: number;
+  compact: boolean;
+}) {
   const { show } = useActions();
   const { roles, now } = useUsage("strip");
   const shortcut = useHint("usage");
-  const { width } = useWindowDimensions();
-  const { left, right } = usePanels();
-  const room =
-    width - (left.shown ? left.width : 0) - (right.shown ? right.width : 0);
+  const { width, fontScale } = useWindowDimensions();
+  // Reserve space for the heading and status at their own text scale.
+  // Budget for both roles before a source answers, even if only one shows.
+  const space =
+    room - (compact ? 90 : 152) * Math.min(Math.max(fontScale, 1), 1.6);
+  const slot = slots(fontScale);
+  const role = badge + meter.long + slot.number + slot.reset + 3 * gap;
+  const line = 2 * (lineEdge + role) + roleGap;
+  const rows = 2 * rowEdge + badge + meter.short + slot.small + 2 * gap;
   return (
     <UsageBars
       roles={roles}
       now={now}
-      form={room >= 640 ? "line" : width < 360 ? "bars" : "rows"}
+      form={
+        space >= line ? "line" : width >= 360 && space >= rows ? "rows" : "bars"
+      }
       shortcut={shortcut}
       onPress={() => show("Usage")}
     />
@@ -55,10 +87,7 @@ export function UsageBars(props: {
   if (!roles.length) return null;
   const label = summary(roles, now);
   const line = form === "line";
-  /** Room for a text of this width in the system's font size. */
-  const room = (width: number) => ({
-    width: Math.ceil(width * Math.min(Math.max(fontScale, 1), largest)),
-  });
+  const slot = slots(fontScale);
   return (
     <Press
       id="usage-strip"
@@ -66,15 +95,24 @@ export function UsageBars(props: {
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={props.onPress}
-      style={[styles.strip, line ? styles.line : styles.rows]}
+      style={[
+        styles.strip,
+        line ? styles.line : styles.rows,
+        form === "bars" && styles.bars,
+      ]}
     >
+      <Frost thin />
       {roles.map(({ key, left, resetAt, sources }) => (
         <View key={key} testID={"usage-" + key} style={styles.role}>
-          {line && (
+          {/* One provider can speak for itself. A mix always carries
+              the role mark, never the first provider's identity. */}
+          {sources.length === 1 && sources[0].agent ? (
+            <AgentMark agent={sources[0].agent} size={badge} />
+          ) : (
             <Icon
               name={key === "architects" ? "architect" : "executor"}
-              size={15}
-              tone="muted"
+              size={badge}
+              tone="mid"
             />
           )}
           <View style={line ? styles.long : styles.short}>
@@ -89,14 +127,14 @@ export function UsageBars(props: {
               style={[
                 styles.number,
                 !line && styles.small,
-                room(line ? 35 : 31),
+                { width: line ? slot.number : slot.small },
               ]}
             >
               {share(left)}
             </Text>
           )}
           {line && (
-            <View style={[styles.reset, room(38)]}>
+            <View style={[styles.reset, { width: slot.reset }]}>
               {!!resetAt && (
                 <>
                   <Icon name="rotate" size={11} tone="muted" />
@@ -112,20 +150,19 @@ export function UsageBars(props: {
     </Press>
   );
 }
-/** A larger font would need more than the height of the header. */
-const largest = 1.3;
 
 const useStyles = themed(() => ({
   strip: {
     minHeight: touch,
     justifyContent: "center",
-    borderRadius: radius.control,
+    borderRadius: radius.pill,
   },
-  rows: { gap: 3, paddingHorizontal: 4 },
-  line: { flexDirection: "row", gap: 10, paddingHorizontal: 8 },
-  role: { flexDirection: "row", alignItems: "center", gap: 5 },
-  short: { width: 36 },
-  long: { width: 72 },
+  rows: { gap: 2, paddingHorizontal: rowEdge },
+  line: { flexDirection: "row", gap: roleGap, paddingHorizontal: lineEdge },
+  role: { flexDirection: "row", alignItems: "center", gap },
+  bars: { paddingHorizontal: 7 },
+  short: { width: meter.short },
+  long: { width: meter.long },
   number: { fontVariant: ["tabular-nums"] },
   small: { textAlign: "right", fontSize: 11.5, lineHeight: 16 },
   // As high without a reset as with one.

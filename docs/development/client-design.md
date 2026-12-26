@@ -133,12 +133,19 @@ update must never attach a draft to a different job or attempt.
 
 ## Usage
 
+Put the role bars in a single glass button. Reserve the slots for the
+marks, numbers and reset hints before data arrives. Draw a provider mark
+only for a single known provider. Use a role mark for a mix. Keep the
+individual readings in the accessible label.
+
 Name one account or model group and one limit inside the ring. The arc
 uses its remaining share with the same precision as the bar. Draw the
 track alone for zero. Leave the ring out when there is no measured limit.
 Keep reset times, cached states and separate budgets visible. A pair of
 small tiles can show a second window and an executor budget with their
-own names. At large text sizes place the figures below the ring.
+own names. At large text sizes place the figures below the ring. Offer
+a compact list for comparing all sources. Changing the layout or scope
+uses the same data and keeps the same refresh schedule.
 
 ## Floating conversation
 

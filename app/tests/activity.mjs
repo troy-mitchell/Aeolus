@@ -981,7 +981,9 @@ async function places(page, change) {
 async function strip() {
   for (const [name, width, dark] of [
     ["strip-narrow", 320],
+    ["strip-threshold", 360],
     ["strip", 390],
+    ["strip-middle", 640],
     ["strip-dark", 390, true],
     ["strip-wide", 1360],
   ]) {
@@ -1032,17 +1034,28 @@ async function strip() {
       numbers,
     );
     // The name beside it is complete, and a finger finds the strip.
-    for (const id of ["title", "status"])
-      assert(
-        await item(id).evaluate((node) =>
-          [node, ...node.querySelectorAll("*")].every(
-            (n) => n.scrollWidth <= n.clientWidth || !n.clientWidth,
+    async function fits() {
+      for (const id of ["title", "status"])
+        assert(
+          await item(id).evaluate((node) =>
+            [node, ...node.querySelectorAll("*")].every(
+              (n) => n.scrollWidth <= n.clientWidth || !n.clientWidth,
+            ),
           ),
-        ),
-        `${width}: ${id} is cut`,
-      );
+          `${width}: ${id} is cut`,
+        );
+    }
+    await fits();
     const box = await strip.boundingBox();
     assert(box.height >= 44 && box.width >= 44, JSON.stringify(box));
+    // A compact strip still distinguishes the two roles when the numbers
+    // disappear. Neither mark may move outside the button.
+    for (const id of ["usage-architects", "usage-executors"]) {
+      const icon = await item(id).locator("svg").first().boundingBox();
+      assert(icon && icon.width >= 14 && icon.height >= 14, id);
+      assert(icon.x >= box.x && icon.x + icon.width <= box.x + box.width, id);
+      assert(icon.y >= box.y && icon.y + icon.height <= box.y + box.height, id);
+    }
     await app.capture("after");
 
     const place = () => page.evaluate(() => location.href);
@@ -1055,6 +1068,15 @@ async function strip() {
     assert.equal(await place(), before);
     await strip.waitFor();
 
+    if (width < 600) {
+      // The buttons that flank the dock now share the header with usage.
+      await item("draft").tap();
+      await item("composer-actions").waitFor();
+      await fits();
+      await app.capture("writing");
+      await item("composer-actions").tap();
+      await item("dock-chat").waitFor();
+    }
     // It costs the header no height, and only the console has it.
     const height = () =>
       page.evaluate(() => {
@@ -1480,7 +1502,10 @@ async function looks(name, options) {
   );
   assert.equal(a.y === b.y, !phone, "columns");
   await app.item("source-Copilot").click();
-  await app.item("account=Copilot").getByText("6.2 / 10 USD", { exact: true }).waitFor();
+  await app
+    .item("account=Copilot")
+    .getByText("6.2 / 10 USD", { exact: true })
+    .waitFor();
   await app.capture("usage-open");
   await app.close();
   step(name + " shows every screen");

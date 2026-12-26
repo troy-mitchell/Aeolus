@@ -7,7 +7,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { Animated, StyleSheet, View } from "react-native";
+import { Animated, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { identity } from "../../client/appearance.js";
 import { header, panelButton, windowTitle } from "../../client/navigation.js";
@@ -48,6 +48,7 @@ import {
 } from "./session";
 import {
   headerHeight,
+  touch,
   SubjectMark,
   fold,
   IconButton,
@@ -108,11 +109,9 @@ export function Shell() {
     <Panels
       left={<Navigator />}
       right={
-        (
-          <Still still={still}>
-            <Activity />
-          </Still>
-        )
+        <Still still={still}>
+          <Activity />
+        </Still>
       }
       names={{ left: tr("Projects"), right: tr("Activity") }}
       open={drawer}
@@ -122,20 +121,22 @@ export function Shell() {
         <Header writing={writing} />
         <Offline />
         <Writing.Provider value={setWriting}>
-        <Shown.Provider value={place}>
-          <Resumed.Provider value={place.returned}>
-            <Entering
-              key={place.page === "chat" ? "chat/" + place.subject : place.page}
-              aside={docked ? 0 : place.returned ? -SHIFT : SHIFT}
-              leaving={place.leaving}
-              below={floating}
-            >
-              <Still still={still}>
-                <Screen />
-              </Still>
-            </Entering>
-          </Resumed.Provider>
-        </Shown.Provider>
+          <Shown.Provider value={place}>
+            <Resumed.Provider value={place.returned}>
+              <Entering
+                key={
+                  place.page === "chat" ? "chat/" + place.subject : place.page
+                }
+                aside={docked ? 0 : place.returned ? -SHIFT : SHIFT}
+                leaving={place.leaving}
+                below={floating}
+              >
+                <Still still={still}>
+                  <Screen />
+                </Still>
+              </Entering>
+            </Resumed.Provider>
+          </Shown.Provider>
         </Writing.Provider>
       </Main>
       {float && <Float {...float} />}
@@ -276,6 +277,8 @@ function Main({ children }: { children: ReactNode }) {
   );
 }
 
+const headerGap = 4;
+
 function Header({ writing }: { writing: boolean }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -305,12 +308,31 @@ function Header({ writing }: { writing: boolean }) {
   const secondary = page !== "chat";
   const dock = phone && page === "chat" && !writing;
   const large = panels.left.docked;
+  const search = fold && large && !panels.left.shown;
+  const compact = phone && writing && !away;
+  const edge = compact ? 4 : phone ? 10 : 6;
+  // Let the title and the usage share what is left after the menu, the
+  // panel buttons and search. Opening Write moves two buttons up here.
+  const { width } = useWindowDimensions();
+  const { left, right } = panels;
+  const buttons =
+    1 +
+    Number(!dock && !left.shown) +
+    Number(!dock && !right.shown) +
+    Number(!!search);
+  const room =
+    width -
+    (left.shown ? left.width : insets.left) -
+    (right.shown ? right.width : insets.right) -
+    2 * edge -
+    buttons * (touch + headerGap) -
+    headerGap;
   return (
     <View
       style={[
         styles.header,
-        phone && styles.phone,
         {
+          paddingHorizontal: edge,
           paddingTop: insets.top,
           minHeight:
             insets.top + (large ? headerHeight.desktop : headerHeight.compact),
@@ -329,25 +351,33 @@ function Header({ writing }: { writing: boolean }) {
           onPress={actions.back}
         />
       ) : (
-        !dock && !(secondary && phone) && <PanelButton
-          side="left"
-          id="projects"
-          label={projects.label}
-          shortcut={hint}
-          icon="menu"
-          badge={badge}
-          onDrawer={() => actions.drawer("left")}
-        />
+        !dock &&
+        !(secondary && phone) && (
+          <PanelButton
+            side="left"
+            id="projects"
+            label={projects.label}
+            shortcut={hint}
+            icon="menu"
+            badge={badge}
+            onDrawer={() => actions.drawer("left")}
+          />
+        )
       )}
       {mark && large && <SubjectMark mark={mark} size={40} />}
       <View style={[styles.names, panels.left.shown && styles.aside]}>
-        <ConversationName page={page} subject={subject} dock={dock} />
+        <ConversationName
+          page={page}
+          subject={subject}
+          dock={dock}
+          compact={compact}
+        />
       </View>
-      {page === "chat" && subject === "main" && <UsageStrip />}
-      {/* The panel has it while it is a drawer, and always in the app. */}
-      {fold && panels.left.docked && !panels.left.shown && (
-        <SearchButton compact />
+      {page === "chat" && subject === "main" && (
+        <UsageStrip room={room} compact={compact} />
       )}
+      {/* The panel has it while it is a drawer, and always in the app. */}
+      {search && <SearchButton compact />}
       {page === "inbox" && !panels.right.shown && (
         <IconButton
           glass
@@ -398,10 +428,8 @@ const useStyles = themed(() => ({
   header: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 6,
-    gap: 4,
+    gap: headerGap,
   },
-  phone: { paddingHorizontal: 10 },
   names: { flex: 1, minWidth: 0, alignItems: "flex-start" },
   aside: { paddingLeft: 1 },
 }));
