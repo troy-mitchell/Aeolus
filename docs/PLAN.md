@@ -1,8 +1,10 @@
 # Release scope
 
 Aeolus v0.1 is a development release for a single local user on Linux.
-The [architecture](ARCHITECTURE.md) describes the implementation. The
-[test guide](PROBES.md) explains how to check a source build.
+Use it from the terminal, a [browser](guide/web.md) on a desktop or phone,
+or the [Android app](guide/mobile.md). The [architecture](ARCHITECTURE.md)
+describes the implementation. The [test guide](PROBES.md) explains how to
+check a source build.
 
 ## What v0.1 covers
 
@@ -10,19 +12,28 @@ The [architecture](ARCHITECTURE.md) describes the implementation. The
   terminal, daemon, browser assets, private runtime and optional Pi.
 - [First-run setup](guide/setup.md) and local checks for the required Fast
   model and default architect, optional executors and browser access.
+- An optional [browser client](guide/web.md) for desktop and phone, served
+  by the daemon.
+- A native [Android app](guide/mobile.md), installed from the APK of a
+  release.
 - One global conversation with overlapping turns, explicit project targets,
   and follow-ups tied to existing subjects.
 - Private drafts for the console and each subject.
-- A local daemon, durable history, detached workers, and a terminal client
-  that can disconnect while work continues.
+- A local daemon, durable history, detached workers, and clients that can
+  disconnect while work continues.
+- [Archiving](guide/terminal.md#archive-and-restore) and
+  [deleting](guide/terminal.md#delete-a-conversation) conversations in the
+  terminal, the browser and the app.
 - Native Claude Code, Codex and opt-in Antigravity CLI adapters with session resume and
   manual rotation or replacement of incompatible and missing sessions.
 - Separate [console and work profiles](guide/profiles.md). The project
   architects and Pi executors share preferences, skills and MCP servers.
 - Built-in modules for the console, quota tracking and delegation, with
   opt-in priority scheduling, handoff and quota waits.
-- Serial MCP delegation to Pi Coding Agent or a foreground command. The
-  architect can review a result and request another handoff.
+- MCP delegation to Pi Coding Agent or a foreground command. The architect
+  reviews each result and can request another handoff. A batch of
+  [independent jobs](guide/delegation.md#delegate-independent-work) can run
+  in parallel in [separate Git worktrees](specs/09-workspaces.md#parallel-development).
 - Optional [executor routing](guide/executor-routing.md) with local account
   readers, shared allowances, model fallbacks and service recovery.
 - Concurrent conversations in one checkout or separate workspaces.
@@ -34,25 +45,11 @@ The [architecture](ARCHITECTURE.md) describes the implementation. The
 | Install on another architecture | Build from source with the appropriate host dependencies. |
 | Change the architect during a task | [Opt-in transfers](guide/configuration.md#automatic-quota-handoff) require fresh evidence and a safe boundary. |
 | Edit the same checkout in parallel | Distinct sessions share files. Coordinate edits, the Git index and shared outputs. |
-| Run several delegated tasks for one parent | [Batch delegation](specs/08-orchestration.md#batch-handoff) preserves dependencies and resource claims. |
+| Run delegated jobs in parallel | A [batch](specs/08-orchestration.md#batch-handoff) needs a clean Git checkout on a branch for separate worktrees. Otherwise its jobs take turns or the proposal returns to the architect. |
+| Connect from another device | The daemon listens only on loopback or a [Tailscale address](guide/web.md#start-on-loopback) (100.64.0.0/10), without TLS. A browser or app on another device needs the latter. |
+| Use the app on an iPhone or iPad | The iOS code is [untested](development/mobile-release.md#ios) and has no package. |
 | Add a new architect | Implement and register an adapter in the source tree. |
 | Recover an ambiguous external action | Check the process and project state before deciding whether to retry. |
-
-## v0.1.2 development
-
-The [provider contract](specs/10-model-providers.md) separates console
-inference from project work. The following tracks have different outcomes.
-
-| Step | Result |
-| --- | --- |
-| Authentication and billing review | Checked native login paths and reviewed subscription rules. |
-| Isolated proofs of concept | [Local sandbox observations](PROVIDER-EVALUATION.md) cover both clients. |
-| Service and contract | Provider selection, per-call cancellation, deadlines and aggregate usage. |
-| Endpoint migration | Console turns and compaction use the same service. Legacy configuration remains valid. |
-| Native adapters | Opt-in local client invocations with shared sign-in and disposable process state. |
-| Compatibility and documentation | Check configuration, login failures, isolation, timeout, concurrent calls and teardown. |
-
-A broader live comparison still requires [explicit approval](PROBES.md#console-provider-evaluation).
 
 ## Task continuity
 
@@ -89,11 +86,7 @@ the following checks to review ownership changes.
 
 ## Possible extensions
 
-Future work may improve recovery diagnostics and parallel
-development in separate Git worktrees. Parallel handoff would need explicit
-ownership, a recorded base revision, and an integration step that checks the
-combined changes. See [workspace design](specs/09-workspaces.md).
-
-A broader extension interface would need stable capability declarations and
-clear access boundaries. These ideas have no assigned release date or
-configuration keys.
+The [open list](../README.md#todo) holds the remaining work, such as clearer
+diagnostics after an interrupted run. A broader extension interface would
+need stable capability declarations and clear access boundaries. These ideas
+have no assigned release date or configuration keys.
