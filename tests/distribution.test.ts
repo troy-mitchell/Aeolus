@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -67,6 +68,134 @@ test(
     }
   },
 );
+
+test(
+  "a refused, dropped or shortened download is repeated and a wrong file is not kept",
+  { skip: process.platform !== "linux" && "Linux only" },
+  async (t) => {
+    const tmp = mkdtempSync(join(tmpdir(), "ae fetch-"));
+    t.after(() => rmSync(tmp, { recursive: true, force: true }));
+    const cache = join(tmp, "cache");
+    mkdirSync(cache);
+    const [key, cert] = ["key.pem", "cert.pem"].map((name) => join(tmp, name));
+    execFileSync(
+      "openssl",
+      // prettier-ignore
+      ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+        "-keyout", key, "-out", cert],
+      { stdio: "ignore" },
+    );
+    writeFileSync(join(tmp, ".curlrc"), `cacert = "${cert}"\n`);
+    const body = Buffer.alloc(100_000, "input");
+    const requests: string[] = [];
+    const server = createServer(
+      { key: readFileSync(key), cert: readFileSync(cert) },
+      (request, response) => {
+        requests.push(request.url!);
+        const attempt = requests.filter((url) => url === request.url).length;
+        if (request.url === "/wrong") return void response.end("other");
+        if (attempt === 1) return void response.writeHead(503).end();
+        if (attempt === 2) return void request.socket.destroy();
+        response.writeHead(200, { "content-length": body.length });
+        if (attempt > 3) return void response.end(body);
+        response.write(body.subarray(0, 50_000), () =>
+          request.socket.destroy(),
+        );
+      },
+    );
+    await new Promise<void>((done) =>
+      server.listen(0, "127.0.0.1", () => done()),
+    );
+    t.after(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    const { port } = server.address() as { port: number };
+    const fetch = (lines: string) => {
+      const run = exec("scripts/distribution/fetch.sh", [cache], {
+        env: { PATH: process.env.PATH, HOME: tmp },
+      });
+      run.child.stdin!.end(lines);
+      return run;
+    };
+    const sha = createHash("sha256").update(body).digest("hex");
+    const line = (name: string) =>
+      `${sha}  ${name}  https://localhost:${port}/${name}\n`;
+    await fetch(line("good"));
+    assert.equal(requests.length, 4);
+    assert.deepEqual(readFileSync(join(cache, "good")), body);
+    await assert.rejects(fetch(line("wrong")), /checksum did NOT match/);
+    assert.deepEqual(readdirSync(cache), ["good"]);
+    await fetch(line("good"));
+    assert.deepEqual(requests.slice(4), ["/wrong"]);
+  },
+);
+
+test(
+  "the license texts of the inputs need no download",
+  { skip: process.platform !== "linux" && "Linux only" },
+  async (t) => {
+    const tmp = mkdtempSync(join(tmpdir(), "ae license-"));
+    t.after(() => rmSync(tmp, { recursive: true, force: true }));
+    // Nothing listens there, so any download would fail.
+    const proxy = "http://" + (await freeAddress());
+    writeFileSync(join(tmp, ".curlrc"), `proxy = "${proxy}"\n`);
+    const cache = join(tmp, "cache");
+    mkdirSync(cache);
+    const rows = readFileSync("scripts/distribution/inputs.tsv", "utf8")
+      .split("\n")
+      .filter((row) => row.startsWith("all "))
+      .map((row) => row.split(/\s+/).slice(1));
+    const run = exec("scripts/distribution/fetch.sh", [cache], {
+      env: { PATH: process.env.PATH, HOME: tmp },
+    });
+    run.child.stdin!.end(rows.map((row) => row.join("  ") + "\n").join(""));
+    await run;
+    const names = rows.map(([, name]) => name).sort();
+    assert.equal(names.length, 3);
+    assert.deepEqual(readdirSync(cache).sort(), names);
+    // A text without a row would have neither an origin nor a checksum.
+    assert.deepEqual(
+      readdirSync("scripts/distribution/licenses").sort(),
+      names,
+    );
+  },
+);
+
+test("a failed toolchain download is repeated a few times only", async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "ae retry-"));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const log = join(tmp, "log");
+  writeFileSync(join(tmp, "sleep"), '#!/bin/sh\necho "sleep $1" >> "$LOG"\n', {
+    mode: 0o755,
+  });
+  // Succeeds once the log has as many attempts as its first argument asks for.
+  const tool = join(tmp, "some tool");
+  writeFileSync(
+    tool,
+    '#!/bin/sh\necho "$2" >> "$LOG"\n[ "$(grep -c "^a b$" "$LOG")" -ge "$1" ] || exit 7\n',
+    { mode: 0o755 },
+  );
+  const attempts = async (needed: number) => {
+    rmSync(log, { force: true });
+    const code = await exec(".github/retry.sh", [tool, String(needed), "a b"], {
+      env: { PATH: tmp + ":" + process.env.PATH, LOG: log },
+    }).then(
+      () => 0,
+      (error) => error.code,
+    );
+    return [code, readFileSync(log, "utf8").trim().split("\n")];
+  };
+  assert.deepEqual(await attempts(1), [0, ["a b"]]);
+  assert.deepEqual(await attempts(3), [
+    0,
+    ["a b", "sleep 5", "a b", "sleep 15", "a b"],
+  ]);
+  const [code, lines] = await attempts(9);
+  assert.equal(code, 7);
+  assert.equal(lines.filter((line: string) => line === "a b").length, 5);
+});
 
 test("archives retain the matching native helpers and reject foreign ELF files", async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "ae tree-"));

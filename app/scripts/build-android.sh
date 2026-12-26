@@ -32,7 +32,13 @@ done
 
 export CI=1 EXPO_NO_TELEMETRY=1 NODE_ENV=production
 node_modules/.bin/expo prebuild --platform android --clean --no-install
-(cd android && ./gradlew --no-daemon --max-workers="${AEOLUS_GRADLE_WORKERS:-4}" assembleRelease)
+cd android
+# The wrapper downloads Gradle and gives up at the first refusal. Gradle asks a
+# repository three times within three seconds. Eight times take two minutes.
+../../.github/retry.sh ./gradlew --no-daemon --version
+./gradlew --no-daemon --max-workers="${AEOLUS_GRADLE_WORKERS:-4}" \
+  -Dorg.gradle.internal.repository.max.tentatives=8 assembleRelease
+cd ..
 
 apk=android/app/build/outputs/apk/release/app-release.apk
 [[ -s $apk ]] || fail 'Gradle produced no signed release APK'

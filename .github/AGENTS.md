@@ -26,6 +26,8 @@ commit IDs and record the major version next to each pin.
   APK and one checksum file. Only the final release job may
   request `contents: write`. Keep repository code, checkouts and package
   installation out of that job. Treat signed release notes as data.
+- Expect every server to refuse for a while. Give each download a tool setting
+  or `retry.sh` that outlasts it. Never repeat a build or a test this way.
 
 ## Verification
 

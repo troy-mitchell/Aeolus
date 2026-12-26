@@ -23,6 +23,13 @@ on:
 permissions:
   contents: read
 
+# A registry can refuse for a while. By default the tools try again only two or
+# three times.
+env:
+  CARGO_NET_RETRY: "10"
+  npm_config_fetch_retries: "5"
+  pnpm_config_fetch_retries: "5"
+
 jobs:
   package:
     name: Linux x86_64
@@ -50,10 +57,11 @@ jobs:
           echo "$prefix/node_modules/.bin" >> "$GITHUB_PATH"
           pnpm install --frozen-lockfile --ignore-scripts
           export RUSTUP_TOOLCHAIN=1.100.1
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-update --no-self-update
+          .github/retry.sh rustup toolchain install "$RUSTUP_TOOLCHAIN" \
+            --profile minimal --no-update --no-self-update
           # --no-update skips requested targets on a preinstalled toolchain.
-          rustup component add rustfmt
-          rustup target add "$MACHINE-unknown-linux-musl"
+          .github/retry.sh rustup component add rustfmt
+          .github/retry.sh rustup target add "$MACHINE-unknown-linux-musl"
           echo "RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"
           rustfmt --edition 2024 --check scripts/distribution/launcher.rs
       - name: Build Linux archives

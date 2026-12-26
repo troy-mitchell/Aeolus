@@ -14,6 +14,13 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# A registry can refuse for a while. By default the tools try again only two or
+# three times.
+env:
+  CARGO_NET_RETRY: "10"
+  npm_config_fetch_retries: "5"
+  pnpm_config_fetch_retries: "5"
+
 jobs:
   check:
     name: ${{ matrix.suite }}
@@ -56,7 +63,7 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y shellcheck
           fi
-          shellcheck scripts/*.sh ../install.sh ../scripts/*.sh ../scripts/distribution/*.sh
+          shellcheck scripts/*.sh ../install.sh ../.github/*.sh ../scripts/*.sh ../scripts/distribution/*.sh
 
       - name: Build the browser client
         if: matrix.suite == 'App'
@@ -138,8 +145,9 @@ jobs:
             sudo apt-get install -y tmux
           fi
           runner_toolchain=1.100.1
-          rustup toolchain install "$runner_toolchain" --profile minimal --no-update --no-self-update
-          rustup component add rustfmt clippy --toolchain "$runner_toolchain"
+          .github/retry.sh rustup toolchain install "$runner_toolchain" \
+            --profile minimal --no-update --no-self-update
+          .github/retry.sh rustup component add rustfmt clippy --toolchain "$runner_toolchain"
           echo "RUSTUP_TOOLCHAIN=$runner_toolchain" >> "$GITHUB_ENV"
 
       - name: Check formatting and lints

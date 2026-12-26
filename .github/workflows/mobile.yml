@@ -29,6 +29,9 @@ concurrency:
 
 env:
   EXPO_NO_TELEMETRY: "1"
+  # A registry can refuse for a while. The tools try again twice by default.
+  npm_config_fetch_retries: "5"
+  pnpm_config_fetch_retries: "5"
 
 jobs:
   android:
@@ -57,23 +60,26 @@ jobs:
           if [ ! -x "$manager" ]; then
             command -v unzip || { sudo apt-get update && sudo apt-get install -y unzip; }
             file=commandlinetools-linux-17093898_latest.zip
-            curl --proto '=https' --fail --silent --show-error --retry 3 \
+            curl --proto '=https' --fail --silent --show-error \
+              --retry 8 --retry-all-errors --connect-timeout 20 \
               -o "$RUNNER_TEMP/$file" "https://dl.google.com/android/repository/$file"
             echo "$TOOLS_SHA256  $RUNNER_TEMP/$file" | sha256sum --check -
             mkdir -p "$sdk/cmdline-tools"
             unzip -q "$RUNNER_TEMP/$file" -d "$sdk/cmdline-tools"
             mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
           fi
-          yes | "$manager" --licenses >/dev/null || true
-          # The versions that React Native 0.88 and Expo 58 pin.
+          # The versions that React Native 0.88 and Expo 58 pin, and build tools 36
+          # for libraries that name none. Gradle would download a missing package
+          # during the build and give up at the first refusal.
           packages=('platform-tools' 'platforms;android-37.0' 'build-tools;37.0.0'
-            'ndk;27.1.12297006' 'cmake;3.30.5' 'cmake;3.22.1')
+            'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.30.5' 'cmake;3.22.1')
           # A download can fail halfway. The manager keeps what is complete.
-          for attempt in 1 2 3; do
-            "$manager" "${packages[@]}" > "$RUNNER_TEMP/sdk.log" && break
+          # It asks for the licenses of what it installs.
+          .github/retry.sh "$manager" "${packages[@]}" < <(yes) > "$RUNNER_TEMP/sdk.log" || {
             tail -n 5 "$RUNNER_TEMP/sdk.log"
-            [ "$attempt" != 3 ] || { echo '::error::Could not install the Android SDK packages.'; exit 1; }
-          done
+            echo '::error::Could not install the Android SDK packages.'
+            exit 1
+          }
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
         env:
           TOOLS_SHA256: c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3

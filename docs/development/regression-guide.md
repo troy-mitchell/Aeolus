@@ -365,6 +365,7 @@ and the [terminal script](../../tui/tests/terminal.py).
 | A doubtful release description selects a version or runs as code | Repeat, remove and distort each record of `SHA256SUMS`, name files with paths and put commands into values. Require a refusal before any archive is downloaded. | [Installer](../../tests/installer.test.ts) and [release workflow](../../tests/release.test.ts) |
 | A killed installer continues in the background and switches the version | Hold a download, signal only the installer's own process and compare the complete installation before and after. | [Installer](../../tests/installer.test.ts) |
 | An installed release cannot reach the next one | Build the last released client from its tag. Let it try to update, run the current installer over it and switch back and forth. | [Installer](../../tests/installer.test.ts) |
+| A release build fails because a server refuses one small file for some seconds | Refuse, drop and shorten the same download before it succeeds, and send a complete file with other content. Require the file after the repetitions, nothing in the cache for the wrong one and no request for a license text. | [Inputs](../../tests/distribution.test.ts) |
 
 ## Long architect handoffs
 

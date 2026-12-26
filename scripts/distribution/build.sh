@@ -39,15 +39,7 @@ mkdir -p "$cache"
 
 awk -v arch="$arch" '$1 == arch || $1 == "all" { print $2 "  " $3 "  " $4 }' \
   "$scripts/inputs.tsv" > "$work/inputs.tsv"
-while read -r sha file url; do
-  if [[ ! -e "$cache/$file" ]]; then
-    curl --proto '=https' --proto-redir '=https' --fail --show-error --silent \
-      --location --retry 2 --max-time 600 -o "$work/$file" "$url"
-    printf '%s  %s\n' "$sha" "$work/$file" | sha256sum --check -
-    cp "$work/$file" "$cache/$file"
-  fi
-  printf '%s  %s\n' "$sha" "$cache/$file" | sha256sum --check -
-done < "$work/inputs.tsv"
+"$scripts/fetch.sh" "$cache" < "$work/inputs.tsv"
 
 base=$work/base
 lib=$base/runtime/lib

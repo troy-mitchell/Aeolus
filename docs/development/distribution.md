@@ -49,11 +49,19 @@ Confirm its checksum against the release, review the exact Alpine packages,
 and update the license inputs with the binaries. A populated
 `AEOLUS_BUILD_CACHE` uses separate `x86_64/` and `aarch64/` directories
 because Alpine packages share filenames across targets. The build verifies
-every file before use. Store only reviewed inputs there. Use separate
-Cargo and pnpm caches for offline builds. Both npm dependency graphs are
-locked, installed for musl with lifecycle scripts disabled and staged
-outside the checkout. Keep the Pi compatibility checks synchronized with
-the flags used by the adapter.
+every file before use. Store only reviewed inputs there.
+
+`scripts/distribution/fetch.sh` fills the cache. It repeats a refused or
+interrupted download for about four minutes and keeps only a file with the
+expected checksum. The license texts are in `scripts/distribution/licenses/`,
+so a build never waits for them. Their rows in `inputs.tsv` name the origin.
+Replace both together. The workflows repeat the toolchain and package downloads
+as well. Never repeat a build or a test to hide its failure.
+
+Use separate Cargo and pnpm caches for offline builds. Both npm
+dependency graphs are locked, installed for musl with lifecycle scripts
+disabled and staged outside the checkout. Keep the Pi compatibility
+checks synchronized with the flags used by the adapter.
 
 The distribution workflow runs two independent jobs on pull requests
 and pushes to main. Each job checks its runner architecture, builds
