@@ -60,9 +60,12 @@ them without a build step. The app's `tsc` checks their JSDoc types.
 - Use `identity()` from `appearance.js` for a conversation. Keep manual
   choices separate from suggestions. Never derive a mark from a path,
   transcript, account or the current list order. Use only static shapes.
+  Apply the same rule to archived records. An older daemon may supply
+  only the ID and title. Keep an unknown source unmarked.
 - Derive the Usage ring and tiles from the actual meters with `focusUsage`.
   Keep independent model groups, windows and budgets separate and retain
-  the source's freshness label.
+  the source's freshness label. The header's role averages remain separate
+  from this single reading. A layout change has no network side effects.
 - An open conversation takes its rows from `transcript.js` and its composer
   from `compose.js`. `navigation.js` describes what surrounds it and counts
   what waits for the user in `outstanding`, the only place that does.

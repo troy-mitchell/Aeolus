@@ -111,9 +111,9 @@ has used before. Keep them, or a user is signed out or loses a draft.
   first, so that no other tab adds to the copy. A page that asks for a sign-in
   without a credential erases what an older page has left.
 - [Deleting a conversation](#delete-a-conversation) erases what belongs to it in
-  every tab and in the copy, whichever tab wrote it. A
-  [detached](12-session-management.md#detach-and-delete) one can return and
-  keeps everything.
+  every tab and in the copy, whichever tab wrote it. An
+  [archived conversation](12-session-management.md#archive) can be
+  restored and keeps its local data.
 - A browser can refuse to store a value or anything at all. Keep it in the page
   then and leave no older one behind. Only a sign-in reports the failure.
 - A page marked `data-tailnet` needs no sign-in. It drops a stored token, sends
@@ -129,7 +129,7 @@ composer or History. The same native text field expands on focus, retaining
 the keyboard gesture. When expanded the header carries the panels' buttons.
 Closing the composer preserves its draft and sends nothing. On wider
 screens the composer stays open. The project name opens its settings.
-The phone gives Inbox, Usage and Settings a separate return button at
+The phone gives Inbox and Settings a separate return button at
 the lower left. Leave it clear of scrolling controls and the keyboard.
 A tablet with a drawer places the arrow in the header. A wide browser has
 a close button and keeps Activity alongside the page. Only a project
@@ -141,10 +141,9 @@ under Running, Waiting or Idle, with a separate target for the first notice.
 A question takes precedence over an unread reply. Both the inline entry
 and the shortcut verify the question identity again at the time of a press.
 
-The name of a project opens its settings. While the left panel is a
-drawer, a project, the inbox and the settings have an arrow back in its place.
-Dialogs are sheets, and the composer stays above the keyboard. A press beside
-its buttons begins to write, like a press on the field. A swipe from
+A project with a drawer has a back arrow in the header. Dialogs are
+sheets and the composer stays above the keyboard. Pressing the recipient
+below the message field restores the insertion point. A swipe from
 the edge opens a drawer and a swipe back closes it. A table or code that fits
 on the screen leaves the swipe to the drawer, and wider code scrolls instead. A
 swipe down closes a sheet. From 800 points of width a sheet is a dialog, and the actions open below
@@ -224,8 +223,10 @@ archived one.
 - **Open fully** makes it the place. The line on the screen, the folds, the
   draft and the cursor stay, and each frame shows one of the two completely. The
   way back then leads to the console.
-- The console stands still until it is seen again. It follows no snapshot, asks
-  the daemon for nothing and marks nothing as read. The project above it reads
+- The keyboard changes the space for the floating project alone. Even
+  when the console is only a few points above the end, it returns to that
+  line. The covered reader ignores new snapshots, sends no requests
+  and marks nothing as read. The project above it reads
   and marks like any conversation, and the list on the left goes on.
 - The heading appears in the first frame and the messages after it, however long
   the conversation is.
@@ -318,10 +319,11 @@ any other.
 The console at work has a block of its own, see
 [below](#running-console-turns).
 
-A folded turn is one line for its request and one for its result or state, with
-the number of jobs. A press on the request unfolds it. On the console a press
-on the result opens the project at that reply. What the console answered itself
-has no project, so there both lines unfold the turn. All turns fold and unfold
+A folded turn uses one surface with separate request and result rows.
+The second row shows the result or state with the number of jobs when
+known. Pressing the project icon or the request unfolds the turn.
+Pressing the result on the console opens the project at that reply.
+For a direct console answer, either row unfolds the turn. All turns fold and unfold
 together from the actions. The first row that begins on the screen and remains
 keeps its place. If one turn fills the screen, its request moves to the top.
 The end stays the end.
@@ -381,10 +383,16 @@ accounts. [One module](../../client/usage.js) decides what they show:
 
 The bars add no height to the header and have their room from the snapshot on,
 before the first answer. Numbers that arrive move nothing. Below 360 points of
-width the numbers go and the name of the console stays. The bars are one button
-that says everything in words, and no live region.
+width the numbers go and the name of the console stays. With larger
+text or more buttons in the header, the same can happen on a wider
+screen. Reserve room for the title and status first. The bars form one
+button with a full text label. They do not announce updates.
 
-A press opens the usage as a sheet above the place that is open. It shows one
+A press opens a sheet above the current place. The overview singles out
+one named, measured limit. Its ring uses that limit's own fraction. At
+zero only the track remains. With no usable measurement omit the ring.
+A filter can focus the list on architects or executors. Compact list
+restores both roles and hides the overview and filters. The list has one
 line for each role and one row for each source, in the order of the segments. A
 row unfolds every number of its source. List an executor platform only while
 it or one of its models takes no work, and say the reason in words. A reason of
@@ -496,19 +504,23 @@ the terminal. The app on a phone has none of them.
   before the first was carried out takes it back.
 - Enter on a stop does what a press on it does. A message in its own
   conversation has nothing to open.
+- Restoring focus after a sheet closes respects the current editor state.
+  A collapsed Write button cannot reopen the field on its own.
 - Escape in the composer leaves the field and returns to the marked message if
   that is on the screen. With a selection, and with single keys turned off, it
   closes what floats.
 - The key for the projects closes what floats, shows the list and puts the focus
   on the row of the open page. A long list does not draw a row that is far away
   at once. The row of the console has the focus until then.
-- While the focus is on a row of that list and can be seen there, the next and
-  the previous message are the next and the previous row: the console, the
-  heading of the inbox, its entries, the projects, the heading of the archive,
-  its rows while they show, the usage and the settings.
-  The buttons beside them are left to the tab key. It stops at both ends, and
-  no message moves instead. The arrow keys do the same there and do not depend
-  on the preference. A row out of sight scrolls just into view.
+- While the list has visible focus, move between its rows. Begin with
+  Console, including its phone dock button. Continue through the Inbox
+  heading, counts and expanded entries, then the projects with their
+  adjacent notices. Follow with the archive heading and any visible
+  archive rows, then Usage when enabled and finally Settings. Tab also
+  reaches the toolbar and the rest of the dock in display order.
+  List navigation stops at both ends without moving messages. The arrow
+  keys work regardless of the single-key preference. Scroll only enough
+  to reveal the target.
 - A press with a mouse leaves the focus on its row without showing it. The keys
   then belong to the conversation that the press has opened.
 - A key that opens a place from a row takes the focus from the row, so the next
@@ -653,6 +665,8 @@ what each part says, by the same rules as the
   there opens the conversation again. One that
   [floated](#a-project-above-the-console) closes and floats again at the same
   line with the same draft.
+- Use the same project mark before, during and after archiving. An old
+  snapshot with no icon or color uses the stable fallback for its ID.
 - A press on an archived conversation opens a sheet with its title, directory,
   last activity, reason and unread results. It says that the messages are kept
   and need a restore, and offers **Restore and open** and **Delete

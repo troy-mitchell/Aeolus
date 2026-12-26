@@ -210,6 +210,11 @@ reuses grapheme boundaries while rewrapping selections and styled text.
 | A question leaves the screen upwards while its answer has the focus, and nothing brings it back | Open a question at 390 points of width, focus its answer and shrink the window to 420 points as a keyboard does. Then scroll the answer into view and move the page, its body and its root by hand. Require the question in sight and every one of them at zero. | [Projects](../../app/tests/projects.mjs) |
 | Current usage looks outdated because the daemon checks rarely | Take the answers of the daemon's own classes every two minutes, with an account read every ten minutes and an architect that is used up for two hours. Require normal numbers in between. Then miss two checks, let an answer get old and let the reset pass. | [Rules](../../tests/client-usage.test.ts) |
 | Reading the usage takes several screens of cards | Open the usage at 390 points of width with three architects, three accounts and a blocked platform. Require one row of 48 points for each source and the whole sheet within 600 points, with every former number behind a press. | [Activity](../../app/tests/activity.mjs) and [rules](../../tests/client-usage.test.ts) |
+| Closing a floating project moves the console to the end | Leave less than one row below the screen. Open a project, shrink and restore the window while writing and compare the console position during and after the change. | [Floating project](../../app/tests/float.mjs) |
+| Only one line fits in a long draft, or large text is clipped | Enter several lines in a floating project with the keyboard up. Measure the field and send button. Repeat with larger text at 1.3 and 2 times the default size. | [Android conversation](../../app/tests/conversation-emulator.mjs) |
+| The quota bars clip the title or status | Show both roles at phone and tablet widths. Open and minimize Write. Check the title, status, marks and hit areas before and after a quota response. | [Activity](../../app/tests/activity.mjs) |
+| A layout starts at the end of an unread answer | Give each size and theme an independent reply. Moving to the end of one case can mark its reply as read for the next. | [Layouts](../../app/tests/conversation.mjs) |
+| The position of a folded turn drifts on Android | Set up the scroll by measuring the row after the swipe. Check the same button's position before and after folding, without another scroll. | [Android conversation](../../app/tests/conversation-emulator.mjs) |
 | Usage is read while nobody sees it, or twice at once | Move a fake clock with the console visible, on another page, in a hidden tab, offline and with the sheet open. List the exact requests and require a single one after a return. | [Reader](../../tests/client-usage.test.ts) and [activity](../../app/tests/activity.mjs) |
 | The bars never come back after an answer without any source | Answer the first check with nothing, require the bars to be gone and the next checks to come after two minutes each. Then answer with a source and require its bar without a press. | [Activity](../../app/tests/activity.mjs) |
 | The header moves when the first numbers arrive | Hold the first answer. Compare the rectangle of every part of the header in each painted frame at 320, 390 and 1360 points, and require a complete name of the console. | [Activity](../../app/tests/activity.mjs) |
@@ -390,6 +395,24 @@ layout change. The [gallery](../../app/tests/web.mjs) checks the display
 font and separate backgrounds for the window and its sliding panels.
 [Palette checks](../../tests/client-modules.test.ts) compare labels
 with each end of the sky gradient.
+
+Fold a project request, open the result and expand it above the console.
+Check the project mark on the request, floating heading, archive, search
+result and deletion confirmation. The location marker is a slim green
+rule. The [conversation scenario](../../app/tests/conversation.mjs)
+measures both targets on the folded card. The
+[activity scenario](../../app/tests/activity.mjs) checks the header from
+the first frame through the first quota response and verifies that both
+usage layouts share the same request.
+
+Use the [keyboard scenario](../../app/tests/keys.mjs) on a phone and
+desktop. Reach both Inbox counters and the notification beside a project.
+A new notification leaves focus on the project. Reading a focused
+notification returns focus to its project. Check the phone dock with a
+parked draft and an open field. Open and dismiss a Stop confirmation in
+each state. The [sending scenario](../../app/tests/sending.mjs) records
+the visible frames in both acknowledgement orders to catch jumps or a
+duplicate message.
 
 On a narrow phone give the editor a long hint, tap Write, type the first
 word and shrink a long draft. The closed button stays round and the list

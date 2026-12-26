@@ -514,6 +514,9 @@ wide desktop. Check the light and dark skies, title face, corner radii
 and card spacing in the gallery. Inspect a conversation with a long name,
 a live run and a draft in each layout. Include an engine without backdrop
 blur. Check that text stays readable when it moves under the controls.
+Compare folded cards, the floating project and the full reader. Verify
+that the same mark survives a restore. Exercise both usage layouts with
+an empty limit, a failed refresh and several providers.
 
 Run `node --test tests/client-*.test.ts` from the root. The cases drive
 `client/` with a controlled clock, socket and responses, follow a real

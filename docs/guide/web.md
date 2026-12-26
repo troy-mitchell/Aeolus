@@ -16,6 +16,8 @@ including ignored decisions. Beside a project, select the question mark to
 answer a question or the blue dot to visit an unread reply. A project keeps
 its place in **Running**, **Waiting** or **Idle** while it has notices.
 A new reply and work in progress can belong to the same conversation.
+On short screens, **Usage**, **Settings** and the light or dark mode switch
+share a row. When only their icons fit, hover to see their names.
 
 From the console a project
 [opens above it](#look-at-a-project-from-the-console). Inside a project the
@@ -246,12 +248,13 @@ settings.
   replies and progress, even when a newer request finishes first.
   A [card](#follow-a-turn) shows the work of a turn until it is over. Then
   one line gives its state and duration. A failed turn is red and says why.
-  A line separates turns. Direct project turns start folded: one line for
-  the request and one for the result or the current state, with the number
-  of jobs. A table, a list or a heading appears there as plain words. Use
-  **Expand turn** or **Fold turn** to change one turn in this tab, or press
-  the request. The pressed row stays in place. Press the result to read the
-  whole reply in its project. **Actions → Fold all** and
+  Project turns start folded. Each card shows the request above its
+  result or current state and job count. Select the icon to expand it.
+  The project link shows the title. Its tooltip and accessible name
+  include the folder. Tables, lists and headings in a preview appear as
+  plain text. Press the request or use **Expand turn** or **Fold turn**
+  to change one turn in this tab. The pressed row stays in place. Press
+  the result to read the whole reply in its project. **Actions → Fold all** and
   **Unfold all** change every turn on the page and keep your place. Select
   the project name beside the request to open the original message. Reading
   a folded excerpt leaves its reply unread.
@@ -280,8 +283,9 @@ settings.
   With a mouse or a touchpad, Enter sends and Shift+Enter inserts a newline. On
   a touch screen Enter inserts a newline and Ctrl+Enter or Command+Enter of an
   attached keyboard sends. Queue and Interrupt appear only for
-  eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
-  focused draft and no selection. While a project works and the draft is
+  eligible turns. In a project, selecting the recipient under the field
+  returns to the cursor in your draft. Ctrl+E queues and Ctrl+X interrupts
+  with a nonempty focused draft and no selection. While a project works and the draft is
   empty, the send button stops the turn. It asks first and names the task.
   Ctrl+X in the empty draft does the same, or runs your oldest queued message
   next if the client offers that. Text of any kind, even a space, keeps both
@@ -342,9 +346,11 @@ settings.
   to clear that reminder while the project continues.
 - **Usage** opens from the left panel and from the
   [bars in the header](#see-what-is-left) of the console.
- The overview ring shows the first known share in display
-  order. Read the name and period inside the ring. Other limits stay
-  separate. Switch between architects and executors without another request.
+  The overview ring shows the first measured limit in the list. Check
+  the name and period inside the ring. Each other limit has its own
+  reading. Switch between architects and executors without another request.
+  **Compact list** shows all sources without the overview. Select
+  **Show overview** to bring it back.
   Refresh a card or use Refresh all. A provider refresh
   can update several groups at once. Missing observations are unavailable.
 - **Settings** stores [browser preferences](configuration.md#browser-preferences).
@@ -449,8 +455,9 @@ Escape. Command does the same as Ctrl for the search and for an answer. If a
 project is open above the console, the keys belong to the project. While a
 dialog or a question is open, only its own keys and buttons work.
 
-- `j` and `k` bring the beginning of a message to the upper edge and put a frame
-  around it. A folded turn is one step, and so is the card of a running task.
+- `j` and `k` bring the beginning of a message to the upper edge and put
+  a green frame around it. A folded turn and a running task card each
+  count as one step.
   `k` also loads earlier messages. A message that you only pass stays unread.
   A press with the mouse removes the frame.
 - Without a frame on the screen, `j`, `k` and `z` start at the upper edge.
@@ -463,16 +470,18 @@ dialog or a question is open, only its own keys and buttons work.
 - `e` opens the list of projects, also a hidden one, and puts the focus on the
   open page. If a project is open above the console, it closes.
 - While a row of that list has a frame, `j` and `k` move through the list, from
-  the console to the settings. The arrow keys do the same there, also with the
-  single keys off. `i` goes to the message field. Escape closes the list on a
-  narrow window. Beside a conversation it goes back to the messages.
+  **Console** to **Settings**. On phones the Console button in the dock
+  still comes first. You can stop on either Inbox count and on the notice
+  beside a project. The arrow keys work even with the single keys off.
+  Press `i` to write. Escape closes the list on a narrow window or
+  returns to the messages beside an open panel.
 - Enter opens the row, and the next key is for what has opened. On the row of
   the open project it goes back to the messages. `e` leads to the list again.
   After a project above the console, you are back on its row. With the single
   keys off, the frame stays on the row.
-- If the marked row goes, for example because a task has ended, the frame moves
-  to another row of the same project, such as its answer in the inbox. Without
-  one it moves to the next row.
+- A project keeps the focus as it moves from Running to Idle. A new
+  notice appears beside it. When a focused notice disappears, the frame
+  goes to another row of the same project or to a neighboring row.
 
 **Settings → General → Single-key shortcuts** turns off every key without Ctrl.
 The browser remembers the choice, also after you sign out. Turn the keys off if
@@ -544,8 +553,8 @@ one bar, and without
 [usage checks](configuration.md#enable-built-in-modules) there is none.
 
 Press the bars, or **Usage** in the left panel, to open the details above the
-page you are on. They start with one line for each role: what is left, how
-many can start work and the next reset. Below is one row for each architect and
+current page. Below the overview, each role shows what is left, how many
+can start work and the next reset. Each row lists one architect or
 account with its tightest limit. Press a row to see all its periods, budgets
 and balances and to refresh only this one. **Refresh all** reads everything.
 A provider refresh can update several groups at once. Executor platforms
@@ -563,17 +572,17 @@ directory, architect and model. **Reasoning** shows the same level as
 the composer when the daemon supplies one. A preference for another
 architect stays with that architect after a handoff.
 
+**Conversation icon** previews a symbol and color beside the title.
+Escape discards the preview. Select **Save appearance** to share the result
+with the app. The mark follows a conversation into the archive, search
+and deletion screen. Conversations in the same directory can have
+different icons. **Automatic** uses the title suggestion when available
+and otherwise picks a stable default. Renaming the conversation leaves manual choices intact.
+
 The **Delegation** switch controls
 Aeolus executor jobs for this conversation only. See
 [what turning it off does](delegation.md#turn-delegation-off-for-one-conversation).
 Space or Enter toggles the focused switch.
-
-**Conversation icon** previews a symbol and color beside the title.
-Escape discards the preview. Select **Save appearance** to share the result
-with the app. Separate
-conversations in the same directory can have different icons. **Automatic**
-uses the title suggestion when available and otherwise uses a stable
-default. Renaming the conversation leaves manual choices intact.
 
 The switch moves when the daemon reports the new value. Until then it
 reads **Saving…** and accepts no other change. If the daemon refuses, its

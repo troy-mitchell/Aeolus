@@ -166,7 +166,11 @@ including when another device restores or deletes the conversation.
 Put the role bars in a single glass button. Reserve the slots for the
 marks, numbers and reset hints before data arrives. Draw a provider mark
 only for a single known provider. Use a role mark for a mix. Keep the
-individual readings in the accessible label.
+individual readings in the accessible label. Deduct the visible side
+panels, safe areas, controls and title before choosing a layout. Include
+the buttons that move to the header when the keyboard opens. Use the
+single line only if there is room for both reset hints. Keep the height
+of the header constant.
 
 Name one account or model group and one limit inside the ring. The arc
 uses its remaining share with the same precision as the bar. Draw the
@@ -198,8 +202,11 @@ when the user hides the panel.
 
 Keep Write round regardless of the length of the current title. A hint
 uses the same height limit as the field. Verify this both before and
-after focus. Long drafts should scroll within the editor. Reserve the full
-touch height for a project's recipient while writing. Pressing it focuses
+after focus. Let the editor grow with the text up to its line limit,
+then scroll within it. Match this height to the system text size.
+The button and the first line need their full height even when there
+is a recipient below the field. Keep the recipient a full touch target
+throughout the turn. Pressing it focuses
 the draft without moving the cursor. Queue and Interrupt occupy that same
 row as the turn starts, keeping the message above it in place. Closing a
 sheet can return to an open draft. Never reopen a parked editor just to

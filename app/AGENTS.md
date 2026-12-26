@@ -91,8 +91,11 @@ the window. Group content on solid paper. Reserve `Glass` and `Frost` for
 controls. Keep text sharp and the selected control legible with blur off.
 Honor a browser request for reduced transparency without remounting a
 control or waiting for a reload.
-Use `Brand` for the product and `AgentMark` for providers. Keep shared
-sizes and hues in the design tokens. Inspect narrow and wide screenshots
+Use `Brand` for the product, `AgentMark` for providers and `SubjectMark`
+for a conversation, including its folded turn, floating heading, archive
+and confirmations. Share `ConversationTarget` across restore and delete.
+Keep the two folded lines separate for measurement, focus and actions.
+Keep shared sizes and hues in the design tokens. Inspect narrow and wide screenshots
 in light and dark mode with English and Chinese text.
 
 Import them from `src/ui`. The comments there describe the properties.
@@ -127,6 +130,8 @@ Import them from `src/ui`. The comments there describe the properties.
   `useCovered()` counts only what is above the caller, so a floating screen is
   covered by a question and not by itself. A `toast` can carry one action, such
   as **Undo**. It disappears by itself, so the same must be possible elsewhere.
+  Keep a message clear of a newly opened sheet without restarting its timer.
+  Withdraw an offer when it no longer applies, even on another device.
   Its position depends on what is open once it is drawn, so close a sheet and
   send the message in any order.
   Keep menu entries in keyboard order and use a divider
@@ -151,7 +156,9 @@ Import them from `src/ui`. The comments there describe the properties.
   target outside the scrolling content on a phone. Keep the workspace
   Activity panel available on desktop, even when the page changes.
 - Use `UsageOverview` for a named quota. The ring, figures and detail bars
-  share one reading. Never round the graphic separately or combine accounts.
+  share one reading. Never round the graphic separately or combine accounts
+  in the ring. The glass button with role summaries uses the same reader.
+  Reserve its space. A layout or scope change must never trigger a refresh.
 - `PanelButton` opens and closes a side panel, as a drawer or beside the
   content. `usePanels()` tells which of the two it is and whether it is shown.
 - `shortcut` on an `IconButton`, a `CompactButton` or a `PanelButton` is the key
@@ -163,7 +170,9 @@ Import them from `src/ui`. The comments there describe the properties.
   Keep one live `Field`, its hint and text metrics through focus changes.
   Hide the hint with its color so Android can still focus Write and keep
   the first input connection. Keep the hint within the same height limit
-  on the web, including when it wraps in WebKit. A panel or title change
+  on the web, including when it wraps in WebKit. Use `useFieldLineHeight()`
+  for the line budget and let the input row grow from its content. A zero
+  flex basis can clip the first line on Android. A panel or title change
   must not redirect a draft or mark a covered reply as read.
 
 Take colors from `themed` or `useColors`, never a literal. Give anything a
@@ -266,6 +275,10 @@ holds what floats. `expand()` makes it the place and `land()` closes it.
 - The body is drawn after the first painted frame, at once and not deferred.
   The lists animate with JavaScript in a browser, and each of those frames would
   start a deferred drawing over.
+- Keep the measured viewport of the covered console through keyboard
+  changes in the floating project. A reader close to the end can follow
+  a new message without snapping to the end on a resize. Let the floating
+  project and its full-page replacement measure their own viewports.
 - `expand()` mounts the page below the project that still floats. `placed()`
   resolves once the page was painted in its place, and only then the project
   goes.

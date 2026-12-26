@@ -100,8 +100,10 @@ Projects and **History** in Activity. In a conversation it opens the
 composer. While writing, both panels are available from the header.
 A swipe from either edge opens that panel too. A tablet or a phone on its
 side can show the panels permanently.
-The Projects or Back button also shows how many decisions and unread replies wait for you.
-The number is amber while a decision is among them and gray for replies alone.
+The **Projects** or **Back** button shows the number of decisions and
+unread replies. The number is amber while a decision is among them and
+gray for replies alone. On a short screen, **Usage**, **Settings** and
+the theme switch share one row.
 
 A project that you select on the console opens above it. A strip of the console
 stays visible at the top. You read and write there as in the full view. Tap the
@@ -111,10 +113,10 @@ the heading, gives the project the whole screen at the same line and with your
 draft.
 
 In a full project the back arrow replaces the left button. In the inbox and
-settings it floats below the page on a phone. It leads back to where you were, and so does the back
-action of the phone. Swipe from the left edge to open your projects there. The
-back action closes what is open first and passes the places you came from. On
-the console it leaves the app. A page to which you return continues where you
+settings it floats below the page on a phone. Both the arrow and the
+phone's back action return you to where you were. Swipe from the left edge
+to open your projects there. Back closes the topmost sheet or panel first.
+On the console it leaves the app. A page to which you return continues where you
 left it, and so does [a conversation](#read-and-write-in-a-conversation).
 
 **Settings** also holds the appearance and the language. The app follows the
@@ -155,9 +157,10 @@ place while the work continues below. The number on the round button counts the
 new messages there. Tap it once for the first of them and again for the end.
 **Earlier messages** at the top loads more.
 
-On the console, the turns of your projects are folded to two lines: the
-request, and the result or the current state. Tap the request or the arrow to
-unfold or fold the turn. Tap the result to read the whole reply in its project.
+On the console, a project card shows your request above its result or
+current state. Tap the project icon or the request to expand the turn.
+Tap the arrow to fold it again. Tap the result to open the full reply in
+its project.
 **Fold all** and **Unfold all** in **Actions** change every turn and keep your
 place. The name beside the request opens the same message in its project.
 
@@ -186,7 +189,8 @@ or in a code block copies all of it. Links open in your browser.
 ### Send a message
 
 Tap **Write** and type. The down arrow folds the composer. **Draft**
-brings the text back without sending it.
+brings the text back without sending it. In a project, tap the recipient
+below the message field to resume writing at the same cursor position.
 
 Each conversation keeps its own draft on the phone, even if the app ends or
 you sign out. Enter starts a new line. The button beside the text sends it, and
@@ -308,7 +312,8 @@ conversation title. Go back to discard the preview. Tap **Save appearance**
 to keep the choice on this daemon for both the app and the
 browser. Select **Automatic** separately for either field to undo a choice.
 The suggested icon comes from the title request. Older conversations keep
-a stable default without a model call.
+a stable default without a model call. The same icon identifies the
+conversation in the archive, search results and deletion screen.
 
 The button with the three dots opens **Actions**. What concerns the open
 project stands first, below its name, directory and model. **Rotate session**
@@ -371,7 +376,9 @@ daemon refuses the message. Open the action again and send it once more.
 The two bars in the header of the console show
 [what is left](web.md#see-what-is-left): the upper one for the architects, the
 lower one for the executor accounts, each with its average. A phone narrower
-than 360 points shows the bars without numbers.
+than 360 points shows the bars without numbers. You can still tap them
+for the figures. Writing moves the panel buttons to the top, so the
+title shrinks and the bars drop the numbers when space is tight.
 
 Press them, or **Usage** in the panel on the left, for the details: one row for
 each architect and account. Press a row for all its periods and budgets. The
@@ -381,7 +388,9 @@ front. If such a check fails, the last numbers stay.
 
 The ring in **Overview** names a single source and limit. A second window
 and a daily budget can appear below it. Select **Architects** or **Executors**
-to narrow the list when both are present.
+to narrow the list when both are present. Tap **Compact list** to compare
+all sources without the ring. Tap **Show overview** to bring it back.
+Neither action refreshes usage.
 [Inspect architect quota](cli.md#inspect-architect-quota) explains the
 numbers. The bars and the entry are missing if the daemon reads no usage.
 
