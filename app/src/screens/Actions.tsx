@@ -2,7 +2,17 @@ import { View } from "react-native";
 import { menu, type MenuGroup } from "../../../client/navigation.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
-import { Icon, Row, Rows, Sheet, Text, themed, usePanels, useTip } from "../ui";
+import {
+  Icon,
+  Row,
+  Rows,
+  Sheet,
+  SubjectMark,
+  Text,
+  themed,
+  usePanels,
+  useTip,
+} from "../ui";
 
 /** The menu behind the header's last button. */
 export function Actions({ close }: { close: () => void }) {
@@ -60,18 +70,28 @@ function Heading({ group }: { group: MenuGroup }) {
   const styles = useStyles();
   return (
     <View {...useTip(group.hint)} style={styles.heading}>
-      <Text kind="label" lines={1} accessibilityRole="header">
-        {group.title}
-      </Text>
-      <Text kind="small" lines={1} accessibilityLabel={group.hint}>
-        {group.detail}
-      </Text>
+      {group.mark && <SubjectMark mark={group.mark} />}
+      <View style={styles.words}>
+        <Text kind="label" lines={1} accessibilityRole="header">
+          {group.title}
+        </Text>
+        <Text kind="small" lines={1} accessibilityLabel={group.hint}>
+          {group.detail}
+        </Text>
+      </View>
     </View>
   );
 }
 
 const useStyles = themed((c) => ({
   line: { borderTopColor: c.line, borderTopWidth: 1 },
-  heading: { paddingTop: 5, paddingBottom: 6 },
+  heading: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingTop: 5,
+    paddingBottom: 6,
+  },
+  words: { flex: 1, minWidth: 0 },
   next: { paddingTop: 6, borderTopWidth: 1, borderTopColor: c.line },
 }));

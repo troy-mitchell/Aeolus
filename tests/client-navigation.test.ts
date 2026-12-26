@@ -408,7 +408,10 @@ test("the header and the menu describe the open conversation", () => {
     ["configure", "rotate", "history"],
     without("history"),
   ]);
-  const { title, detail, hint } = web.menu(state, "chat", "two")[0];
+  state.subjects[1].appearance = { icon: "chip", color: "grape" };
+  const { title, detail, hint, mark } = web.menu(state, "chat", "two")[0];
+  assert.deepEqual(mark, state.subjects[1].appearance);
+  assert.equal(web.menu(state, "chat", "main")[0].mark, undefined);
   assert.deepEqual(
     [title, detail, hint],
     ["Project two", "two · Claude", "/work/two · Claude"],

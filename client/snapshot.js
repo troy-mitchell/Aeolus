@@ -23,6 +23,8 @@
  * @property {string} id
  * @property {string} title
  * @property {string} [cwd]
+ * @property {string} [titleIcon]
+ * @property {{ icon?: string, color?: string }} [appearance]
  * @property {number} at When it was archived.
  * @property {string} [reason] "age" or "user", or missing for one that was hidden before the archive.
  * @property {number} lastActivity Zero if no record has a time.

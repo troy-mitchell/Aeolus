@@ -4,7 +4,8 @@ import { details, ended } from "../../../client/archive.js";
 import { deletable } from "../../../client/deletion.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
-import { Button, Sheet, Text, themed } from "../ui";
+import { Button, Icon, radius, Sheet, Text, themed } from "../ui";
+import { ConversationTarget } from "./Origin";
 
 /** What is known of an archived conversation, and the ways back and out. */
 export function ArchivedConversation(props: {
@@ -65,17 +66,29 @@ export function ArchivedConversation(props: {
         </>
       }
     >
-      <View>
-        <Text style={styles.name}>{view.title}</Text>
-        <Text kind="small" selectable>
-          {view.directory}
-        </Text>
-      </View>
+      <ConversationTarget
+        mark={view.mark}
+        title={view.title}
+        directory={view.directory}
+      />
       <View testID="archive-facts" style={styles.facts}>
         {view.facts.map(({ key, text }) => (
-          <Text key={key} tone="body">
-            {text}
-          </Text>
+          <View key={key} style={styles.fact}>
+            <Icon
+              name={
+                key === "activity"
+                  ? "clock"
+                  : key === "reason"
+                    ? "archive"
+                    : "inbox"
+              }
+              tone="mid"
+              size={17}
+            />
+            <Text tone="body" style={styles.detail}>
+              {text}
+            </Text>
+          </View>
         ))}
       </View>
       <Text kind="small">{view.note}</Text>
@@ -83,7 +96,13 @@ export function ArchivedConversation(props: {
   );
 }
 
-const useStyles = themed(() => ({
-  name: { fontWeight: "600" },
-  facts: { gap: 4 },
+const useStyles = themed((c) => ({
+  facts: {
+    gap: 12,
+    backgroundColor: c.paper,
+    borderRadius: radius.card,
+    padding: 16,
+  },
+  fact: { flexDirection: "row", alignItems: "center", gap: 10 },
+  detail: { flex: 1 },
 }));

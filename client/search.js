@@ -117,7 +117,7 @@ export function search(state, query, scope = "all") {
   const project = (s, kind = "project") => ({
     key: (kind === "project" ? "subject-" : "archived-") + s.id,
     kind,
-    ...(kind === "project" && { mark: identity(s) }),
+    mark: identity(s),
     title: excerpt(s.title, text, 12),
     text: excerpt(matches(s.cwd) && wanted ? s.cwd : tail(s.cwd), text, 20),
     open: { id: s.id },
@@ -152,11 +152,10 @@ export function search(state, query, scope = "all") {
       ? []
       : latest(state.entries, 60, (e) => matches(e.text));
   const subjects = new Map(state.subjects.map((s) => [s.id, s]));
-  const old = scope === "messages" ? [] : latest(
-    archived(state),
-    30,
-    (s) => matches(s.title) || matches(s.cwd),
-  );
+  const old =
+    scope === "messages"
+      ? []
+      : latest(archived(state), 30, (s) => matches(s.title) || matches(s.cwd));
   const groups = [
     ...group(
       "projects",

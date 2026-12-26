@@ -399,6 +399,7 @@ snapshots list all hidden conversations in `archived`, oldest first:
 | Field | Meaning |
 | --- | --- |
 | `id`, `title`, `cwd` | The conversation. It is missing in `subjects`, and its runs, entries and inbox items are missing too. |
+| `titleIcon`, `appearance` | Optional display names, filtered as for a visible subject. Older snapshots may omit both. |
 | `at` | When it was hidden, in Unix milliseconds |
 | `reason` | `age` for the daily limit, `user` for a request. Missing for a conversation that was hidden before the archive existed. |
 | `lastActivity` | Its last message or run, its creation or its last restore. `0` when nothing recorded a time. |

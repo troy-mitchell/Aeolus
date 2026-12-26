@@ -146,6 +146,11 @@ behind the activity ring and keep the status in words next to the agent.
 A completed run takes one line. Changing tools, elapsed time or preview
 content must leave the reader's selection in place.
 
+Use the same project mark in the archive, search and confirmation sheets.
+Show the full destination name and directory before restoring or deleting.
+Group the items that stay separately from the items that will be deleted.
+Keep the confirmation action outside the scrollable content.
+
 ## Usage
 
 Put the role bars in a single glass button. Reserve the slots for the

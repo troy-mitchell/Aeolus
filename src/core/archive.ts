@@ -1,6 +1,7 @@
 // Archived conversations. The mark hides a conversation like a detached one
 // and says why. An older daemon hides both and restores them without clearing
 // the mark, so it only counts together with `detached`.
+import { isSubjectIcon, visibleAppearance } from "./appearance.ts";
 import { id } from "./config.ts";
 import type { Store, Subject } from "./db.ts";
 import { invalidate, type Notice } from "./inbox.ts";
@@ -87,9 +88,12 @@ export function archivedSubjects(
   return subjects
     .map((s) => {
       const { at, lastActivity } = known.get(s.id)!;
+      const appearance = visibleAppearance(s.appearance);
       return {
         id: s.id,
         title: s.title,
+        ...(isSubjectIcon(s.titleIcon) && { titleIcon: s.titleIcon }),
+        ...(appearance && { appearance }),
         cwd: s.cwd,
         at,
         reason: s.archived?.reason,

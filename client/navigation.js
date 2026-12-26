@@ -101,7 +101,7 @@ import { date, divider, number, stamp, tr } from "./text.js";
  * A row of the menu. One with a request asks its question first. `danger`
  * marks what destroys something.
  * @typedef {{ key: string, label: string, icon: string, danger?: boolean, request?: import("./compose.js").Request }} MenuRow
- * @typedef {{ key: string, title?: string, detail?: string, hint?: string, rows: MenuRow[] }} MenuGroup
+ * @typedef {{ key: string, title?: string, detail?: string, hint?: string, mark?: import("./appearance.js").Identity, rows: MenuRow[] }} MenuGroup
  */
 
 /** @param {(string | false | null | undefined)[]} parts */
@@ -316,6 +316,7 @@ export function sidebar(state, page, id, now = Date.now()) {
   const sessions = (runs) => runs.map((run) => session(run.subject, { run }));
   const resting = [...archived(state)].reverse().map((s) => ({
     key: "archived-" + s.id,
+    mark: identity(s),
     title: s.title,
     label: join(tr("Archived"), s.title),
     hint: s.cwd,
@@ -459,6 +460,7 @@ export function menu(state, page, id) {
   return [
     {
       key: "conversation",
+      mark: identity(subject),
       title: subject.title,
       detail: join(folder(cwd), agentName(adapter), model),
       hint: join(cwd, agentName(adapter), model),
@@ -516,7 +518,10 @@ export function history(
     const run = state.runs[i];
     if (here && run.subject !== id) continue;
     const subject = subjects.get(run.subject);
-    const name = join(subject?.title ?? title(state, run.subject), run.member?.name);
+    const name = join(
+      subject?.title ?? title(state, run.subject),
+      run.member?.name,
+    );
     if (
       wanted &&
       ![name, agentName(run.architect), run.executor, run.text].some((s) =>

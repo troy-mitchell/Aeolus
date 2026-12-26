@@ -627,6 +627,7 @@ async function scenario(options) {
     [await red(item("delete")), await red(item("restore"))],
     [true, false],
   );
+  await item("conversation-target").getByText(title, { exact: true }).waitFor();
   await capture("sheet");
   await closed(d);
   await look(d, "hidden");
@@ -743,7 +744,10 @@ async function scenario(options) {
   await item("action-archive").click();
   await d.shows(tr("Offline. Nothing was changed."));
   back();
-  await d.shows("offline-cache");
+  const status = phone ? "offline-cache" : tr("Connected");
+  await item("status")
+    .and(page.getByText(status, { exact: true }))
+    .waitFor();
   assert.deepEqual(d.sent(), []);
   await d.visit(busy, "Import");
   await item("more").click();
