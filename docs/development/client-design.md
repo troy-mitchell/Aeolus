@@ -214,6 +214,11 @@ keep Activity alongside Inbox and Settings. Only an open project narrows
 Activity to that conversation. Always leave a visible connection indicator
 when the user hides the panel.
 
+Keep a drawer attached to its edge when the window grows wide enough
+to dock it. A previous swipe or closing animation must not move it out of
+reach. When space narrows again, leave the drawer closed. Keep the
+conversation at the same reading position through both changes.
+
 Keep Write round regardless of the length of the current title. A hint
 uses the same height limit as the field. Verify this both before and
 after focus. Let the editor grow with the text up to its line limit,

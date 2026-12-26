@@ -140,10 +140,10 @@ export function Panels(props: {
       ? props.open
       : undefined;
   // From 0, closed, to 1, open.
-  const at = useRef({
-    left: new Animated.Value(0),
-    right: new Animated.Value(0),
-  }).current;
+  const [at] = useState(() => ({
+    left: new Animated.Value(panels.left.shown ? 1 : 0),
+    right: new Animated.Value(panels.right.shown ? 1 : 0),
+  }));
   // Keep a panel drawn while it moves. One that closes must stay from the
   // start, or it would take the focus along before the content can have it.
   const [moving, setMoving] = useState<Side>();
@@ -157,8 +157,11 @@ export function Panels(props: {
   }>();
   const differs = (side: Side) =>
     seen.panels[side].shown !== panels[side].shown;
-  if (seen.drawer !== drawer || sides.some(differs)) {
+  const resized = (side: Side) =>
+    seen.panels[side].docked !== panels[side].docked;
+  if (seen.drawer !== drawer || sides.some(differs) || sides.some(resized)) {
     setSeen({ drawer, panels });
+    if (moving && resized(moving)) setMoving(undefined);
     const before = seen.drawer;
     if (before && before !== drawer && !panels[before].docked)
       setMoving(before);
@@ -180,8 +183,7 @@ export function Panels(props: {
     const { side, shown, midway } = turned;
     if (!midway) at[side].setValue(shown ? 0 : 1);
     move(at[side], shown ? 1 : 0, "enter", () => {
-      setMoving(undefined);
-      at[side].setValue(0);
+      if (latest.current.moving === side) setMoving(undefined);
     });
   }, [turned]);
   // A drawer that a finger lets go of already moves.
@@ -197,11 +199,22 @@ export function Panels(props: {
   };
   const latest = useRef({ props, panels, window, drawer, moving, settle });
   latest.current = { props, panels, window, drawer, moving, settle };
+  // Keep one position for the drawer and the dock. Replacing a native
+  // animation with a static zero can leave the closed drawer off screen
+  // after rotation. Stop just that side's motion before the new frame.
+  const layout = useRef(panels);
+  useLayoutEffect(() => {
+    for (const side of sides)
+      if (layout.current[side].docked !== panels[side].docked)
+        at[side].setValue(panels[side].shown || drawer === side ? 1 : 0);
+    layout.current = panels;
+  }, [panels.left.docked, panels.right.docked]);
   const last = useRef(drawer);
   useEffect(() => {
     const before = last.current;
     last.current = drawer;
-    if (before && before !== drawer) settle(before, false);
+    if (before && before !== drawer && !panels[before].docked)
+      settle(before, false);
     if (drawer) {
       Keyboard.dismiss();
       settle(drawer, true);
@@ -223,6 +236,10 @@ export function Panels(props: {
     };
     function end(dx: number, vx: number) {
       if (!side) return;
+      if (latest.current.panels[side].docked) {
+        side = undefined;
+        return;
+      }
       const { props, drawer, settle } = latest.current;
       const speed = side === "left" ? vx : -vx;
       const open = Math.abs(speed) > 0.35 ? speed > 0 : position(dx) > 0.5;
@@ -253,7 +270,10 @@ export function Panels(props: {
         return true;
       },
       onPanResponderGrant: () => setMoving(side),
-      onPanResponderMove: (_, { dx }) => at[side!].setValue(position(dx)),
+      onPanResponderMove: (_, { dx }) => {
+        if (side && !latest.current.panels[side].docked)
+          at[side].setValue(position(dx));
+      },
       onPanResponderRelease: (_, { dx, vx }) => end(dx, vx),
       onPanResponderTerminate: () => end(0, 0),
     });
@@ -321,13 +341,10 @@ export function Panels(props: {
                 {
                   transform: [
                     {
-                      translateX:
-                        docked && moving !== side
-                          ? 0
-                          : at[side].interpolate({
-                              inputRange: [0, 1],
-                              outputRange: [hidden, 0],
-                            }),
+                      translateX: at[side].interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [hidden, 0],
+                      }),
                     },
                   ],
                 },

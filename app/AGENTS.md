@@ -165,6 +165,9 @@ Import them from `src/ui`. The comments there describe the properties.
   Reserve its space. A layout or scope change must never trigger a refresh.
 - `PanelButton` opens and closes a side panel, as a drawer or beside the
   content. `usePanels()` tells which of the two it is and whether it is shown.
+  Keep one position for a drawer and its docked panel. When the width
+  crosses a docking threshold, check the controls on the panel itself.
+  A reader with the right margins can still have a blank space beside it.
 - `shortcut` on an `IconButton`, a `CompactButton` or a `PanelButton` is the key
   that does the same. Only the tip shows it. Take it from `useHint()`.
 - An `IconButton` with `keepsFocus` leaves the focus in a field, for a press

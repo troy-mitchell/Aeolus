@@ -462,6 +462,10 @@ const cases = {
       );
       return Number(found?.text.match(/^Paragraph (\d+)/)?.[1]);
     };
+    const landscape = Math.max(
+      ...shell("wm", "size").match(/\d+/g).map(Number),
+    );
+    const docks = landscape / density >= 800;
     const rotate = async (rotation) => {
       const before = seen((n) => n.id === "entries");
       setting("system", "user_rotation", rotation);
@@ -470,6 +474,30 @@ const cases = {
         return now && Math.abs(now.x - before.x) > 100;
       });
       await wait(1500);
+      // The reading column can resize correctly even when the native
+      // drawer is still translated off screen. Check its controls too.
+      if (rotation && docks) {
+        await until("Projects is beside the reader", () => {
+          const list = nodes();
+          const panel = list.find((n) => n.id === "panel-left");
+          const button = list.find((n) => n.id === "new-project");
+          const reader = list.find((n) => n.id === "entries");
+          return (
+            panel &&
+            button &&
+            reader &&
+            panel.left === 0 &&
+            panel.right <= reader.left &&
+            button.enabled &&
+            button.left >= 0 &&
+            button.right <= panel.right &&
+            button.right > button.left &&
+            button.bottom > button.top
+          );
+        });
+      } else {
+        await gone("project drawer", (n) => n.id === "panel-left");
+      }
     };
     setting("system", "accelerometer_rotation", 0);
     setting("system", "user_rotation", 0);
@@ -478,6 +506,13 @@ const cases = {
       await toEnd();
       for (const rotation of [1, 0]) {
         await rotate(rotation);
+        if (rotation && docks) {
+          await tap("new-project");
+          await byId("create");
+          back();
+          await gone("project form", (n) => n.id === "create");
+          ok("the docked project list accepts a press after rotation");
+        }
         await atEnd();
         await byText(name(179));
       }

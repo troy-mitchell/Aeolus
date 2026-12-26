@@ -622,7 +622,10 @@ Tailscale connection.
 `app/tests/conversation-emulator.mjs` takes the same arguments. It repeats
 the conversation scenario with the native scroll view, the keyboard, the back
 action, larger text and the dark mode. It returns to a line after the process
-has ended and stays at it when the phone turns. The `swiping` case opens the
+has ended and stays at it when the phone turns. On a phone at least 800
+points wide in landscape, `turning` also presses a control in the docked
+project list. The browser's `docking` case crosses both panel thresholds
+with open and closed drawers. The `swiping` case opens the
 projects from the edge, also above a table. The `writing` case opens Write,
 reopens a draft beside Send and follows one numbered line as the keyboard
 opens and closes. The `sending` case holds a message back and requires an

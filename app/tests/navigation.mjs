@@ -900,6 +900,53 @@ const cases = {
     ok("the drawer closes, then the next place appears");
   },
 
+  async docking() {
+    const ui = await client("docking", { motion: true });
+    const { page, item } = ui;
+    const fit = async (width) => {
+      await page.setViewportSize({ width, height: width < 800 ? 844 : 390 });
+      for (const [side, dock] of [
+        ["left", 800],
+        ["right", 1110],
+      ]) {
+        const panel = item("panel-" + side);
+        if (width < dock) {
+          await panel.waitFor({ state: "hidden" });
+          continue;
+        }
+        await panel.waitFor();
+        await shown(page);
+        const box = await panel.boundingBox();
+        assert(box && box.width > 0 && box.height > 0);
+        assert(
+          Math.abs(side === "left" ? box.x : box.x + box.width - width) < 1,
+          side + " stays on screen",
+        );
+        const control = side === "left" ? "new-project" : "hide-activity";
+        await panel.getByTestId(control).click({ trial: true });
+      }
+    };
+    // First let the closed drawer take its place. Repeat with it open,
+    // then check both edges of the layout with two permanent panels.
+    await ui.drawer();
+    await page.keyboard.press("Escape");
+    await item("panel-left").waitFor({ state: "hidden" });
+    await fit(800);
+    await fit(799);
+    await ui.drawer();
+    await fit(844);
+    await fit(1109);
+    await item("activity").click();
+    await item("panel-right").waitFor();
+    await fit(1110);
+    await fit(390);
+    await fit(1360);
+    await ui.close();
+    ok(
+      "open and closed drawers dock at the edges and leave when the window narrows",
+    );
+  },
+
   /** What waits for the user shows in every tab, whatever is open there. */
   async waiting() {
     const phone = await client("waiting");
