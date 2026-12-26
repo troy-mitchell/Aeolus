@@ -558,8 +558,23 @@ const cases = {
     for (let i = 0; i < 20 && !seen((n) => n.id === first); i++) await fling();
     await wait(800);
     const { bottom } = await byId(first);
-    press(seen((n) => /Field notes/.test(n.label) && n.bottom <= bottom));
-    await byId("highlight");
+    const source = seen(
+      (n) => /Field notes/.test(n.label) && n.bottom <= bottom,
+    );
+    // The mark stays for four seconds, and reading the screen once can take as
+    // long. Open the entry again if the mark was gone by then.
+    for (let i = 1; ; i++) {
+      press(source);
+      await wait(500);
+      const opened = await until("the entry of the source", () => {
+        const list = floating();
+        return list.some((n) => n.text.startsWith("Request 5: check")) && list;
+      });
+      if (opened.some((n) => n.id === "highlight")) break;
+      assert(i < 4, "The opened entry has no mark");
+      back();
+      await gone("a floating project", (n) => n.id === "float");
+    }
     await enter();
     await byText("Request 5: check");
     capture("opened");
