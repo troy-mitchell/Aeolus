@@ -490,8 +490,13 @@ for (const fresh of [true, false])
         (s) => s.runs[0]?.progress === "commandExecution",
       );
       const panel = api("quota?poll=1");
-      if (!fresh) await until(() => requests() === 1);
-      else assert.equal((await panel).codex.windows[0].usedPercent, 37);
+      if (!fresh) {
+        await until(() => requests() === 1);
+        // Joins the lookup under way. Without its answer the tasks below
+        // would start on this client at once, because nothing speaks against it.
+        const { claude } = await api("quota?architect=claude");
+        assert.equal(claude.state, "exhausted");
+      } else assert.equal((await panel).codex.windows[0].usedPercent, 37);
       assert.equal(requests(), 1);
       const paths = ["next", "parallel"].map((name) => dir + "/" + name);
       for (const path of paths) mkdirSync(path);

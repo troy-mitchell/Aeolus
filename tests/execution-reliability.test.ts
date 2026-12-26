@@ -1,6 +1,6 @@
 // Offline reproductions of a delegated job stopped by elapsed time.
 // See docs/specs/15-execution-supervision.md for the target behavior.
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -73,6 +73,35 @@ const slow = (dir: string) => ({
   args: [dir + "/executor.cjs", dir],
 });
 
+/**
+ * An executor that is stopped by an explicit limit. The limit holds for every
+ * turn, and on a busy machine the architect needs longer to assign the job
+ * than its executor to reach the barrier. So the architect begins without one.
+ */
+async function limitedJob(t: TestContext) {
+  const f = await stalledJob({});
+  t.after(f.close);
+  // The executor command needs the temporary directory, so configure it
+  // after setup. The daemon reads the configuration when it starts.
+  const load = async (timeoutMs?: number) => {
+    writeFileSync(
+      f.dir + "/config/config.json",
+      JSON.stringify({
+        models: fixtureModels,
+        timeoutMs,
+        executors: { slow: slow(f.dir) },
+      }),
+    );
+    await f.restart();
+  };
+  await load();
+  const a = await f.follow("held-stall");
+  await f.until((s) => s.runs[0].progress === "read");
+  await load(2500);
+  writeFileSync(f.dir + "/release-hold", "");
+  return { ...f, a };
+}
+
 function groupGone(pid: number) {
   try {
     process.kill(-pid, 0);
@@ -83,20 +112,7 @@ function groupGone(pid: number) {
 }
 
 test("an explicit execution limit stops a busy executor and preserves its partial work", async (t) => {
-  // The executor command needs the temporary directory, so configure it
-  // after setup and restart once to load it.
-  const f = await stalledJob({});
-  t.after(f.close);
-  writeFileSync(
-    f.dir + "/config/config.json",
-    JSON.stringify({
-      models: fixtureModels,
-      timeoutMs: 2500,
-      executors: { slow: slow(f.dir) },
-    }),
-  );
-  await f.restart();
-  const a = await f.follow("stall");
+  const { a, ...f } = await limitedJob(t);
   const stopped = await f.until(
     (s) => s.runs.find((r: any) => r.parent === a.runId)?.status === "failed",
   );
@@ -122,18 +138,7 @@ test("an explicit execution limit stops a busy executor and preserves its partia
 });
 
 test("an executor stopped by an explicit limit returns its partial work to one architect review", async (t) => {
-  const f = await stalledJob({});
-  t.after(f.close);
-  writeFileSync(
-    f.dir + "/config/config.json",
-    JSON.stringify({
-      models: fixtureModels,
-      timeoutMs: 2500,
-      executors: { slow: slow(f.dir) },
-    }),
-  );
-  await f.restart();
-  const a = await f.follow("stall");
+  const { a, ...f } = await limitedJob(t);
   const done = await f.until((s) => {
     const parent = s.runs.find((r: any) => r.id === a.runId);
     return ["completed", "waiting", "failed"].includes(parent.status);

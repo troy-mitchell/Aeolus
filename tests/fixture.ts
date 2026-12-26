@@ -191,7 +191,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input.startsWith("Review with choices"))result="Review complete.\n\n"+"All checks passed. ".repeat(24).trim()+"\n\n"+JSON.stringify({question:"Which target?\nSelect one.",choices:["Library","Terminal","Worker"],custom:true})
  if(input.startsWith("Offer a decision in "))result=JSON.stringify({question:"Enable tracing?",choices:["Yes","No"],custom:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
- let requestTask,held=/^hold( |$)/.test(input)||input==="held-develop"
+ let requestTask,held=/^(hold( |$)|held-)/.test(input)
  if (input.startsWith("fixture-graph ")) requestTask=JSON.parse(input.slice(14))
  if(input.includes("Your proposed assignment was not started")&&fs.existsSync(process.env.HOME+"/redelegate"))requestTask={category:"code",task:"held-develop fixture"}
  if(input.includes("Review only job ") && input.includes("fixture-approved")){
@@ -221,7 +221,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
    requestTask=fs.existsSync(graph)?JSON.parse(fs.readFileSync(graph,"utf8")):{category:"code",task:"finish remaining change"}
  }
  if(input.includes("revised scope reassign")&&input.includes("interrupted before it reported"))requestTask={category:"code",task:"replacement work"}
- if(["windowReview","develop","repeat","missing","bad","stall","held-develop"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input+" fixture"}
+ if(["windowReview","develop","repeat","missing","bad","stall","held-develop","held-stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input+" fixture"}
  if(input==="wait8h")requestTask={category:"code",task:input+" fixture",checkAfter:"8h"}
  if(input==="bad-loop"||input==="bad-resume")requestTask={category:"code",task:input}
  if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-resume"')&&input.includes('"resumable":true'))requestTask={category:"code",task:"finish the remaining work",resume:true}

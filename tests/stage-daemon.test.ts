@@ -140,6 +140,9 @@ async function fixture(
     }
     res.end("data: [DONE]\n\n");
   });
+  // The console calls it from this process. After work without a pause of five
+  // seconds the server would close the connection that the next request takes.
+  http.keepAliveTimeout = 0;
   await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
   const addr = http.address();
   assert(addr && typeof addr !== "string");

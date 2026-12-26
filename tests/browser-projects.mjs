@@ -199,10 +199,11 @@ async function workers(browser, f, listen, width) {
     await page.keyboard.press("Escape");
     await closed();
   };
+  // The page pauses for up to ten seconds between two attempts.
   const online = () =>
     item("status")
       .filter({ hasNotText: /Offline|离线/ })
-      .waitFor();
+      .waitFor({ timeout: 15000 });
   const entries = item("entries");
   const draft = item("draft");
   /** The sidebar, also on a phone, where it is open for the check only. */
@@ -232,6 +233,8 @@ async function workers(browser, f, listen, width) {
   await item("project-text").fill("select");
   await item("create").click();
   await enter(page, "Reader " + width);
+  // The client has to start first, which is no matter of the page.
+  await f.until((s) => s.runs.at(-1)?.status === "waiting");
   await item("action-answer").waitFor();
   // Keep a draft bound to the question another client may resolve.
   await draft.fill("answer draft");
