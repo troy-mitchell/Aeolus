@@ -66,7 +66,9 @@ drafts when setup is incomplete.
 2. Run the owning suite and both ends of any changed interface.
    For shared TypeScript changes run `pnpm typecheck` and `pnpm test`.
    For coverage use `pnpm test:coverage`, which runs the same test selection
-   with instrumentation. Check the included paths and inspect uncovered branches.
+   with instrumentation. It leaves out the coverage of a process that was
+   killed while writing it. Check the included paths and inspect uncovered
+   branches.
 3. For Rust run the formatting, Clippy and test commands in the terminal
    reference. Rebuild the debug binary before Python scripts. For a protocol
    change check both the client and the daemon on disconnect and reconnect.

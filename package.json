@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "build:web": "scripts/build-web.sh",
     "probe": "node probes/cli.ts",
-    "test:coverage": "node --test --test-concurrency=3 --experimental-test-coverage --test-coverage-include='src/**/*.ts' tests/*.test.ts"
+    "test:coverage": "node --test --test-concurrency=3 --experimental-test-coverage --test-coverage-include='src/**/*.ts' --import ./tests/coverage.ts tests/*.test.ts"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.10.0",
