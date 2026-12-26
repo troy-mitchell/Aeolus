@@ -15,6 +15,10 @@ import { store } from "./store";
 
 export const nativeDriver = true;
 
+// Android clips a scroll view and its touch area to the layout of its
+// ancestors, even if a transform has moved it outside those bounds.
+export const sheetFrame = (_initial: number, room: number) => room;
+
 /** Native lists report their position through scroll events. */
 export const scrollOffset = (_list: ScrollViewInstance): number | undefined =>
   undefined;

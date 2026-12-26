@@ -427,6 +427,7 @@ Run the command on the computer. **Refresh** requests a new check. If it
 fails, the last results keep their timestamp and show a warning. An older
 daemon has no such tab.
 
-**About** shows the version of the daemon, not of the app. It opens the
-matching source and the license. **Third-party licenses** lists the icons
-and the bundled fonts.
+**About** shows the daemon version and links to the matching source.
+**Open source license** reads the license from that daemon. Scroll through
+the text and long-press to select it. **Third-party licenses**
+lists the icons and the bundled fonts.

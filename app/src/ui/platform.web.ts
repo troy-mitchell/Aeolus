@@ -23,6 +23,10 @@ import { store } from "./store";
 
 export const nativeDriver = false;
 
+// Keep the dialog at its initial size while the body moves above it.
+export const sheetFrame = (initial: number, room: number) =>
+  Math.min(initial, room);
+
 /** The browser may still have the scroll event queued when a view leaves. */
 export const scrollOffset = (list: ScrollViewInstance): number | undefined =>
   (list.getScrollableNode() as unknown as HTMLElement | null)?.scrollTop;

@@ -12,3 +12,25 @@ export function typeText(shell, text) {
     }
   }
 }
+
+// UI Automator can put single quotes around an attribute that contains
+// double quotes, including long selectable text. Unescape only once.
+export function screenNodes(xml) {
+  const entities = {
+    "&amp;": "&",
+    "&lt;": "<",
+    "&gt;": ">",
+    "&quot;": '"',
+    "&apos;": "'",
+    "&#10;": "\n",
+  };
+  const decode = (value) =>
+    value.replace(/&(?:amp|lt|gt|quot|apos|#10);/g, (key) => entities[key]);
+  return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, source]) =>
+    Object.fromEntries(
+      [...source.matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)')/g)].map(
+        ([, key, double, single]) => [key, decode(double ?? single)],
+      ),
+    ),
+  );
+}

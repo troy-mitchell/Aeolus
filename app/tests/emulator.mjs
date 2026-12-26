@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
-import { typeText } from "./android-input.mjs";
+import { screenNodes, typeText } from "./android-input.mjs";
 
 const id = "io.github.troymitchell.aeolus";
 const [apk, screenshots] = process.argv.slice(2);
@@ -31,10 +31,7 @@ async function nodes(...options) {
     const args = ["exec-out", "uiautomator", "dump", ...options, "/dev/tty"];
     xml = (await run("adb", args, { maxBuffer: 64 << 20 })).stdout;
   } catch {}
-  return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, source]) => {
-    const node = Object.fromEntries(
-      [...source.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]),
-    );
+  return screenNodes(xml).map((node) => {
     const [x1, y1, x2, y2] = (node.bounds ?? "").match(/\d+/g).map(Number);
     return { ...node, x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, height: y2 - y1 };
   });

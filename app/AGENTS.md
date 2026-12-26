@@ -205,6 +205,10 @@ Android differs from a browser where no scenario in Chromium shows it:
   another `focus()` does nothing. Call `Keyboard.dismiss()` first.
 - A row that wraps, with rows inside that grow, takes the height of a line for
   each of them. Measure the parts and choose the lines, as `Segments` does.
+- A sheet can open with a spinner and then fill the screen. Keep the
+  scroll view inside its native frame while it moves. Check the text and
+  the touch area after loading. The accessibility tree alone can contain
+  the whole document even when the sheet shows only the first lines.
 
 ## Session
 

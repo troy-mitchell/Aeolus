@@ -630,7 +630,9 @@ software keyboard, lets a draft grow above it and closes the project with
 the back action and a swipe. The `appearance` case checks the native radio
 groups, dismisses a preview, saves both choices, reopens the sheet and
 restores automatic choices. It compares the visible choices with the
-daemon's record and counts writes. The `liveReading` case
+daemon's record and counts writes. The `license` case opens About, checks
+the start of the served license and scrolls to its last paragraph. Inspect
+both screenshots. The `liveReading` case
 in both conversation scripts holds a native client open after its public reply.
 Check one acknowledgement before exit and the same read entry afterwards.
 The browser case also checks a folded turn and a second connected reader.

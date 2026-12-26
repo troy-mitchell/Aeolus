@@ -36,6 +36,10 @@ from the server. Keep the warning visible if a revocation is unconfirmed.
 Group readiness checks by role and separate blocking findings from optional
 tools. Timestamp a successful read and identify stale results on failure.
 Keep the actual daemon version, source and license texts available in About.
+Keep the full text selectable. A sheet that replaces a spinner with a
+document needs the same reading and touch area as one that opens with
+the document already loaded. On Android, keep the whole moving body
+inside its frame, even when the keyboard changes the space available.
 
 ## Layers
 

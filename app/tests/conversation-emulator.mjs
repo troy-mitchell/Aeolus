@@ -13,7 +13,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
-import { typeText } from "./android-input.mjs";
+import { screenNodes, typeText } from "./android-input.mjs";
 import {
   database,
   liveReply,
@@ -46,14 +46,11 @@ function nodes(...options) {
   try {
     xml = adb("exec-out", "uiautomator", "dump", ...options, "/dev/tty");
   } catch {}
-  return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, source]) => {
-    const node = Object.fromEntries(
-      [...source.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]),
-    );
+  return screenNodes(xml).map((node) => {
     const [left, top, right, bottom] = node.bounds.match(/\d+/g).map(Number);
     return {
       id: node["resource-id"],
-      text: node.text.replaceAll("&#10;", "\n"),
+      text: node.text,
       label: node["content-desc"],
       focused: node.focused === "true",
       checked: node.checked === "true",
@@ -1136,6 +1133,60 @@ const cases = {
     back();
     await gone("settings", (n) => n.id === "appearance");
     ok("a conversation icon and color preview, save and return to automatic");
+  },
+
+  async license() {
+    await drawer();
+    await tap("settings-link");
+    await tap("tab-about");
+    await tap("license");
+    const words = (text) => text.trim().replace(/\s+/g, " ");
+    const file = words(readFileSync("LICENSE", "utf8"));
+    const first = await byId("license-text");
+    assert(words(first.text) === file, "the license text matches the file");
+    const height = Number(shell("wm", "size").match(/x(\d+)/)[1]);
+    assert(
+      first.bottom - first.top > height / 2,
+      "the sheet grew beyond the spinner",
+    );
+    capture("license-start");
+
+    // The tree has the whole file at every position. Its visible bounds
+    // stop at the scroll view's edge until the bottom padding comes into
+    // view below the final paragraph. The top stays under the heading.
+    const inset = Math.round(24 * density);
+    await until(
+      "end of the license",
+      async () => {
+        for (let i = 0; i < 3; i++) {
+          shell(
+            "input",
+            "swipe",
+            first.x,
+            first.bottom - inset,
+            first.x,
+            first.top + inset,
+            90,
+          );
+          await wait(650);
+        }
+        await wait(1200);
+        return seen(
+          (n) =>
+            n.id === first.id &&
+            Math.abs(n.top - first.top) <= density &&
+            n.bottom > first.y &&
+            n.bottom < first.bottom - 8 * density,
+        );
+      },
+      120,
+    );
+    capture("license-end");
+    back();
+    await gone("license", (n) => n.id === "close");
+    await tap("back");
+    await byId("draft");
+    ok("the first and last paragraphs of the license are reachable");
   },
 };
 

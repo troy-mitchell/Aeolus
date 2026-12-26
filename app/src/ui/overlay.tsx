@@ -35,6 +35,7 @@ import { move } from "./motion";
 import {
   dialog,
   rowKeys,
+  sheetFrame,
   touched,
   useSolidControls,
   useSurface,
@@ -352,10 +353,9 @@ function useMenuPlace(wanted: boolean, layer: RefObject<ViewInstance | null>) {
 }
 
 /**
- * On a phone the sheet hangs from a frame that keeps the height it opened
- * with. When its content needs another height, the sheet moves to it and
- * covers what is not there yet. The frame ends with the window, so the
- * keyboard moves the sheet in the same moment.
+ * Anchor the frame to the bottom of the window. Animate the body inside
+ * it when content changes. A native sheet needs room to grow from the
+ * start, including when the first measurement is just a spinner.
  */
 const LayerView = memo(function LayerView(props: {
   layer: Layer;
@@ -440,7 +440,7 @@ const LayerView = memo(function LayerView(props: {
   const scrolls = fixed || needed > room + 1;
   if (ready && !opened.current) opened.current = height;
   const frame =
-    drawer && !fixed && opened.current && Math.min(opened.current, room);
+    drawer && !fixed && opened.current && sheetFrame(opened.current, room);
   const grown = frame ? frame - height : 0;
 
   // Distance from the open position, and of a sheet from its first height. One
@@ -480,6 +480,9 @@ const LayerView = memo(function LayerView(props: {
     if (!layer.yielded) move(y, range, menu ? "appear" : "close", done);
     else void layer.yielded.then(() => move(fade, 0, "appear", done));
   }, [leaving]);
+  // On first layout and when the keyboard resizes the frame, align the
+  // body with its footer at once. Animate content changes in between.
+  useLayoutEffect(() => lift.setValue(grown), [frame]);
   useEffect(() => move(lift, grown, "settle"), [lift, grown]);
 
   const pan = useMemo(() => {

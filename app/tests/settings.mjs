@@ -551,7 +551,12 @@ async function settings(served, listen, token, f, names) {
   ]) {
     await item(id).click();
     await item("license-text").waitFor();
-    assert((await item("license-text").innerText()).includes(start));
+    const shown = await item("license-text").innerText();
+    assert(shown.includes(start));
+    if (id === "license") {
+      const words = (value) => value.trim().replace(/\s+/g, " ");
+      assert.equal(words(shown), words(readFileSync("LICENSE", "utf8")));
+    }
     await s.capture(id);
     await item("close").click();
     await s.gone(item("close"));
