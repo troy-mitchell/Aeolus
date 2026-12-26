@@ -191,9 +191,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input.startsWith("Review with choices"))result="Review complete.\n\n"+"All checks passed. ".repeat(24).trim()+"\n\n"+JSON.stringify({question:"Which target?\nSelect one.",choices:["Library","Terminal","Worker"],custom:true})
  if(input.startsWith("Offer a decision in "))result=JSON.stringify({question:"Enable tracing?",choices:["Yes","No"],custom:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
- let requestTask,slow=input==="slow"||input==="slow-develop"
+ let requestTask,held=/^hold( |$)/.test(input)||input==="held-develop"
  if (input.startsWith("fixture-graph ")) requestTask=JSON.parse(input.slice(14))
- if(input.includes("Your proposed assignment was not started")&&fs.existsSync(process.env.HOME+"/redelegate"))requestTask={category:"code",task:"slow-develop fixture"}
+ if(input.includes("Your proposed assignment was not started")&&fs.existsSync(process.env.HOME+"/redelegate"))requestTask={category:"code",task:"held-develop fixture"}
  if(input.includes("Review only job ") && input.includes("fixture-approved")){
    const spec=JSON.parse(JSON.parse(process.argv[process.argv.indexOf("--mcp-config")+1]).mcpServers.aeolus.args.at(-1));
    if(spec.batch?.review && input.includes("Isolated job ")){
@@ -207,11 +207,11 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
    if(spec.batch?.review)requestTask={review:{job:spec.batch.review,decision:withdrawn?"reject":"accept",evidence:"Fixture reviewed"},jobs:[]}
    if(withdrawn && spec.batch?.withdrawn && fs.existsSync(process.env.HOME+"/manual-review"))
      requestTask.review.completedByArchitect=true
-   // Stage new work in one review, once, then reply slowly.
+   // Stage new work in one review, once, then reply when released.
    const extra=process.env.HOME+"/review-extra"
    if(spec.batch?.review&&!withdrawn&&fs.existsSync(extra)){
     fs.rmSync(extra)
-    slow=true
+    held=true
     requestTask.jobs=[{name:"extra",category:"code",task:"Implement fixture-approved extra"}]
    }
  }
@@ -221,7 +221,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
    requestTask=fs.existsSync(graph)?JSON.parse(fs.readFileSync(graph,"utf8")):{category:"code",task:"finish remaining change"}
  }
  if(input.includes("revised scope reassign")&&input.includes("interrupted before it reported"))requestTask={category:"code",task:"replacement work"}
- if(["windowReview","develop","repeat","missing","bad","stall","slow-develop"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input+" fixture"}
+ if(["windowReview","develop","repeat","missing","bad","stall","held-develop"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input+" fixture"}
  if(input==="wait8h")requestTask={category:"code",task:input+" fixture",checkAfter:"8h"}
  if(input==="bad-loop"||input==="bad-resume")requestTask={category:"code",task:input}
  if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-resume"')&&input.includes('"resumable":true'))requestTask={category:"code",task:"finish the remaining work",resume:true}
@@ -251,7 +251,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
   const end=Date.now()+600000
   return setInterval(()=>{if(Date.now()>end||!fs.existsSync(process.env.HOME))process.exit(1)},500)
  }
- setTimeout(()=>{
+ const finish=()=>{
  log({type:"result",uuid,result,user_message_uuids:[uuid],usage:{output_tokens:5}})
  state("completed")
  if(input==="fixture-live-reply"){
@@ -260,7 +260,18 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
     if(released(process.env.HOME+"/settle-preview"))clearInterval(gate)
    },50)
  }
- }, slow?1500:30)
+ }
+ // Works until the test releases it, so that the test decides what arrives
+ // before the end.
+ if(held){
+  const gate=setInterval(()=>{
+   if(!released(process.env.HOME+"/release-hold"))return
+   clearInterval(gate)
+   finish()
+  },20)
+  return
+ }
+ setTimeout(finish, 30)
 })
 `;
 // Tests that exercise only project work still need a configured console.

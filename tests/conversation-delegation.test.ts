@@ -597,11 +597,11 @@ test("a running serial job finishes after the switch and its review has no assig
   assert.equal(readFileSync(f.cwd + "/jobs", "utf8"), "a:develop fixture\n");
 });
 
-// Starts slow-develop, which stages through MCP at once and replies 1.5
-// seconds later, and turns the switch off after the proposal is staged.
+// Starts held-develop, which stages through MCP at once and replies when it is
+// released, and turns the switch off after the proposal is staged.
 async function stagedBeforeSwitch(f: Fixture) {
   writeFileSync(f.dir + "/config/delegation.yaml", yaml);
-  const { subjectId, runId } = await f.follow("slow-develop");
+  const { subjectId, runId } = await f.follow("held-develop");
   const s = await f.until((s) => {
     const r = s.runs.find((r: Run) => r.id === runId);
     return r?.attempt && existsSync(outbox(f, r.attempt));
@@ -609,15 +609,16 @@ async function stagedBeforeSwitch(f: Fixture) {
   const first = s.runs.find((r: Run) => r.id === runId).attempt;
   assert.deepEqual(toolOf(calls(f.cwd)[0]).categories, ["code", "tests"]);
   await configure(f, subjectId, "off");
-  return { subjectId, runId, first };
+  // The marker has to reach the attempt that staged the proposal.
+  await f.until(() => existsSync(outbox(f, first) + ".off"));
+  writeFileSync(f.dir + "/release-hold", "");
+  return { subjectId, runId };
 }
 
 test("a proposal staged before the switch continues automatically without starting a job", async (t) => {
   const f = await setup({ executors });
   t.after(f.close);
-  const { subjectId, runId, first } = await stagedBeforeSwitch(f);
-  // The marker reached the attempt, but its proposal was already staged.
-  await f.until(() => existsSync(outbox(f, first) + ".off"));
+  const { subjectId, runId } = await stagedBeforeSwitch(f);
   const done = await f.until(
     (s) => s.runs.find((r: Run) => r.id === runId)?.status === "completed",
   );
@@ -865,7 +866,7 @@ test("a batch review proposal with new jobs while off is corrected to a decision
   const { subjectId, runId } = await f.graph("alpha");
   await f.until(() => f.marks().length === 1);
   f.go("alpha");
-  // The review stages accept plus a new job, then replies 1.5 seconds later.
+  // The review stages accept plus a new job, then replies when released.
   await f.until((s) => {
     const r = s.runs.find((r: Run) => r.id === runId);
     return (
@@ -875,6 +876,7 @@ test("a batch review proposal with new jobs while off is corrected to a decision
     );
   });
   await configure(f, subjectId, "off");
+  writeFileSync(f.dir + "/release-hold", "");
   const done = await f.until(settled(runId));
   const parent = done.runs.find((r: Run) => r.id === runId);
   assert.equal(parent.status, "completed", parent.question);

@@ -179,17 +179,15 @@ test(
     const sent: string[] = [],
       found = new Map<string, any>();
     let done = false,
-      snapshot: any,
-      answers = 0;
+      snapshot: any;
     const reader = (async () => {
       while (!done) {
         const wire = await f.ask(sent.join(), snapshot?.revision);
         const { receipts = {} as Receipts } = wire;
         snapshot = merge(snapshot, wire);
-        answers++;
         for (const [id, receipt] of Object.entries<any>(receipts)) {
           const mine = snapshot.state.entries.filter(
-            (e: any) => e.role === "You" && e.text === "block " + id,
+            (e: any) => e.role === "You" && e.text === "hold " + id,
           );
           assert.equal(mine.length, 1, id + " has no message");
           const [entry] = mine;
@@ -208,16 +206,22 @@ test(
       sent.push(id);
       const res = await f.post(path, {
         requestId: id,
-        text: "block " + id,
+        text: "hold " + id,
         ...body,
       });
       assert.equal(res.status, 202, id);
       return (await res.json()) as any;
     };
+    /** Until the reader has the receipts, or at once with what it found wrong. */
+    const seen = async (count: number) => {
+      while (found.size < count) await Promise.race([reader, wait(20)]);
+    };
     const expected = new Map<string, any>();
     const all = async (id: string, path: string, body?: object) =>
       void expected.set(id, await send(id, path, body));
+    // The reader has a state by then, so the others reach it as changes.
     await all("idle", path);
+    await seen(1);
     const run = (
       await f.until((s) =>
         s.runs.some(
@@ -238,14 +242,13 @@ test(
         all("console-" + i, "mainstage/send"),
       ),
     ]);
-    for (let i = 0; i < 400 && found.size < expected.size; i++) await wait(20);
+    await seen(expected.size);
     done = true;
     await reader;
     assert.deepEqual(
       Object.fromEntries([...found].sort()),
       Object.fromEntries([...expected].sort()),
     );
-    assert(answers > 3, answers + " answers");
 
     // A deletion ends the receipts of the conversation with its messages.
     const doomed = "subjects/" + asking.subjectId;

@@ -19,9 +19,9 @@ test("the optional message marker survives restart independently of language", a
 });
 
 test("native input keeps one run across restart and defers rotation until idle", async (t) => {
-  const { follow, api, until, restart, close, cwd } = await setup();
+  const { dir, follow, api, until, restart, close, cwd } = await setup();
   t.after(close);
-  const a = await follow("slow");
+  const a = await follow("hold");
   const path = "subjects/" + a.subjectId;
   const before = await until((s) => s.runs[0].progress === "read");
   const b = await api(path + "/send", { text: "another" });
@@ -29,6 +29,7 @@ test("native input keeps one run across restart and defers rotation until idle",
   await until((s) => s.inputs[0].status === "completed");
   await api(path + "/rotate", {});
   await restart();
+  writeFileSync(dir + "/release-hold", "");
   const done = await until(
     (s) =>
       s.runs[0].status === "completed" &&
@@ -37,14 +38,14 @@ test("native input keeps one run across restart and defers rotation until idle",
   assert.equal(done.runs.length, 1);
   assert.deepEqual(
     done.inbox.map((i: any) => i.text),
-    ["ok slow"],
+    ["ok hold"],
   );
   assert.deepEqual(
     done.entries.find((e: any) => e.text === "ok another").commandIds,
     [b.inputId],
   );
   assert.deepEqual(
-    done.entries.find((e: any) => e.text === "ok slow").commandIds,
+    done.entries.find((e: any) => e.text === "ok hold").commandIds,
     [done.runs[0].attempt],
   );
   assert.equal(calls(cwd).length, 2);
@@ -66,7 +67,7 @@ test("native input keeps one run across restart and defers rotation until idle",
     packet.records
       .filter((e: any) => e.origin === "user")
       .map((e: any) => e.text),
-    ["slow", "another", "next"],
+    ["hold", "another", "next"],
   );
 });
 test("a stale stop cannot cancel a later attempt of the same run", async (t) => {
@@ -218,7 +219,7 @@ test("SSE replays by cursor and reports native receipt states after a real send"
       q.end();
     });
   assert.match(await stream(-1), /invalid cursor/);
-  const first = await follow("slow");
+  const first = await follow("hold");
   await until((s) => s.runs[0].progress === "read");
   assert.match(await stream(), /run.queued/);
   const message = { requestId: "append-once", text: "second" };
@@ -229,9 +230,12 @@ test("SSE replays by cursor and reports native receipt states after a real send"
     api(path, { ...message, text: "duplicate" }),
     /conflict/,
   );
+  // The run may end only after the client took the second message.
+  await until((s) => s.inputs[0]?.status === "completed");
+  writeFileSync(dir + "/release-hold", "");
   await until((s) => s.runs[0].status === "completed");
   assert.equal(calls(cwd).length, 2);
-  assert.equal((await api("runs/" + first.runId)).result, "ok slow");
+  assert.equal((await api("runs/" + first.runId)).result, "ok hold");
   await assert.rejects(api("mainstage/send", { text: "x".repeat(129000) }));
 });
 
