@@ -102,7 +102,6 @@ const back = () => shell("input", "keyevent", 4);
 const keyboard = () =>
   /mInputShown=true/.test(shell("dumpsys", "input_method"));
 const launch = () => shell("am", "start", "-W", "-n", app + "/.MainActivity");
-const input = (text) => typeText(shell, text);
 const draft = async (text) =>
   until("the draft " + text, () =>
     seen((n) => n.id === "draft" && n.text === text),
@@ -873,9 +872,9 @@ const cases = {
       (await byId("send")).bottom < height * 0.7,
       "covered by the keyboard",
     );
-    input("One");
+    await typeText("One");
     shell("input", "keyevent", 66);
-    input("Two");
+    await typeText("Two");
     await draft("One\nTwo");
     assert.deepEqual(posts, [], "Enter sent the draft");
     // A draft keeps the expanded field. The room beside Send must still
@@ -936,7 +935,7 @@ const cases = {
     shell("input", "keycombination", 113, 29);
     shell("input", "keyevent", 67);
     await draft("Message Reading list…");
-    input("For the console");
+    await typeText("For the console");
     await draft("For the console");
     await project("notes");
     shell("am", "force-stop", app);
@@ -967,7 +966,7 @@ const cases = {
     await tap("draft");
     await until("the keyboard", keyboard);
     await find("the focused composer", (n) => n.id === "draft" && n.focused);
-    input(text);
+    await typeText(text);
     await draft(text);
     // Ctrl and Enter of a hardware keyboard.
     shell("input", "keycombination", 113, 66);
@@ -987,7 +986,7 @@ const cases = {
 
     // The message leaves the field before the daemon has it.
     const later = "Check the second limit";
-    input(later);
+    await typeText(later);
     await draft(later);
     await until("the keyboard", keyboard);
     held = new Set();
@@ -1002,7 +1001,7 @@ const cases = {
     assert.equal(marks.filter((n) => n.text === "Sending…").length, 1);
     capture("sending");
     assert(keyboard(), "Sending closed the keyboard");
-    input("And the third");
+    await typeText("And the third");
     await draft("And the third");
     await wait(500);
     // Its reply can come at once, and the list follows that. Compare the
@@ -1036,7 +1035,7 @@ const cases = {
     await empty();
     ok("a message leaves the field at once and keeps its place");
 
-    input("Kept in the dark");
+    await typeText("Kept in the dark");
     await draft("Kept in the dark");
     back();
     await until("no keyboard", () => !keyboard());
@@ -1248,7 +1247,7 @@ try {
     await find(name + " focus", here);
     if (name === "port") shell("input", "keyevent", 123, ...Array(5).fill(67));
     const text = String(value);
-    input(text);
+    await typeText(text);
     // Keep the secret masked. Authentication verifies its contents.
     await find(
       name + " input",

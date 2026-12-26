@@ -428,6 +428,9 @@ screen without one or tap by position. `adb shell input text` goes around
 the keyboard. Press the keys that `uiautomator dump --windows` lists instead
 when a field or its focus changes. Pause between the keys and repeat the
 whole attempt, because a lost focus shows only in some of them.
+For fixture text use `await typeText(value)` to send one key at a time.
+Check the focused field before submitting. Never retry a missed key or
+include a credential in a failure.
 
 Update the [user guide](../docs/guide/mobile.md) when a screen, message or
 requirement changes. The [release guide](../docs/development/mobile-release.md)

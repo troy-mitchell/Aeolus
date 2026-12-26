@@ -22,22 +22,38 @@ test("an Android label with quotes keeps its text and its own controls", () => {
   assert.deepEqual(screenNodes("ERROR: could not get idle state."), []);
 });
 
-test("the Android driver sends short groups and does not print or retry a failed one", () => {
+test("the Android driver waits for each key, including spaces and directory separators", async () => {
   const sent: string[][] = [];
-  const accept = (...args: string[]) => sent.push(args);
-  typeText(accept, "1234567 89");
-  assert.deepEqual(sent, [
-    ["input", "text", "1234567%s"],
-    ["input", "text", "89"],
-  ]);
-  let calls = 0;
-  assert.throws(
-    () =>
-      typeText((...args: string[]) => {
-        calls++;
-        throw Error("Failed: " + args.join(" "));
-      }, "sample value"),
-    { message: "Cannot enter text in the emulator" },
+  const first = Promise.withResolvers<void>();
+  const done = typeText("a/BC 7-z", async (command: string, args: string[]) => {
+    sent.push([command, ...args]);
+    if (sent.length === 1) await first.promise;
+  });
+  const pending = sent.length;
+  first.resolve();
+  await done;
+  assert.equal(pending, 1);
+  assert.deepEqual(
+    sent,
+    ["a", "/", "B", "C", "%s", "7", "-", "z"].map((key) => [
+      "adb",
+      "shell",
+      "input",
+      "text",
+      key,
+    ]),
   );
-  assert.equal(calls, 1);
+});
+
+test("the Android driver neither discloses nor repeats a failed input", async () => {
+  let calls = 0;
+  const send = async () => {
+    if (++calls === 2) throw Error("Failed with a private argument");
+  };
+  await typeText("", send);
+  assert.equal(calls, 0);
+  await assert.rejects(typeText("sample value", send), {
+    message: "Cannot enter text in the emulator",
+  });
+  assert.equal(calls, 2);
 });

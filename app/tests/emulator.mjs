@@ -75,7 +75,7 @@ async function type(name, value) {
   // The edit and the next key can race on a busy emulator. Wait for the
   // field again and never report the credential as part of a failure.
   await find(name + " after clearing", here);
-  typeText(shell, value);
+  await typeText(value);
   await find(
     name + " input",
     (n) =>
