@@ -594,6 +594,11 @@ AEOLUS_TEST_TAILNET=100.64.0.1 unshare --user --map-root-user --net sh -c '
   exec node app/tests/settings.mjs /absolute/app /absolute/screenshots'
 ```
 
+Wait for focus before injecting keys on an emulator. Check the address and
+port before connecting. Keep the token masked and check only the length
+of the entry before the daemon verifies it. Never print the token on a
+failed check.
+
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
 client, one recorded send, the way back with the button in the header and with

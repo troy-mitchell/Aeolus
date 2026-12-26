@@ -54,6 +54,7 @@ function nodes(...options) {
       id: node["resource-id"],
       text: node.text.replaceAll("&#10;", "\n"),
       label: node["content-desc"],
+      focused: node.focused === "true",
       checked: node.checked === "true",
       enabled: node.enabled === "true",
       sideways: node.class.endsWith("HorizontalScrollView") && node.scrollable,
@@ -1113,9 +1114,19 @@ try {
     ["token", token],
   ]) {
     await tap(name);
-    await wait(300);
+    // Let the keyboard finish changing fields before injecting hardware keys.
+    const here = (n) => n.id === name && n.focused;
+    await find(name + " focus", here);
     if (name === "port") shell("input", "keyevent", 123, ...Array(5).fill(67));
-    input(String(value));
+    const text = String(value);
+    input(text);
+    // Keep the secret masked. Authentication verifies its contents.
+    await find(
+      name + " input",
+      (n) =>
+        here(n) &&
+        (name === "token" ? n.text.length === text.length : n.text === text),
+    );
   }
   back();
   await tap("connect");

@@ -66,9 +66,20 @@ async function gone(name, seconds = 10) {
 const back = () => shell("input", "keyevent", "4");
 async function type(name, value) {
   await tap(name);
-  await wait(500);
+  const here = (n) => n["resource-id"] === name && n.focused === "true";
+  await find(name + " focus", here);
   shell("input", "keyevent", "123", ...Array(70).fill("67"));
-  if (value) shell("input", "text", value.replaceAll(" ", "%s"));
+  if (!value) return;
+  // The edit and the next key can race on a busy emulator. Wait for the
+  // field again and never report the credential as part of a failure.
+  await find(name + " after clearing", here);
+  shell("input", "text", value.replaceAll(" ", "%s"));
+  await find(
+    name + " input",
+    (n) =>
+      here(n) &&
+      (name === "token" ? n.text.length === value.length : n.text === value),
+  );
 }
 function capture(name) {
   const png = execFileSync("adb", ["exec-out", "screencap", "-p"], {
