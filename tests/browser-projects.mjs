@@ -256,6 +256,10 @@ async function workers(browser, f, listen, width) {
     '**Review**\n\n<img src="x" onerror="throw 1">\n\n|A|B|\n|---|---|\n|1|2|',
   );
   await item("send").click();
+  await f.until((s) => {
+    const run = s.runs.at(-1);
+    return run?.text.startsWith("**Review**") && run.status === "completed";
+  });
   for (const cell of ["A", "B", "1", "2"]) await text(cell, entries).waitFor();
   assert.equal(await page.locator("img").count(), 0);
   await check("chat");
@@ -321,6 +325,11 @@ async function workers(browser, f, listen, width) {
   });
   const card = run(native.runId);
   const team = "Subagents 4 · Running 2";
+  await f.until(
+    (s) =>
+      s.runs.find((r) => r.id === native.runId)?.activity?.subagents?.items
+        .length === 4,
+  );
   await text(team, card).waitFor();
   await text("11,085 tokens", card).waitFor();
   const newer = await f.api("subjects/" + other.subjectId + "/send", {
@@ -429,10 +438,10 @@ async function workers(browser, f, listen, width) {
     const card = run(runId);
     const retry = (place) =>
       place.getByText(new RegExp("^" + t("Client retry at"))).first();
-    await retry(card).waitFor();
     await f.until((s) =>
       s.runs.some((r) => r.id === runId && r.nativeQuotaRetryAt > Date.now()),
     );
+    await retry(card).waitFor();
     const words = await card.innerText();
     assert(words.includes(t("Waiting")));
     assert(!words.includes(t("Waiting for model")));

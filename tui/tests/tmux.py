@@ -729,6 +729,9 @@ def test_daemon_routes():
                         "second conversation")
         assert not any("second synthetic line" in x.get("text", "") for x in created["exchanges"]), \
             created["exchanges"]
+        # The client has to start first, which is no matter of the terminal.
+        until(lambda s: any(r["text"] == "second synthetic line" and r["status"] == "completed"
+                            for r in s["runs"]), "answer to the second conversation")
         opened = screen("second synthetic line", "received")
         show("d: opened conversation", opened)
 
@@ -1234,6 +1237,9 @@ def test_console_turn():
         before = quiet("before a request")
         run("send-keys", "-t", pane, "-l", "i" + request(d["home"]))
         run("send-keys", "-t", pane, "Enter")
+        # The first request loads the model client, which is no matter of the terminal.
+        until(lambda _: any("Step " in turn.get("text", "") for turn in d["api"]("live")["turns"]),
+              "reasoning of the model")
         screen("Console · ", "Step ")
         run("send-keys", "-t", pane, "Escape")
         screen("NORMAL")

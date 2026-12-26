@@ -106,17 +106,35 @@ def response(fd, keys):
     return bytes(frame), 1000 * (first - start), 1000 * (end - start), reads
 
 
+def painted(fd, marker, keys=b""):
+    """Send keys and read until the frame with the marker is complete."""
+    os.write(fd, keys)
+    output = bytearray()
+    deadline = now() + 5
+    while True:
+        # A change of color can stand between the words of the marker.
+        if marker in re.sub(rb"\x1b\[[0-9;]*m", b"", output):
+            assert BEGIN_UPDATE in output, "report rendered without synchronized updates"
+            if output.endswith(END_UPDATE):
+                return bytes(output)
+        remaining = deadline - now()
+        assert remaining > 0 and select.select([fd], [], [], remaining)[0], (
+            keys, marker, "never painted", output[-200:])
+        output.extend(os.read(fd, 65536))
+
+
+def settle(fd, keys):
+    """Send keys and return all that they paint. The pending g is drawn after
+    them. It provides a barrier without relying on the speed of the host."""
+    output = painted(fd, b"g Reader", keys + b"g")
+    response(fd, b"\x1b")
+    return output
+
+
 def measure_sidebar(fd):
     # Start at the last mixed reply. The large sidebar repaint includes
     # both the heading near the top and the shortcut hints on the last row.
-    startup = bytearray()
-    deadline = now() + 5
-    while b"Entry 23" not in startup or not startup.endswith(END_UPDATE):
-        if b"Entry 23" in startup:
-            assert BEGIN_UPDATE in startup, "report rendered without synchronized updates"
-        remaining = deadline - now()
-        assert remaining > 0 and select.select([fd], [], [], remaining)[0], "incomplete report"
-        startup.extend(os.read(fd, 65536))
+    painted(fd, b"Entry 23")
     response(fd, b"\x0b")
     # A standalone Space must show the menu. Warm both widths before timing.
     assert "╭ Space ".encode() in response(fd, b" ")[0]
@@ -156,16 +174,12 @@ def measure(fd, label, case):
             move = rb"\x1b\[\d+;\d+r\x1b\[1" + direction + rb"\x1b\[r"
             assert re.search(move, frame), (case, label, direction)
 
-    os.write(fd, {"console": b"\x0b", "preview": b"\r", "pinned": b"p"}[label])
-    output = drain(.55)
+    output = settle(fd, {"console": b"\x0b", "preview": b"\r", "pinned": b"p"}[label])
     if label == "preview":
         assert b"Preview" in output or b"Esc close" in output
-    os.write(fd, b"G")
-    drain(.25)
     # Move the cursor to the viewport edge before taking samples. Cursor
     # changes within a stationary view do not measure scrolling cost.
-    os.write(fd, b"k" * 48)
-    drain(.3)
+    settle(fd, b"G" + b"k" * 48)
     samples, frames = [], []
     sizes = []
     for i in range(20):
@@ -175,23 +189,19 @@ def measure(fd, label, case):
         sizes.append(len(frame))
         check_motion(frame, b"T")
     # Exercise downward motion at the opposite edge, then return to the top.
-    os.write(fd, b"j" * 40)
-    drain(.3)
-    os.write(fd, b"\x1b[B")
-    check_motion(drain(.25), b"S")
-    os.write(fd, b"k" * 42)
-    drain(.3)
+    settle(fd, b"j" * 40)
+    check_motion(response(fd, b"\x1b[B")[0], b"S")
+    settle(fd, b"k" * 42)
     start = now()
     for i in range(30):
         drain(max(0, start + i / 60 - now()))
         os.write(fd, b"k")
     sent = last = now()
-    while now() - last < .35:
+    while last == sent or now() - last < .35:
         assert now() - sent < 12, "unbounded key backlog"
         if select.select([fd], [], [], .05)[0]:
             os.read(fd, 65536)
             last = now()
-    assert last > sent
     print(f"{case} {label}: first {statistics.median(samples):.1f} ms, "
           f"frame {statistics.median(frames):.1f} ms, "
           f"p95 {sorted(frames)[18]:.1f} ms, tail {(last-sent)*1000:.1f} ms, "
@@ -213,7 +223,7 @@ def run(case, report):
         try:
             if case == "sidebar":
                 return measure_sidebar(master)
-            time.sleep(.3)
+            painted(master, b"Entry 23" if case == "mixed" else b"notes")
             for mode in ("console", "preview", "pinned"):
                 measure(master, mode, case)
         finally:

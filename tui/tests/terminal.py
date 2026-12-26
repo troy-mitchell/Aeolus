@@ -305,6 +305,23 @@ dest.write_bytes(sys.stdin.buffer.read())
     def send(keys):
         os.write(master, keys.encode())
 
+    def expect_whole(*markers):
+        """Expect words on a screen that is painted as a whole. Usually only the
+        cells that change are painted, and a word lacks each letter that stood
+        in its place before. Another height paints all cells but the blank ones."""
+        deadline = time.monotonic() + 10
+        while True:
+            rows, columns = termios.tcgetwinsize(master)
+            termios.tcsetwinsize(master, (57 - rows, columns))  # 28 or 29
+            output, end = b"", time.monotonic() + 1
+            while time.monotonic() < end:
+                if select.select([master], [], [], 0.1)[0]:
+                    output += os.read(master, 65536)
+                    frame = b"".join(ANSI.sub(b"", output).split())
+                    if all(b"".join(m.encode().split()) in frame for m in markers):
+                        return
+            assert time.monotonic() < deadline, (markers, ANSI.sub(b"", output)[-500:])
+
     try:
         expect("Press i to type", "●")
         if not tmux:
@@ -379,7 +396,9 @@ dest.write_bytes(sys.stdin.buffer.read())
             while console_status()["inbox"]:
                 assert time.monotonic() < deadline, "foreground reply stayed unread"
         request = 'Review "~/project A" using https://review.example/c/sample/+/41/2'
-        send("i" + request + "\r")
+        # The reply has to stay unread until the Inbox shows it. In a focused
+        # terminal it counts as read once it was in view for 300 ms.
+        send("\x1b[Oi" + request + "\r")
         if quota_wait:
             expect("Waiting for architect quota")
             send("\x0b\r")
@@ -408,7 +427,7 @@ dest.write_bytes(sys.stdin.buffer.read())
         snap = json.loads(subprocess.check_output(
             [NODE, ROOT / "bin/aeolus", "status"], env=env))
         assert len(snap["inbox"]) == 1
-        send("\r")
+        send("\x1b[I\r")
         expect("Directory")
         for _ in range(30):
             snap = json.loads(subprocess.check_output(
@@ -417,8 +436,10 @@ dest.write_bytes(sys.stdin.buffer.read())
                 break
             time.sleep(0.05)
         assert not snap["inbox"]
+        # A key that arrives together with Esc would read as Alt. The heading
+        # of the console shows that the preview has closed.
         send("\x1b")
-        time.sleep(0.2)
+        expect("Inspect project · Architect")
         send("\x0b\r")
         expect("Directory")
         if grouped:
@@ -445,18 +466,20 @@ dest.write_bytes(sys.stdin.buffer.read())
             (home / "fresh").touch()
             (state / "updated").touch()
             send("\x1b")
-            time.sleep(0.2)
+            expect("Preview")
             send(" u")
             expect("84%", "51.25 USD", "Esc close")
             send("jr")  # Select Codex. The executor account stays cached.
             # A number alone can match the preceding redraw. Wait for the
             # manual refresh and the return of the enabled footer as well.
-            expect("37", "selected", after="Refreshing")
+            # "Refreshing" replaces an age such as "5s ago", which has letters
+            # in common with its beginning. They are not painted again.
+            expect("37", "selected", after="hing")
             send("R")
             expect("7.25")
             termios.tcsetwinsize(master, (28, 80))
             send("\x1b")
-            time.sleep(0.2)
+            expect("Preview")
         daemon.terminate()
         daemon.wait(timeout=4)
         expect("Offline")
@@ -560,11 +583,11 @@ dest.write_bytes(sys.stdin.buffer.read())
                 # also contains the header. Wait for this decision's text.
                 preview = " ".join(notice["text"].split())[:16]
                 send(" n")
-                expect("Inbox", "Question" if workspace else "Confirm", preview)
+                expect_whole("Inbox", "Question" if workspace else "Confirm", preview)
                 # Reopen from the observed snapshot. A new decision must not
                 # steal focus from an unread row that was already selected.
                 send("q n")
-                expect("Inbox", "Question" if workspace else "Confirm", preview)
+                expect_whole("Inbox", "Question" if workspace else "Confirm", preview)
                 send("\x0a\x0b")  # Ctrl+J then Ctrl+K return to the decision.
                 if exercise_ignore:
                     send("i")
@@ -683,13 +706,17 @@ def send_modes(home, closed=False, proven=True):
             time.sleep(0.05)
         raise AssertionError(("Missing delivery transition", current.get("runs"), current.get("inputs")))
 
-    def expect(*words):
+    def expect(*words, refusal=None):
+        """Whether the words come, rather than the refusal."""
         deadline = time.monotonic() + 8
         output = b""
         while not all(w.encode() in ANSI.sub(b"", output) for w in words):
+            if refusal and refusal.encode() in ANSI.sub(b"", output):
+                return False
             assert time.monotonic() < deadline, (words, ANSI.sub(b"", output)[-900:])
             if select.select([master], [], [], 0.1)[0]:
                 output += os.read(master, 65536)
+        return True
 
     def open_project(check_console=False):
         nonlocal ui, master
@@ -723,7 +750,10 @@ def send_modes(home, closed=False, proven=True):
         os.write(master, b" e")
         expect("Project")
         os.write(master, b"\r")
-        expect("Preview", prompt)
+        # A project that changes under the selection asks for a new selection.
+        # j keeps the last row selected.
+        while not expect("Preview", prompt, refusal="Subject changed"):
+            os.write(master, b"j\r")
 
     def quit_ui():
         nonlocal master
