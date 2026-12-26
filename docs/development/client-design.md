@@ -73,7 +73,9 @@ Keep the first message through a failed request. Disable the controls
 while waiting for its receipt.
 
 Give a project question its source, the full question and the choices in
-reading order. Offer free text only when allowed. Keep the action in the
+reading order. Offer free text only when allowed. Clear the local validation
+hint as soon as the answer is valid. Editing cannot confirm delivery or
+make a stale question current, so keep those warnings. Keep the action in the
 footer within reach of a thumb. A short confirmation uses a centered
 title, a clear verb and a way to cancel. On a short screen drop the
 decorative icon before taking space from the text or actions.

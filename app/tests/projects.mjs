@@ -433,7 +433,14 @@ async function scenario(options) {
   await item("notice-" + several.id).click();
   await item("answer-send").click();
   await shows("Choose an option or enter an answer");
+  const invalidAnswer = page.getByText(
+    tr("Choose an option or enter an answer"),
+    {
+      exact: true,
+    },
+  );
   for (const choice of [2, 1, 0, 2]) await item("choice-" + choice).click();
+  await invalidAnswer.waitFor({ state: "detached" });
   await capture("several");
   const deliver = late();
   // Both presses arrive before the first one is drawn.
@@ -473,6 +480,7 @@ async function scenario(options) {
   assert.deepEqual(sent(), []);
   await item("choice-1").click();
   assert.equal(await item("choice-1").getAttribute("aria-checked"), "false");
+  await invalidAnswer.waitFor({ state: "detached" });
   answer = undelivered;
   await item("answer-send").click();
   await shows("Response not confirmed");
