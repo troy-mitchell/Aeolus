@@ -13,7 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { chromium } from "playwright-core";
 import { choice, spoken } from "../../client/archive.js";
 import { language, tr, translations } from "../../client/text.js";
-import { reload } from "../../tests/browser-client.mjs";
+import { leave, reload, until } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { database, long as conversation } from "./conversation-data.mjs";
@@ -102,17 +102,9 @@ try {
     console.log("ok", name);
   }
 } finally {
-  await browser.close();
+  await leave(browser);
   models.close();
   models.closeAllConnections();
-}
-
-async function until(check, label) {
-  for (let i = 0; i < 160; i++) {
-    if (await check()) return;
-    await new Promise((done) => setTimeout(done, 50));
-  }
-  throw Error("Timeout: " + label);
 }
 
 async function scenario(options) {

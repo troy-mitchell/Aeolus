@@ -13,7 +13,12 @@ import { language, tr, translations } from "../../client/text.js";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
-import { enter, openDrawer, reload } from "../../tests/browser-client.mjs";
+import {
+  enter,
+  leave,
+  openDrawer,
+  reload,
+} from "../../tests/browser-client.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots] = process.argv.slice(2);
@@ -89,7 +94,7 @@ try {
     console.log("ok", name);
   }
 } finally {
-  await browser.close();
+  await leave(browser);
   models.close();
   models.closeAllConnections();
   fast.close();

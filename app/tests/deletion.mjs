@@ -10,7 +10,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { language, tr, translations } from "../../client/text.js";
-import { reload } from "../../tests/browser-client.mjs";
+import { leave, reload } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { device as open, faults, red } from "./device.mjs";
@@ -59,7 +59,7 @@ try {
     console.log("ok", name);
   }
 } finally {
-  await browser.close();
+  await leave(browser);
   models.close();
   models.closeAllConnections();
 }

@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { chromium } from "playwright-core";
 import { encodeSaved } from "../../client/saved.js";
-import { enter } from "../../tests/browser-client.mjs";
+import { enter, leave } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { serveExport } from "./serve.mjs";
@@ -1039,11 +1039,13 @@ async function strip() {
 
 /** The check that the app makes by itself. */
 const check = "quota?poll=1";
-/** Which requests the next while brings. */
-const during = (app, asked) => async (seconds) => {
+/** The next while brings these requests and no other. */
+const during = (app, asked) => async (seconds, expected, label) => {
   await app.pass(seconds);
+  // A busy page asks a moment later.
+  await eventually(() => asked.length >= expected.length, "a check");
   await app.page.waitForTimeout(100);
-  return asked.splice(0);
+  assert.deepEqual(asked.splice(0), expected, label);
 };
 
 /**
@@ -1077,14 +1079,14 @@ async function bars() {
       await strip.waitFor({ state: "detached" });
       const first = name === "nothing" ? [check] : [];
       assert.deepEqual(asked.splice(0), first);
-      assert.deepEqual(await requests(300), [...first, ...first]);
+      await requests(300, [...first, ...first]);
       await item("status").getByText("Connected").waitFor();
       assert.equal(await strip.count(), 0);
     }
     if (name === "nothing") {
       // An architect is back. Nobody has to press anything for its bar.
       answer = sample;
-      assert.deepEqual(await requests(100), [check]);
+      await requests(100, [check]);
       await share.waitFor();
     }
     if (name === "disabled") {
@@ -1111,9 +1113,9 @@ async function polls() {
 
   await page.getByLabel(/Architects 23% left/).waitFor();
   assert.deepEqual(asked.splice(0), [check]);
-  assert.deepEqual(await requests(100), []);
-  assert.deepEqual(await requests(30), [check]);
-  assert.deepEqual(await requests(240), [check, check]);
+  await requests(100, []);
+  await requests(30, [check]);
+  await requests(240, [check, check]);
 
   // Nobody sees the bars from another page or in the background.
   for (const [leave, enter] of [
@@ -1128,40 +1130,40 @@ async function polls() {
     [() => app.visible(false), () => app.visible(true)],
   ]) {
     await leave();
-    assert.deepEqual(await requests(300), []);
+    await requests(300, []);
     await enter();
-    assert.deepEqual(await requests(5), [check]);
+    await requests(5, [check]);
     await leave();
     await enter();
-    assert.deepEqual(await requests(5), [], "the last answer is recent");
+    await requests(5, [], "the last answer is recent");
   }
 
   // A check that failed by itself keeps the numbers and says nothing.
   app.broken(check);
   answer = () => ({ status: 503, json: { error: "unavailable" } });
-  assert.deepEqual(await requests(130), [check]);
+  await requests(130, [check]);
   assert.equal(await app.text("Refresh failed").count(), 0);
   await page.getByLabel(/Architects 23% left/).waitFor();
   answer = sample;
-  assert.deepEqual(await requests(160), [check]);
+  await requests(160, [check]);
 
   // The sheet asks more often, with the same timer. The last answer is older
   // than its pause, so it starts with a check.
   await item("usage-strip").click();
   await item("usage").waitFor();
-  assert.deepEqual(await requests(20), [check]);
-  assert.deepEqual(await requests(15), [check]);
-  assert.deepEqual(await requests(20), []);
+  await requests(20, [check]);
+  await requests(15, [check]);
+  await requests(20, []);
   await app.visible(false);
-  assert.deepEqual(await requests(300), []);
+  await requests(300, []);
   await app.visible(true);
-  assert.deepEqual(await requests(5), [check]);
+  await requests(5, [check]);
 
   await app.sever();
   await item("usage-age").getByText("Offline").waitFor();
   await item("refresh-all").click();
   await app.text("Offline. Try again after reconnecting.").waitFor();
-  assert.deepEqual(await requests(300), []);
+  await requests(300, []);
   await app.close();
   step("usage is only asked for while somebody can see it");
 }
@@ -1290,9 +1292,10 @@ async function usage() {
 
 /**
  * How much of the first element that matches is visible in each frame while
- * `change` runs, from 0 to 1. A frame without the element has null.
+ * `change` runs, from 0 to 1. A frame without the element has null. It ends
+ * with the visibility `end`, however long a busy page needs for that.
  */
-async function visibility(page, selector, change, time = 500) {
+async function visibility(page, selector, change, end) {
   await page.evaluate((selector) => {
     const seen = (window.seen_ = []);
     (function next() {
@@ -1305,7 +1308,8 @@ async function visibility(page, selector, change, time = 500) {
     })();
   }, selector);
   await change();
-  await page.waitForTimeout(time);
+  if (end === undefined) await page.waitForTimeout(500);
+  else await page.waitForFunction((end) => window.seen_.at(-1) === end, end);
   return page.evaluate(() => {
     const seen = window.seen_;
     window.seen_ = undefined;
@@ -1329,15 +1333,13 @@ async function movement() {
   };
   await app.item("work-other").waitFor();
   await app.page.waitForTimeout(500);
-  const watch = (id, change) =>
-    visibility(app.page, `[data-testid="work-${id}"]`, change);
+  const watch = (id, change, end) =>
+    visibility(app.page, `[data-testid="work-${id}"]`, change, end);
   const fades = (values) => values.some((v) => v > 0.05 && v < 0.95);
-  const came = await watch("live", () => show(other, live));
+  const came = await watch("live", () => show(other, live), 1);
   assert(fades(came), "it fades in: " + came);
-  assert.equal(came.at(-1), 1);
-  const left = await watch("live", () => show(other));
+  const left = await watch("live", () => show(other), null);
   assert(fades(left), "it fades out: " + left);
-  assert.equal(left.at(-1), null);
   // The other card was there all the time, and also in its conversation.
   show(other, live);
   await app.item("work-live").waitFor();
@@ -1451,7 +1453,7 @@ try {
       await page.screenshot({ path: `${screenshots}/failure.png` });
   throw error;
 } finally {
-  await browser.close();
+  await leave(browser);
   served.close();
   await f.close();
   rmSync(bin, { recursive: true, force: true });

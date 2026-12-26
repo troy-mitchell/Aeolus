@@ -7,7 +7,12 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { settled as shown, swipe } from "../../tests/browser-client.mjs";
+import {
+  leave,
+  settled as shown,
+  swipe,
+  until,
+} from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
@@ -37,14 +42,6 @@ const problems = [];
 const ok = (text) => console.log("ok " + text);
 let count = 0;
 const fresh = (name) => name + "-" + ++count;
-
-const until = async (check, label) => {
-  for (let i = 0; i < 160; i++) {
-    if (await check()) return;
-    await new Promise((done) => setTimeout(done, 50));
-  }
-  throw Error("Timeout: " + label);
-};
 
 /** A signed-in client at the console. */
 async function client(name, options = {}) {
@@ -1046,7 +1043,7 @@ try {
   console.error(problems.join("\n"));
   throw error;
 } finally {
-  await browser.close();
+  await leave(browser);
   served.close();
   await f.close();
   fast.close();

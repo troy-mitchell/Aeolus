@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import {
   enter,
+  leave,
   openDrawer,
   settled as shown,
 } from "../../tests/browser-client.mjs";
@@ -912,7 +913,7 @@ try {
   assert.deepEqual(problems, []);
   ok("no violation, warning or error");
 } finally {
-  await browser.close();
+  await leave(browser);
   served.close();
   await f.close();
 }

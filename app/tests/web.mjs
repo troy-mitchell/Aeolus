@@ -5,6 +5,7 @@
 //   CHROME_BIN=/usr/bin/chromium node app/tests/web.mjs EXPORT SCREENSHOTS
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { leave } from "../../tests/browser-client.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots] = process.argv.slice(2);
@@ -671,6 +672,6 @@ try {
   const { raw, gzip } = served.size;
   console.log(`ok no violation, warning or error, ${raw} bytes, ${gzip} gzip`);
 } finally {
-  await browser.close();
+  await leave(browser);
   served.close();
 }

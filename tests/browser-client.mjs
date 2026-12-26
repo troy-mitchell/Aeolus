@@ -9,6 +9,28 @@ export async function connect(page, listen, token) {
 }
 
 /**
+ * Ask until the answer is yes. The limit is that of a step in Playwright. It
+ * only decides how long a failure takes, so a slow machine gets all of it.
+ */
+export async function until(check, label) {
+  const end = Date.now() + 30000;
+  while (!(await check())) {
+    if (Date.now() > end) throw Error("Timeout: " + label);
+    await new Promise((done) => setTimeout(done, 50));
+  }
+}
+
+/**
+ * Close the browser, also after a failure. A rewritten request that is still
+ * under way would otherwise end the process and hide why the scenario failed.
+ */
+export async function leave(browser) {
+  for (const page of browser.contexts().flatMap((c) => c.pages()))
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  await browser.close();
+}
+
+/**
  * Load the page again once nothing covers it. What was closed last, such as a
  * sheet or the form to sign in, takes its step out of the browser's history
  * first. A reload that meets this way back is aborted.

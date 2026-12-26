@@ -8,7 +8,12 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { shortcuts } from "../../client/keys.js";
-import { reload, settled as shown } from "../../tests/browser-client.mjs";
+import {
+  leave,
+  reload,
+  settled as shown,
+  until,
+} from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
@@ -41,14 +46,6 @@ let count = 0;
 const fresh = (name) => name + "-" + ++count;
 /** Every action whose key was pressed here and did something. */
 const used = new Set();
-
-const until = async (check, label) => {
-  for (let i = 0; i < 160; i++) {
-    if (await check()) return;
-    await new Promise((done) => setTimeout(done, 50));
-  }
-  throw Error("Timeout: " + label);
-};
 
 /** A signed-in client at the console. */
 async function client(name, options = {}) {
@@ -99,6 +96,22 @@ async function client(name, options = {}) {
       await item("connect").click();
       await item("draft").waitFor();
       await shown(page);
+    },
+    /** Press a key and tell whether somebody has answered it. */
+    async answered(key) {
+      // The page listens before the press, however slow it is. A press that it
+      // missed would never get an answer.
+      await page.evaluate(() => {
+        window.answer = new Promise((done) =>
+          window.addEventListener(
+            "keydown",
+            (event) => setTimeout(() => done(event.defaultPrevented)),
+            { once: true, capture: true },
+          ),
+        );
+      });
+      await page.keyboard.press(key);
+      return page.evaluate(() => window.answer);
     },
     /** Press a key that has something to do. */
     async press(name, key) {
@@ -369,20 +382,8 @@ const cases = {
       // At the last one there is nothing to do, and nobody takes the press.
       await ui.wheel(1e5);
       await ui.press("previous");
-      const seen = page.evaluate(
-        () =>
-          new Promise((done) =>
-            document.addEventListener(
-              "keydown",
-              (event) => done(event.defaultPrevented),
-              { once: true },
-            ),
-          ),
-      );
-      await ui.rest(50);
       const before = await ui.place();
-      await page.keyboard.press("j");
-      assert.equal(await seen, false);
+      assert.equal(await ui.answered("j"), false);
       await ui.at("reply-notes59");
       assert.deepEqual(await ui.place(), before);
       if (floating)
@@ -895,22 +896,7 @@ const cases = {
       const { page, item } = ui;
       const list = item("entries").first();
       const at = ui.on;
-      /** Press a key and tell whether somebody has answered it. */
-      const answered = async (key) => {
-        const seen = page.evaluate(
-          () =>
-            new Promise((done) =>
-              window.addEventListener(
-                "keydown",
-                (event) => setTimeout(() => done(event.defaultPrevented)),
-                { once: true, capture: true },
-              ),
-            ),
-        );
-        await ui.rest(30);
-        await page.keyboard.press(key);
-        return seen;
-      };
+      const { answered } = ui;
       // Everything in the panel to press in a line of its own.
       const rows = () =>
         item("panel-left").evaluate((panel) =>
@@ -1288,7 +1274,9 @@ const cases = {
       document.addEventListener("focusin", () => window.painted.push(frame));
     });
     const sent = [];
-    for (let i = 0; i < 40; i++) {
+    const steps = () => page.evaluate(() => window.painted.length);
+    // A finger holds the key until the rows move, however slow that is.
+    for (let i = 0; i < 40 || (i < 400 && (await steps()) < 3); i++) {
       sent.push(page.keyboard.down("ArrowDown"));
       await ui.rest(10);
     }
@@ -1296,7 +1284,7 @@ const cases = {
     await page.keyboard.up("ArrowDown");
     await ui.rest(400);
     const painted = await page.evaluate(() => window.painted);
-    assert(painted.length > 2, "it repeats");
+    assert(painted.length > 2, "steps while held: " + painted.length);
     assert.equal(new Set(painted).size, painted.length, painted.join());
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
 
@@ -1638,6 +1626,12 @@ const cases = {
         if (target.dataset.row) window.seen.push(target.dataset.row);
       });
     });
+    // Whatever stays in sight for a while is read. The clock of the page stands
+    // still under the keys, so that a slow machine stops nowhere on the way.
+    await page.evaluate(() => {
+      const now = performance.now();
+      performance.now = () => now;
+    });
     await page.keyboard.press("k");
     await page.keyboard.press("j");
     const to = names.slice(0, 9).flatMap((n) => ["ask-" + n, "reply-" + n]);
@@ -1645,6 +1639,7 @@ const cases = {
     for (const _ of to.slice(to.indexOf(from) + 1))
       await page.keyboard.press("j");
     await ui.at(to.at(-1));
+    await page.evaluate(() => delete performance.now);
     const seen = await page.evaluate(() => window.seen);
     assert.deepEqual(
       seen.filter((key) => !/^(ask|reply)-/.test(key)),
@@ -1836,6 +1831,9 @@ const cases = {
     await item("main-link").click();
     await ui.title("Console");
     await shown(page);
+    // The presses above can have left the console at its first message, above
+    // which there is nothing to mark.
+    await ui.wheel(1e5);
     await page.keyboard.press("k");
     await until(ui.framed, "a marked message with the keys on again");
     await ui.end();
@@ -2170,7 +2168,7 @@ try {
   console.error(problems.join("\n"));
   throw error;
 } finally {
-  await browser.close();
+  await leave(browser);
   served.close();
   await f.close();
   fast.close();

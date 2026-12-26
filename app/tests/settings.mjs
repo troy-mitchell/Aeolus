@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { chromium } from "playwright-core";
-import { reload } from "../../tests/browser-client.mjs";
+import { leave, reload } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { serveExport } from "./serve.mjs";
@@ -596,7 +596,7 @@ try {
   assert.deepEqual(problems, []);
   console.log("ok no violation, warning or error");
 } finally {
-  await browser.close();
+  await leave(browser);
   served.close();
   await f.close();
 }

@@ -17,7 +17,13 @@ import {
   reply,
   turn,
 } from "./conversation-data.mjs";
-import { enter, settled as shown, swipe } from "../../tests/browser-client.mjs";
+import {
+  enter,
+  leave,
+  settled as shown,
+  swipe,
+  until,
+} from "../../tests/browser-client.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots, only] = process.argv.slice(2);
@@ -365,14 +371,6 @@ const finished = (subject, runs = 1) =>
       s.runs.filter((r) => r.subject === subject && r.status === "completed")
         .length === runs,
   );
-const until = async (check, label) => {
-  for (let i = 0; i < 100; i++) {
-    if (await check()) return;
-    await new Promise((done) => setTimeout(done, 50));
-  }
-  throw Error("Timeout: " + label);
-};
-
 const recent = Array.from({ length: 14 }, (_, i) => 986 + i);
 long(data, "notes", 1000, [5, ...recent]);
 
@@ -3156,7 +3154,7 @@ try {
   console.error(problems.join("\n"));
   throw error;
 } finally {
-  await browser.close();
+  await leave(browser);
   served.close();
   await f.close();
   fast.close();

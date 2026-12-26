@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { settled as shown } from "../../tests/browser-client.mjs";
+import { leave, settled as shown, until } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
@@ -38,13 +38,6 @@ const browser = await chromium.launch({
 const problems = [];
 const ok = (text) => console.log("ok " + text);
 let count = 0;
-const until = async (check, label) => {
-  for (let i = 0; i < 160; i++) {
-    if (await check()) return;
-    await new Promise((done) => setTimeout(done, 50));
-  }
-  throw Error("Timeout: " + label);
-};
 
 /** Holds what arrives until it opens. An open one holds nothing. */
 function gate() {
@@ -1367,7 +1360,7 @@ try {
   throw error;
 } finally {
   console_.resolve();
-  await browser.close();
+  await leave(browser);
   served.close();
   await f.close();
   fast.close();

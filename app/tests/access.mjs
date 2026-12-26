@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { enter, reload } from "../../tests/browser-client.mjs";
+import { enter, leave, reload } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { database, long } from "./conversation-data.mjs";
@@ -1102,7 +1102,7 @@ try {
   assert.deepEqual(problems, []);
   console.log("ok no violation, warning or error");
 } finally {
-  await browser.close();
+  await leave(browser);
   served.close();
   await f.close();
 }
