@@ -1,5 +1,7 @@
 # Aeolus
 
+English · [日本語](jp-readme.md)
+
 **A Linux terminal and browser workspace for coordinating coding agents across projects.**
 
 [Getting started](docs/guide/getting-started.md) · [Configuration](docs/guide/configuration.md) · [Architecture](docs/ARCHITECTURE.md) · [Release scope](docs/PLAN.md)
