@@ -402,7 +402,9 @@ a browser that signs in, moves around and reads what it stores.
 `tests/keys.mjs` presses the keys of a browser.
 `tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
-with a release build. Its `floating` case opens a project above the console.
+with a release build. Its `floating` case opens a project above the console
+and types on the software keyboard. Its `appearance` case checks the native
+radio groups and compares saved choices with the daemon's record.
 Check gestures, the keyboard and the system bars on a device. The optional
 [linkedReading case](../docs/development/testing.md#mobile-client) checks read
 receipts with a browser and the TUI on the same fixture daemon. Run it alone on

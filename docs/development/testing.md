@@ -256,7 +256,9 @@ reply is in the archive. `archive-console` lets a scripted model name an
 archived conversation through every tool and searches each recorded request
 for its messages and path. It rolls each answer back once, repeats it after a
 restart and answers it from two clients. Both suites open the state with
-v0.1.6, which needs the release tag. The daemon's fixed texts about the
+v0.1.6, which needs the release tag. After that version restores a conversation,
+the current reader must still see the suggested icon and both manual choices.
+The daemon's fixed texts about the
 archive and their translation are in `tests/fixtures/archive.json`. The Rust
 suite checks the terminal against it and `client-archive` the app.
 `archive-console` asks each question once and compares the daemon's lines with
@@ -607,8 +609,12 @@ action, larger text and the dark mode. It returns to a line after the process
 has ended and stays at it when the phone turns. The `swiping` case opens the
 projects from the edge, also above a table. The `sending` case holds a message
 back and requires the empty field, the keyboard and an unmoved row. The
-`floating` case opens a project above the console, lets a draft grow above the
-keyboard, and closes it with the back action and a swipe. The `liveReading` case
+`floating` case opens a project above the console, presses two keys on the
+software keyboard, lets a draft grow above it and closes the project with
+the back action and a swipe. The `appearance` case checks the native radio
+groups, dismisses a preview, saves both choices, reopens the sheet and
+restores automatic choices. It compares the visible choices with the
+daemon's record and counts writes. The `liveReading` case
 in both conversation scripts holds a native client open after its public reply.
 Check one acknowledgement before exit and the same read entry afterwards.
 The browser case also checks a folded turn and a second connected reader.

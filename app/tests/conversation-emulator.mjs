@@ -39,11 +39,11 @@ let count = 0;
 const fresh = (name) => name + "-" + ++count;
 
 /** What is on screen. `top` and `bottom` end at the edge of a scroll view. */
-function nodes() {
+function nodes(...options) {
   let xml = "";
   // The dump fails while an animation runs.
   try {
-    xml = adb("exec-out", "uiautomator", "dump", "/dev/tty");
+    xml = adb("exec-out", "uiautomator", "dump", ...options, "/dev/tty");
   } catch {}
   return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, source]) => {
     const node = Object.fromEntries(
@@ -54,6 +54,8 @@ function nodes() {
       id: node["resource-id"],
       text: node.text.replaceAll("&#10;", "\n"),
       label: node["content-desc"],
+      checked: node.checked === "true",
+      enabled: node.enabled === "true",
       sideways: node.class.endsWith("HorizontalScrollView") && node.scrollable,
       left,
       right,
@@ -623,8 +625,20 @@ const cases = {
     await choose("reads");
     await of("draft").then(press);
     await until("the keyboard", keyboard);
-    input("One");
-    await written("One");
+    // A burst of injected text can overtake the input connection on a
+    // busy phone. Press the keyboard itself and verify every character.
+    for (const [i, letter] of [..."ok"].entries()) {
+      const key = await until("the key " + letter, () =>
+        nodes("--windows").find((n) => n.label?.toLowerCase() === letter),
+      );
+      press(key);
+      await until("letter " + letter + " in the floating draft", () =>
+        floating().find(
+          (n) =>
+            n.id === "draft" && n.text.toLowerCase() === "ok".slice(0, i + 1),
+        ),
+      );
+    }
     for (let i = 0; i < 12; i++) shell("input", "keyevent", 66);
     await wait(800);
     const send = await fits("a growing draft", "float-keyboard", 2);
@@ -1022,6 +1036,62 @@ const cases = {
       await gone("a floating project", (n) => n.id === "float");
     }
     ok("the app survives a new screen while a project floats");
+  },
+
+  /** The native radio groups, the preview and the pinned Save action. */
+  async appearance() {
+    await project("reads");
+    await tap("conversation");
+    const saved = async () =>
+      (await f.api()).subjects.find((s) => s.id === "reads").appearance;
+    const writes = () =>
+      posts.filter((path) => path === "subjects/reads/configure").length;
+    const selected = (id) =>
+      find("selected " + id, (n) => n.id === id && n.checked);
+    const closed = () => gone("preview", (n) => n.id === "appearance-save");
+    const ready = () =>
+      find(
+        "Save after reconnecting",
+        (n) => n.id === "appearance-save" && n.enabled,
+      );
+    const save = async (before) => {
+      // A lost connection can disable Save while the preview stays open.
+      const button = await ready();
+      assert.equal(writes(), before);
+      press(button);
+      await closed();
+      assert.equal(writes(), before + 1);
+    };
+    await tap("appearance");
+    await selected("icon-auto");
+    assert.equal((await byId("appearance-save")).enabled, false);
+    await tap("icon-radio");
+    await selected("icon-radio");
+    back();
+    await closed();
+    assert.equal(await saved(), undefined);
+    assert.equal(writes(), 0);
+
+    await tap("appearance");
+    await selected("icon-auto");
+    await tap("icon-radio");
+    await tap("color-grape");
+    await selected("color-grape");
+    await ready();
+    capture("appearance");
+    await save(0);
+    assert.deepEqual(await saved(), { icon: "radio", color: "grape" });
+
+    await tap("appearance");
+    await selected("icon-radio");
+    await selected("color-grape");
+    await tap("icon-auto");
+    await tap("color-auto");
+    await save(1);
+    assert.equal(await saved(), undefined);
+    back();
+    await gone("settings", (n) => n.id === "appearance");
+    ok("a conversation icon and color preview, save and return to automatic");
   },
 };
 

@@ -670,6 +670,9 @@ test(
     const [kept, back] = ["Kept", "Back"].map((title) =>
       quiet(d, `${title} ${secret}`, 60, cwd),
     );
+    // The older writer knows neither the suggested mark nor the override.
+    const appearance = { icon: "radio", color: "grape" } as const;
+    d.f.db.put("subjects", { ...back, titleIcon: "flask", appearance });
     week(d, Date.now() - 8 * day);
     assert.equal(archived(d).length, 2);
     const dir = mkdtempSync("/tmp/aeolus-archive-old-");
@@ -726,6 +729,9 @@ test(
     assert.match(out.refused, /Restore it first/);
     assert.deepEqual(ids(out.after.subjects), [shown.id, back.id]);
     assert.deepEqual(ids(out.now.subjects), [shown.id, back.id]);
+    const restored = out.now.subjects[1];
+    assert.equal(restored.titleIcon, "flask");
+    assert.deepEqual(restored.appearance, appearance);
     assert.deepEqual(ids(out.now.archived), [kept.id]);
   },
 );
