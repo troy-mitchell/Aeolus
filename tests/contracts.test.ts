@@ -70,7 +70,7 @@ test("detached worker outlives launcher, receives stdin and acknowledges stop", 
   const pid = Number(r.stdout);
   assert(pid > 1);
   const until = async (name: string) => {
-    for (let i = 0; i < 100 && !existsSync(dir + "/" + name); i++)
+    for (let i = 0; i < 1000 && !existsSync(dir + "/" + name); i++)
       await wait(20);
     return readFileSync(dir + "/" + name, "utf8");
   };

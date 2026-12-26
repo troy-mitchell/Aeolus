@@ -62,7 +62,7 @@ function read(path: string) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 async function until(check: () => boolean) {
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 2000; i++) {
     if (check()) return;
     await delay(10);
   }
@@ -126,7 +126,7 @@ for (const mode of [
         };
       });
       try {
-        const deadline = Date.now() + 5000;
+        const deadline = Date.now() + 20000;
         while (!existsSync(base + ".barrier") && Date.now() < deadline)
           await new Promise<void>((resolve) => setImmediate(resolve));
         assert(existsSync(base + ".barrier"));

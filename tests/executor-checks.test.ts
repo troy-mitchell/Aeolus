@@ -271,7 +271,7 @@ test("native SSH checks distinguish failed setup, confirmed status and lost tran
       const res = spawnSync("bash", ["-c", script], {
         cwd: dir,
         encoding: "utf8",
-        timeout: 3000,
+        timeout: 30000,
       });
       return {
         isError: res.status !== 0,

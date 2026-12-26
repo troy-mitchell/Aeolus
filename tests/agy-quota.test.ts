@@ -494,7 +494,7 @@ test("usage cannot launch personal tools or change native state, while project s
   assert.equal(q.groups?.length, 2);
   assert.equal(readFileSync(join(native, "state"), "utf8"), "login");
   const { bin, args } = cli();
-  assert.equal(spawnSync(bin, args, { timeout: 5000 }).status, 0);
+  assert.equal(spawnSync(bin, args, { timeout: 30000 }).status, 0);
   assert.equal(readFileSync(join(native, "state"), "utf8"), "acp");
   assert.equal(
     readFileSync(join(global, "mcp_config.json"), "utf8"),

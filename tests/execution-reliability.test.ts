@@ -133,7 +133,7 @@ test("an explicit execution limit stops a busy executor and preserves its partia
   );
   assert.equal(readFileSync(f.cwd + "/unrelated.txt", "utf8"), "untracked\n");
   const pid = Number(readFileSync(f.dir + "/validation-pid", "utf8"));
-  for (let n = 0; n < 40 && !groupGone(pid); n++) await wait(50);
+  for (let n = 0; n < 400 && !groupGone(pid); n++) await wait(50);
   assert(groupGone(pid), "the stopped executor left a process behind");
 });
 

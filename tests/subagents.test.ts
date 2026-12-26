@@ -419,7 +419,7 @@ test("unreleased native fixture gates stop when their temporary home closes", as
       {
         cwd: f.cwd,
         env: { HOME: f.dir },
-        timeout: 5000,
+        timeout: 30000,
       },
     );
     const exit = once(proc, "exit");

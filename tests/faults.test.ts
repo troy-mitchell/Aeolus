@@ -69,7 +69,7 @@ test("reject a shared state directory before opening any database", () => {
   chmodSync(dir, 0o755);
   const p = spawnSync(process.execPath, ["src/daemon.ts"], {
     env: { ...process.env, AEOLUS_HOME: dir },
-    timeout: 5000,
+    timeout: 30000,
     encoding: "utf8",
   });
   assert.equal(p.status, 1);

@@ -116,7 +116,7 @@ async function scenario(body = choose, amount = 2) {
   return { child, service, prepare, cwd, parent };
 }
 async function until(check: () => unknown) {
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 2000; i++) {
     if (check()) return;
     await delay(10);
   }

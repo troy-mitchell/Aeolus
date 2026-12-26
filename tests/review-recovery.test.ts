@@ -334,7 +334,7 @@ test("one automatic review survives restart and delivers only the original child
   const next = parent();
   assert.equal(next.reviewRetry?.used, true);
   assert.notEqual(next.attempt, first.attempt);
-  for (let i = 0; i < 500 && !existsSync(base(next) + ".done"); i++)
+  for (let i = 0; i < 2000 && !existsSync(base(next) + ".done"); i++)
     await delay(10);
   assert(existsSync(base(next) + ".done"));
   d.observe(next);

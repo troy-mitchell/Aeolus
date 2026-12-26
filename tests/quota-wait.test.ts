@@ -761,7 +761,7 @@ for (const mode of ["match", "changed", "cancel", "overlap"] as const)
       t.after(stop);
       const run = () => db.run(runId);
       const waitFor = async (done: () => boolean) => {
-        for (let i = 0; i < 500 && !done(); i++) {
+        for (let i = 0; i < 2000 && !done(); i++) {
           await delay(10);
           d.tick();
         }

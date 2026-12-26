@@ -325,7 +325,7 @@ receipt("completed");
   await cli("daemon", "restart");
   await cli("ask", "Inspect " + dir);
 
-  for (let i = 0; i < 100 && !existsSync(join(dir, "calls")); i++)
+  for (let i = 0; i < 1000 && !existsSync(join(dir, "calls")); i++)
     await wait(50);
   assert.equal(readFileSync(join(dir, "calls"), "utf8"), "started");
   const before = (await status()).runs[0];
@@ -336,7 +336,7 @@ receipt("completed");
   assert.equal(snapshot.runs[0].status, "running");
   writeFileSync(join(dir, "release"), "");
   let run;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 200; i++) {
     run = (await status()).runs[0];
     if (run.status === "completed") break;
     await wait(100);

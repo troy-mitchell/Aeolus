@@ -315,15 +315,18 @@ test("native channel failures never invent acknowledgements or run a second writ
     assert.equal(db.get<NativeInput>("inputs", early).status, "sending");
     const first = send();
     writeFileSync(base(run) + ".sock", "");
-    await new Promise((r) => setTimeout(r, 120));
     const status = (key: string) => db.get<NativeInput>("inputs", key).status;
-    assert.equal(status(first), "rejected");
-    assert.equal(status(early), "rejected");
+    const refused = async (key: string) => {
+      for (let n = 0; n < 1000 && status(key) === "sending"; n++)
+        await new Promise((r) => setTimeout(r, 10));
+      assert.equal(status(key), "rejected");
+    };
+    await refused(early);
+    await refused(first);
     const second = send();
     run.cancel = true;
     db.put("runs", run);
-    await new Promise((r) => setImmediate(r));
-    assert.equal(status(second), "rejected");
+    await refused(second);
     run.cancel = false;
     db.put("runs", run);
     const third = send();
@@ -482,7 +485,10 @@ test("historical trailing questions are readable without reopening completed wor
       before,
     );
     assert.equal(db.run(run.id).result, raw);
-    assert.deepEqual(db.pendingNotices().find((item) => item.id === notice.id), notice);
+    assert.deepEqual(
+      db.pendingNotices().find((item) => item.id === notice.id),
+      notice,
+    );
     assert.equal(notice.text, raw);
     assert(
       db

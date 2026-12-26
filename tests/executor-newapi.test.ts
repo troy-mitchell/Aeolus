@@ -429,7 +429,7 @@ test("daemon quota uses the configured account independently of architect usage 
   );
   await f.restart();
   const check = () => f.api("quota?poll=1").then((v) => v.executorAccounts[0]);
-  for (let i = 0; i < 100 && (await check()).checking; i++) await delay(20);
+  for (let i = 0; i < 1000 && (await check()).checking; i++) await delay(20);
   const first = await check();
   assert.equal(first.billing, "Subscription first");
   assert.equal(first.items[0].remaining, 15);

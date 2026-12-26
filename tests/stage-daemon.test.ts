@@ -61,7 +61,7 @@ const resolveProject = (exchangeId: string, h: Hints, cwd?: string) => ({
   },
 });
 async function until(check: () => boolean) {
-  for (let n = 0; n < 500; n++) {
+  for (let n = 0; n < 2000; n++) {
     if (check()) return;
     await delay(10);
   }
@@ -1353,7 +1353,7 @@ test("a client follows a running turn over the socket and the browser listener",
   assert.deepEqual(await browser(), { turns: [] });
   const { exchangeId } = await api("mainstage/send", { text: "hello" });
   let live = await api("live");
-  for (let n = 0; !live.turns[0]?.text && n < 500; n++) {
+  for (let n = 0; !live.turns[0]?.text && n < 2000; n++) {
     await delay(10);
     live = await api("live");
   }

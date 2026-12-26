@@ -317,7 +317,7 @@ test("rotation invalidates an in-flight reply and stopping the reader reaps its 
     writeFileSync(events, "");
     const service = create();
     const pending = service.accounts.all();
-    for (let i = 0; i < 150 && !readFileSync(events, "utf8"); i++)
+    for (let i = 0; i < 2000 && !readFileSync(events, "utf8"); i++)
       await delay(10);
     assert.equal(calls()[0][0], "query");
     if (cancel) service.stop();

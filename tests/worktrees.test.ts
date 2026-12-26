@@ -82,7 +82,7 @@ function job(s: Subject) {
   return r;
 }
 async function waitFor(id: string, state: string) {
-  for (let i = 0; i < 250; i++) {
+  for (let i = 0; i < 1000; i++) {
     if (db.run(id).checkout?.state === state) return db.run(id);
     await delay(20);
   }

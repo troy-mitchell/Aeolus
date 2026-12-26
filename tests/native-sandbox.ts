@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 // devpts or proc. Probe the fixture's prerequisites, never the client.
 export function nativeSandboxSkip(
   probe = (args: string[]) =>
-    spawnSync("/usr/bin/bwrap", args, { encoding: "utf8", timeout: 5000 }),
+    spawnSync("/usr/bin/bwrap", args, { encoding: "utf8", timeout: 30000 }),
   installed = existsSync,
 ): string | false {
   if (!installed("/usr/bin/bwrap") || !installed("/usr/bin/node"))

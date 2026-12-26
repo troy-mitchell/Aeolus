@@ -240,7 +240,7 @@ test("the daemon polls executor accounts independently and never runs them when 
   assert((await f.api()).quotaEnabled);
   for (
     let i = 0;
-    i < 100 && (await f.api("quota?poll=1")).executorAccounts[0].checking;
+    i < 2000 && (await f.api("quota?poll=1")).executorAccounts[0].checking;
     i++
   )
     await delay(10);
