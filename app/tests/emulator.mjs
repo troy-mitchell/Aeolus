@@ -2,11 +2,12 @@
 // Usage from the checkout root, with the daemon's dependencies installed:
 //   ANDROID_SERIAL=emulator-5580 node app/tests/emulator.mjs APK SCREENSHOTS
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
 import { setTimeout as wait } from "node:timers/promises";
+import { promisify } from "node:util";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
@@ -19,13 +20,16 @@ assert.match(process.env.ANDROID_SERIAL ?? "", /^emulator-/);
 const adb = (...args) =>
   execFileSync("adb", args, { encoding: "utf8", maxBuffer: 64 << 20 });
 const shell = (...args) => adb("shell", ...args);
+const run = promisify(execFile);
 
-/** On the screen. "--windows" adds the keyboard. */
-function nodes(...options) {
+/** On the screen. "--windows" adds the keyboard. Allow the proxy and the
+ * fixture router to answer while the emulator builds the accessibility tree. */
+async function nodes(...options) {
   let xml = "";
   // The dump fails while an animation runs.
   try {
-    xml = adb("exec-out", "uiautomator", "dump", ...options, "/dev/tty");
+    const args = ["exec-out", "uiautomator", "dump", ...options, "/dev/tty"];
+    xml = (await run("adb", args, { maxBuffer: 64 << 20 })).stdout;
   } catch {}
   return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, source]) => {
     const node = Object.fromEntries(
@@ -38,7 +42,7 @@ function nodes(...options) {
 async function find(label, check, seconds = 30, ...options) {
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {
-    const node = nodes(...options).find(check);
+    const node = (await nodes(...options)).find(check);
     if (node) return node;
     await wait(250);
   }
@@ -57,7 +61,7 @@ async function gone(name, seconds = 10) {
   const is = typeof name === "string" ? (id) => id === name : name;
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {
-    const list = nodes();
+    const list = await nodes();
     if (list.length && !list.some((n) => is(n["resource-id"] ?? ""))) return;
     await wait(250);
   }
@@ -189,7 +193,7 @@ try {
   await type("token", token);
   await tap("connect");
   await status("Connected");
-  const classes = new Set(nodes().map((n) => n.class));
+  const classes = new Set((await nodes()).map((n) => n.class));
   assert(classes.has("android.widget.EditText"));
   assert(classes.has("android.widget.TextView"));
   // A web view names itself here even when R8 renamed the class around it.

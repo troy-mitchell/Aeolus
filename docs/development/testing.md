@@ -599,6 +599,11 @@ short groups and check the address and port before connecting. Keep the token
 masked and check only the length of the entry before the daemon verifies it.
 Never print the token on a failed check.
 
+The connection scenario runs its proxy and its Fast fixture in the same
+process as the driver. Read the Android accessibility tree asynchronously
+while waiting for a response. Otherwise a slow screen dump can hold up the
+very request that the check is waiting for.
+
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
 client, one recorded send, the way back with the button in the header and with
