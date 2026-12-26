@@ -455,6 +455,9 @@ const useStyles = themed((c) => ({
   },
   // As far from the border as the text of the field.
   recipient: {
+    // Leave a full target even before Queue and Interrupt arrive. A send
+    // acknowledgement must not move the conversation up by a line.
+    minHeight: touch,
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: 90,

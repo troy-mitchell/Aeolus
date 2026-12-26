@@ -2803,6 +2803,20 @@ const cases = {
     await draft.fill("For the console");
     await ui.open(a);
     assert.equal(await value(), "");
+    // The second line of a project composer focuses the field without
+    // moving the insertion point, even before there are any send modes.
+    await draft.focus();
+    await draft.blur();
+    const recipient = item("compose-recipient");
+    await recipient.click();
+    assert((await recipient.boundingBox()).height >= 44);
+    assert(await draft.evaluate((node) => node === document.activeElement));
+    await page.keyboard.type("For it");
+    await draft.press("Home");
+    await recipient.click();
+    await page.keyboard.type("Not ");
+    assert.equal(await value(), "Not For it");
+    assert.deepEqual(sent(), []);
     await draft.fill("For the compiler");
     await ui.open(b);
     await draft.fill("For the parser");
@@ -3121,6 +3135,12 @@ const cases = {
       // Returning to a running conversation keeps Stop in reach even
       // beside a collapsed editor. A second Stop would be ambiguous.
       await stop.waitFor();
+      if (width < 600) {
+        // The project can restore the focus saved before leaving it.
+        if (await item("composer-actions").isVisible())
+          await item("composer-actions").click();
+        await item("dock-chat").waitFor();
+      }
       assert.equal(await stop.count(), 1);
       const bounds = await stop.boundingBox();
       assert(bounds.x >= 0 && bounds.x + bounds.width <= width);

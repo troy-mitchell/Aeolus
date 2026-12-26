@@ -198,7 +198,10 @@ when the user hides the panel.
 
 Keep Write round regardless of the length of the current title. A hint
 uses the same height limit as the field. Verify this both before and
-after focus. Long drafts should scroll within the editor.
+after focus. Long drafts should scroll within the editor. Reserve the full
+touch height for a project's recipient while writing. Pressing it focuses
+the draft without moving the cursor. Queue and Interrupt occupy that same
+row as the turn starts, keeping the message above it in place.
 
 On a phone the browser can leave the page at its original height while
 the keyboard covers part of it. Fit the whole app to the visible area
