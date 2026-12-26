@@ -346,6 +346,10 @@ there, because it takes every button and begins again at the other end. A row
 that leads to a place opens it through `useOpening()`, which takes the focus from
 the row. The title in the header is a live region for that. The keys that work
 everywhere and the sheet with all of them are in `Shortcuts.tsx`.
+Keep Console first for the list keys even when it lives in the phone
+dock. Include the inbox counts and each visible notice, including a
+shortcut beside a project. Tab follows the physical controls. An incoming
+notice must not replace the project row or take its focus.
 
 ## Verification
 

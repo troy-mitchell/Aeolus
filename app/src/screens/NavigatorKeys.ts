@@ -5,7 +5,7 @@ import type { Place } from "../../../client/trail.js";
 // The keys of the list of projects in a browser. The app has none of them.
 
 /** A group with the rows that show. A folded one has none. */
-export type Section = Pick<Group, "key"> & { data: Session[] };
+export type Section = Pick<Group, "key" | "counts"> & { data: Session[] };
 /**
  * Moves the focus through the rows, from the console to the settings, while it
  * is on one of them. Mount where the `links` and the `sections` are drawn.
