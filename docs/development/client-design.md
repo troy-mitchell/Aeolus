@@ -146,6 +146,10 @@ behind the activity ring and keep the status in words next to the agent.
 A completed run takes one line. Changing tools, elapsed time or preview
 content must leave the reader's selection in place.
 
+On short screens share one footer row between Usage, Settings and the
+theme switch. Keep full hit targets and spoken labels when only the icons
+fit. Leave room to see the archive heading and the rows it opens.
+
 Use the same project mark in the archive, search and confirmation sheets.
 Show the full destination name and directory before restoring or deleting.
 Group the items that stay separately from the items that will be deleted.

@@ -1,5 +1,5 @@
 import { memo, useMemo, useRef, useState, type ComponentRef } from "react";
-import { SectionList, View } from "react-native";
+import { SectionList, useWindowDimensions, View } from "react-native";
 import {
   links,
   pending,
@@ -46,11 +46,10 @@ export function Navigator() {
   const dark = useDark();
   const { drawer, go, open, setTheme, show } = useActions();
   const opening = useOpening();
-  const {
-    phone,
-    gutter,
-    left: { docked },
-  } = usePanels();
+  const { phone, gutter, left } = usePanels();
+  const { docked } = left;
+  const { height, fontScale } = useWindowDimensions();
+  const short = height < 520;
   const inbox = useSession((s) => s.page === "inbox");
   const pages = useSession((s) => links(s.state, s.page, s.subject));
   const groups = useSession((s) => sidebar(s.state, s.page, s.subject));
@@ -58,7 +57,10 @@ export function Navigator() {
   const [archive, setArchive] = useState(false);
   const [expanded, setExpanded] = useState<"needs" | "unread">();
   const sections = useMemo(
-    () => withInbox(groups, expanded).map((group) => group.key === "archived" && !archive ? { ...group, data: [] } : group),
+    () =>
+      withInbox(groups, expanded).map((group) =>
+        group.key === "archived" && !archive ? { ...group, data: [] } : group,
+      ),
     [groups, expanded, archive],
   );
   const visit = (page: Page) =>
@@ -82,21 +84,45 @@ export function Navigator() {
     folded.height = height;
     folded.opens = false;
   }
-  const link = ({ key, label, icon, current }: Link) => (
-    <Row
-      key={key}
-      id={key + "-link"}
-      icon={icon}
-      title={label}
-      selected={current}
-      low={docked}
-      onPress={() =>
-        key === "usage"
-          ? show("Usage")
-          : visit(key === "main" ? "chat" : (key as Page))
-      }
-    />
-  );
+  const link = ({ key, label, icon, current }: Link) => {
+    const onPress = () =>
+      key === "usage"
+        ? show("Usage")
+        : visit(key === "main" ? "chat" : (key as Page));
+    // Leave room for the list on a short screen, even with large text.
+    if (short && key !== "main")
+      return (
+        <Press
+          key={key}
+          id={key + "-link"}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          tip={label}
+          {...currentRow(current)}
+          onPress={onPress}
+          fill={current ? "selected" : "none"}
+          style={[styles.compact, current && styles.active]}
+        >
+          <Icon name={icon} tone="mid" />
+          {left.width >= 330 * fontScale && (
+            <Text lines={1} style={styles.shrink}>
+              {label}
+            </Text>
+          )}
+        </Press>
+      );
+    return (
+      <Row
+        key={key}
+        id={key + "-link"}
+        icon={icon}
+        title={label}
+        selected={current}
+        low={docked}
+        onPress={onPress}
+      />
+    );
+  };
   useListKeys(pages, sections);
   const [main, ...others] = pages;
   const settings = others.pop();
@@ -143,25 +169,25 @@ export function Navigator() {
         onContentSizeChange={reveal}
         renderSectionHeader={({ section }) => (
           <>
-          <Heading
-            group={section}
-            current={inbox}
-            low={docked}
-            unfolded={section.key === "archived" ? archive : undefined}
-            onPress={
-              section.key === "inbox"
-                ? () => visit("inbox")
-                : section.key === "archived"
-                  ? () => {
-                      folded.opens = !archive;
-                      setArchive(!archive);
-                    }
-                  : undefined
-            }
-            onHeight={(height) => {
-              folded.heading = height;
-            }}
-          />
+            <Heading
+              group={section}
+              current={inbox}
+              low={docked}
+              unfolded={section.key === "archived" ? archive : undefined}
+              onPress={
+                section.key === "inbox"
+                  ? () => visit("inbox")
+                  : section.key === "archived"
+                    ? () => {
+                        folded.opens = !archive;
+                        setArchive(!archive);
+                      }
+                    : undefined
+              }
+              onHeight={(height) => {
+                folded.heading = height;
+              }}
+            />
             {section.counts && (
               <View style={!docked && styles.paper}>
                 {section.counts.map(({ key, count, label }) => {
@@ -214,7 +240,9 @@ export function Navigator() {
           </View>
         )}
         renderSectionFooter={({ section }) =>
-          section.key === "archived" || section.data.length || (section.counts && !expanded) ? null : (
+          section.key === "archived" ||
+          section.data.length ||
+          (section.counts && !expanded) ? null : (
             <Text kind="small" style={styles.empty}>
               {section.counts ? tr("All caught up") : section.empty}
             </Text>
@@ -228,9 +256,14 @@ export function Navigator() {
           !docked && styles.separate,
         ]}
       >
-        {others.map(link)}
+        {!short && others.map(link)}
         <View style={styles.line}>
-          <View style={styles.grow}>{settings && link(settings)}</View>
+          {short && others.map(link)}
+          {short ? (
+            settings && link(settings)
+          ) : (
+            <View style={styles.grow}>{settings && link(settings)}</View>
+          )}
           <IconButton
             id="theme"
             label={dark ? tr("Light") : tr("Dark")}
@@ -314,7 +347,9 @@ function Heading(props: {
       <Text kind="small" tone={current ? "ink" : "muted"} style={styles.label}>
         {group.label}
       </Text>
-      {(!onPress || unfolded !== undefined) && <Text kind="small">{group.count}</Text>}
+      {(!onPress || unfolded !== undefined) && (
+        <Text kind="small">{group.count}</Text>
+      )}
     </>
   );
   if (!onPress)
@@ -362,11 +397,18 @@ const SessionRow = memo(function SessionRow(props: {
   const { key, title, current, notice, ...row } = props.session;
   const { delegation, status, shortcut } = row;
   const describe = (s: Session) =>
-    [s.label, s.status?.reason ?? s.status?.label, s.archived, s.notice?.text, s.hint]
+    [
+      s.label,
+      s.status?.reason ?? s.status?.label,
+      s.archived,
+      s.notice?.text,
+      s.hint,
+    ]
       .filter(Boolean)
       .join(" · ");
   function press({ question, archived, open: place }: Session) {
-    if (archived !== undefined) return show("ArchivedConversation", { subject: place.id });
+    if (archived !== undefined)
+      return show("ArchivedConversation", { subject: place.id });
     if (!question)
       return opening({ page: "chat", subject: place.id }, () =>
         peek(place.id, place.entry, place.visit),
@@ -382,7 +424,12 @@ const SessionRow = memo(function SessionRow(props: {
         <Row
           id={key}
           title={title}
-          detail={notice?.text ?? row.archived ?? status?.reason ?? (!props.low ? row.directory : undefined)}
+          detail={
+            notice?.text ??
+            row.archived ??
+            status?.reason ??
+            (!props.low ? row.directory : undefined)
+          }
           label={describe(props.session)}
           selected={current}
           low={props.low}
@@ -566,6 +613,15 @@ const useStyles = themed((c) => ({
   },
   half: { height: "50%", backgroundColor: c.amber },
   foot: { paddingTop: 9, borderTopWidth: 1, borderTopColor: c.line },
+  compact: {
+    flex: 1,
+    flexDirection: "row",
+    justifyContent: "center",
+    minHeight: touch,
+    alignItems: "center",
+    gap: 6,
+    borderRadius: radius.pill,
+  },
   line: { flexDirection: "row", alignItems: "center" },
   grow: { flex: 1 },
 }));

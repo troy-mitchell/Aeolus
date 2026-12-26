@@ -641,6 +641,16 @@ async function scenario(options) {
     await box("group-archived"),
   ];
   assert(heading.y >= around.y - 1, "The heading left the screen");
+  // The links still fit beside the theme switch on a short screen.
+  const foot = await box("settings-link");
+  const theme = await box("theme");
+  assert(foot.height >= 44 && theme.height >= 44);
+  assert(foot.x + foot.width <= theme.x + 1);
+  if (await item("usage-link").count()) {
+    const usage = await box("usage-link");
+    assert(Math.abs(usage.y - foot.y) < 1);
+    assert(usage.width >= 44 && usage.x + usage.width <= foot.x + 1);
+  }
   await page.setViewportSize({ width, height: options.height });
   if (phone) {
     await item("hide-projects").click();
