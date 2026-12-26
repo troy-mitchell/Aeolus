@@ -78,6 +78,9 @@ export function database(f) {
         .run(row.id, JSON.stringify(row)),
     );
   return {
+    write,
+    /** Add or replace a row of a table that has an id and a body. */
+    put,
     subject: (id, title) =>
       put("subjects", {
         id,

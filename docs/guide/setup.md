@@ -16,7 +16,9 @@ settings are incomplete, the first launch opens setup. You can also
 run `aeolus setup` directly. Choose the language, default architect and
 optional peers, Fast provider and model, optional execution and Web UI
 settings, then review and choose **Apply settings**. The Web UI defaults
-to off. Keep token authentication when enabling it.
+to off. Keep token authentication when enabling it. The same listener
+serves the [Android app](mobile.md). To use the app, enable the Web UI with
+an [address that the phone can reach](mobile.md#prepare-the-daemon).
 
 Use `:back` to revisit a section or `:quit` to pause. Completed choices
 are stored in an owned `setup-draft.json` beside the config. Resume

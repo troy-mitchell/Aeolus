@@ -100,9 +100,16 @@ can order by different dates. Use parent IDs to establish ancestry.
 
 ## Release separately
 
-Only prepare a release when requested. Set `version` to the agreed exact
-SemVer without a leading v. Use a clean, integrated main checkout. Run
-each block in order and stop on any error. Use the same shell throughout.
+Only prepare a release when requested. First check that the
+[README](../../README.md), its pictures and version examples,
+[PLAN.md](../PLAN.md) and the description and topics of the GitHub repository
+still describe the release. Commit corrections before the version change. The
+description and topics are outside Git. A maintainer changes them with
+`gh repo edit`.
+
+Set `version` to the agreed exact SemVer without a leading v. Use a clean,
+integrated main checkout. Run each block in order and stop on any error.
+Use the same shell throughout.
 
 ```sh
 set -eu

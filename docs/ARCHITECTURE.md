@@ -2,7 +2,8 @@
 
 Aeolus separates the conversation where a user requests work from the
 sessions that can change a project. One local daemon owns coordination and
-persistent state. The CLI, Rust terminal and optional browser are clients of that daemon.
+persistent state. The CLI, the Rust terminal, the optional browser client
+and the Android app are clients of that daemon.
 
 ```text
 CLI or terminal
@@ -10,7 +11,8 @@ CLI or terminal
       | HTTP over a Unix socket
       v
 Local daemon -------------------------------- SQLite
-      |    `--- Optional private HTTP and WebSocket listener --- Browser
+      |    `--- Optional private HTTP and WebSocket listener --+-- Browser
+      |                                                        `-- Android app
       |
       +-- Main console      -- answer, clarify, or propose an action
       |                                          |
@@ -181,22 +183,24 @@ a run can wait for quota without holding a workspace.
 | `src/modules/delegation/index.ts` | Child scheduling and parent review | [Orchestration](specs/08-orchestration.md) |
 | `src/core/config.ts`, `src/core/workspace.ts`, `src/control/dispatcher.ts` | Canonical paths, independent sessions and writer claims | [Workspaces](specs/09-workspaces.md) |
 
-## Browser and terminal clients
+## Terminal, browser and app clients
 
-The [browser](guide/web.md) uses the same application request handler as
-the terminal. The dispatcher owns validation, idempotent effects and
-attempt identity. The browser transport projects visible state and tracks
-revision hashes for incremental updates. The Unix event stream retains
-its independent cursor. The browser client is the web export of `app/`. A
-release contains it. In a checkout the command line
-[builds it](guide/maintenance.md#build-the-browser-client) before it starts a
-daemon with a browser listener. The daemon reads the exported files at startup,
-serves exactly those and never builds or downloads one.
+The [browser](guide/web.md) and the [Android app](guide/mobile.md) use the
+same application request handler as the terminal. The dispatcher owns
+validation, idempotent effects and attempt identity. The private listener
+serves both. It projects visible state and tracks revision hashes for
+incremental updates. The Unix event stream retains its independent cursor.
 
-[Android](guide/mobile.md) renders the same React Native screens with
-native controls. The [shared client](../client/AGENTS.md) supplies the
-decisions, conversation marks and theme. The [screen components](../app/AGENTS.md)
-apply the [visual rules](development/client-design.md) to each window.
+The browser client is the web export of `app/`. A release contains it. In a
+checkout the command line [builds it](guide/maintenance.md#build-the-browser-client)
+before it starts a daemon with a web listener. The daemon reads the exported
+files at startup, serves exactly those and never builds or downloads one.
+
+The Android app renders the same React Native screens with native controls.
+It carries its own screens and takes only data from the daemon. The
+[shared client](../client/AGENTS.md) supplies the decisions, conversation
+marks and theme to both. The [screen components](../app/AGENTS.md) apply
+the [visual rules](development/client-design.md) to each window.
 The terminal, browser and app use the English keys and Simplified Chinese
 catalog in `ui/`. Only the presentation layer translates them.
 
@@ -212,7 +216,8 @@ contains keyed digests. The dispatcher, database and project workers
 never receive device credentials.
 [Temporary network access](guide/web.md#temporary-network-access) delegates
 authorization to the private network for one daemon lifetime.
-The browser treats conversation content as data and draws Markdown without
+The app keeps the primary token in the Android Keystore. The browser and
+the app treat conversation content as data and draw Markdown without
 injecting HTML. See [browser transport](specs/07-event-delivery.md#browser-transport).
 
 
