@@ -150,7 +150,9 @@ uses the same data and keeps the same refresh schedule.
 ## Floating conversation
 
 Open the project above the console using the same reader and composer
-as the full view. Give it the project mark, its name, an expand action
+as the full view. Keep it within 640 points plus any right safe area.
+Use the phone's separate paper replies here even on a wide desktop.
+Give it the project mark, its name, an expand action
 and Close. Keep the phone dock on the underlying page. A thin green rule
 in the margin locates a requested message without tinting its text.
 Keep long project names from displacing the sender, time or copy action.

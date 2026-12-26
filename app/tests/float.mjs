@@ -291,6 +291,22 @@ const cases = {
       await item(line).click();
       await ui.floats("Field notes");
       await of("highlight").waitFor();
+      // The preview keeps the project mark next to its title. Only a slim
+      // line points out the target, leaving selection and links available.
+      const tile = await ui.float
+        .locator("svg:has([id^=mark])")
+        .first()
+        .boundingBox();
+      const heading = await of("float-title").boundingBox();
+      assert(tile && tile.x + tile.width <= heading.x + 1);
+      const lineStyle = await of("highlight").evaluate((node) => {
+        const { width, pointerEvents, backgroundColor } =
+          getComputedStyle(node);
+        return [parseFloat(width), pointerEvents, backgroundColor];
+      });
+      assert(lineStyle[0] > 0 && lineStyle[0] <= 4);
+      assert.equal(lineStyle[1], "none");
+      assert.notEqual(lineStyle[2], "rgba(0, 0, 0, 0)");
       const top = async (id) => (await of(id).boundingBox()).y;
       const down = (await top("entry-reply-notes58")) - (await top("entries"));
       assert(down >= 0 && down < 500, "at the beginning of the reply: " + down);
@@ -961,6 +977,55 @@ const cases = {
       await ui.end();
     }
     ok("pictures");
+  },
+
+  /** Near the end, the next message can move the console. A keyboard
+   * that belongs to another conversation cannot. */
+  async keyboard() {
+    const id = fresh("typing");
+    long(
+      data,
+      id,
+      18,
+      Array.from({ length: 18 }, (_, i) => i),
+    );
+    const ui = await client("keyboard");
+    const { page, item } = ui;
+    const list = item("entries");
+    await ui.knows(id);
+    const gap = () =>
+      list.evaluate((n) => n.scrollHeight - n.clientHeight - n.scrollTop);
+    // Earlier turns can leave an unread card above the end.
+    await ui.scroll(list, await list.evaluate((n) => n.scrollHeight));
+    await until(async () => (await gap()) <= 1, "at the end");
+    await ui.scroll(list, -30);
+    const before = await gap();
+    assert(before > 5 && before < 55, "near but off the end: " + before);
+    const viewport = await list.elementHandle();
+    const top = () => viewport.evaluate((n) => n.scrollTop);
+    const y = await top();
+    const actions = await ui.actions();
+    await actions.evaluate((actions, id) => actions.peek(id), id);
+    await ui.floats("Field notes");
+    await ui.of("draft").focus();
+    for (const height of [512, 844]) {
+      await page.setViewportSize({ width: 390, height });
+      await ui.rest(350);
+      assert(
+        Math.abs((await top()) - y) <= 1,
+        "the covered list moved at " + height,
+      );
+    }
+    // The first Escape returns from writing to reading in this project.
+    assert(await ui.of("draft").evaluate((n) => n === document.activeElement));
+    await page.keyboard.press("Escape");
+    assert(await ui.float.isVisible());
+    assert(await ui.of("draft").evaluate((n) => n !== document.activeElement));
+    await page.keyboard.press("Escape");
+    await ui.landed();
+    assert(Math.abs((await gap()) - before) <= 1, "return to the same line");
+    await ui.end();
+    ok("typing above a console near the end leaves it in place");
   },
 
   /**

@@ -13,7 +13,6 @@ import {
   Animated,
   Easing,
   ScrollView,
-  StyleSheet,
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
@@ -22,9 +21,10 @@ import {
 } from "react-native";
 import { lasting, type Spot } from "../../../client/position.js";
 import { divider as dayLabel } from "../../../client/text.js";
+import { usePlace } from "../place";
 import { docked } from "../ui/sizes";
 import type { Exposure } from "../../../client/reading.js";
-import { Appear, column, side, themed, useReducedMotion, Text } from "../ui";
+import { Appear, column, side, themed, useFloating, useReducedMotion, Text } from "../ui";
 import { move } from "../ui/motion";
 import { nativeDriver } from "../ui/platform";
 import {
@@ -143,6 +143,8 @@ export function ConversationList(props: {
   const { rows, shown } = props;
   const styles = useStyles();
   const window = useWindowDimensions();
+  const { floating, subject } = usePlace();
+  const behind = useFloating() && !floating && subject === "main";
   const still = useReducedMotion();
   const list = useRef<ScrollViewInstance>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -573,6 +575,7 @@ export function ConversationList(props: {
           // Without rows the head fills the screen.
           floor: rows.length ? floor : 0,
           hold: 2 + i,
+          viewport: settled ? height : 0,
         };
       },
       /** After React has committed what draw() returned. */
@@ -823,7 +826,7 @@ export function ConversationList(props: {
     };
   }
 
-  const { range, above, below, floor, hold } = live.draw(rows);
+  const { range, above, below, floor, hold, viewport } = live.draw(rows);
   useLayoutEffect(() => {
     live.look();
     live.commit(hold);
@@ -837,7 +840,17 @@ export function ConversationList(props: {
   }, [marked]);
 
   return (
-    <Animated.View style={[styles.list, { opacity: visible }]}>
+    // A keyboard in the floating project resizes the whole window. Keep the
+    // console's measured viewport until it is visible again. Even without a
+    // new message, following a shorter viewport would snap a reader who is
+    // near the end to the very last line.
+    <Animated.View
+      style={[
+        styles.list,
+        { opacity: visible },
+        behind && viewport > 0 && { minHeight: viewport, maxHeight: viewport },
+      ]}
+    >
       <ScrollView
         ref={list}
         testID="entries"
@@ -862,7 +875,7 @@ export function ConversationList(props: {
             <Slot
               key={row.key}
               row={row}
-              paper={window.width < docked.left}
+              paper={!!floating || window.width < docked.left}
               day={dayAt(rows, at, props.previousAt)}
               divided={at > 0 && spacing(rows[at - 1], row).divided}
               after={after}
@@ -937,7 +950,7 @@ const Slot = memo(function Slot(props: {
   );
 });
 
-/** Fades out behind the entry that was opened. */
+/** A slim locator beside the opened entry. Leave the text selectable. */
 function Highlight(props: { still: boolean; bottom: number }) {
   const styles = useStyles();
   const opacity = useRef(new Animated.Value(1)).current;
@@ -955,9 +968,7 @@ function Highlight(props: { still: boolean; bottom: number }) {
       testID="highlight"
       pointerEvents="none"
       style={[
-        StyleSheet.absoluteFill,
         styles.highlight,
-        props.still && styles.bar,
         { opacity, bottom: props.bottom },
       ]}
     />
@@ -985,11 +996,11 @@ const useStyles = themed((c) => ({
   row: { width: "100%" },
   tail: { height: TAIL },
   highlight: {
-    marginHorizontal: -8,
-    borderRadius: 10,
-    backgroundColor: c.active,
-    borderLeftWidth: 3,
-    borderLeftColor: c.accent,
+    position: "absolute",
+    top: 0,
+    left: -9,
+    width: 3,
+    borderRadius: 2,
+    backgroundColor: c.live,
   },
-  bar: { borderLeftWidth: 2, borderLeftColor: c.accent },
 }));
