@@ -3147,6 +3147,15 @@ const cases = {
       assert(Math.min(bounds.width, bounds.height) >= 44);
       await stop.click();
       await question.waitFor();
+      if (width < 600) {
+        await answer("dismiss");
+        await question.waitFor({ state: "detached" });
+        await item("dock-chat").waitFor();
+        assert.equal(await stop.count(), 1);
+        assert.deepEqual(sent("/cancel"), []);
+        await stop.click();
+        await question.waitFor();
+      }
       await answer("confirm");
       await until(() => sent("/cancel").length, "stopped");
       const [{ path, body }] = sent("/cancel");
@@ -3156,7 +3165,13 @@ const cases = {
       await f.until((s) => !s.runs.some((r) => r.status === "running"));
       await stop.waitFor({ state: "detached" });
       if (width < 600) {
+        // Returning from the confirmation must not focus the old field
+        // and reopen the editor without a press.
         await item("dock-chat").waitFor();
+        assert.equal(
+          await draft.evaluate((n) => n === document.activeElement),
+          false,
+        );
         assert.equal(await send.count(), 0);
         await draft.tap();
       }

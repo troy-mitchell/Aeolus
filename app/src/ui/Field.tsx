@@ -91,6 +91,7 @@ export function Field(
       selectionColor={colors.accent}
       cursorColor={colors.accent}
       aria-busy={busy}
+      {...(launcher && platform.parked)}
       {...input}
       onChangeText={(text) => {
         if (!busy) input.onChangeText(text);

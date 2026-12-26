@@ -247,6 +247,7 @@ function drawn(node: HTMLElement) {
 const byId = (id: string) =>
   document.querySelector<HTMLElement>(`[data-testid="${CSS.escape(id)}"]`);
 const focusable = "input, textarea, a[href], [tabindex='0']";
+export const parked = { dataSet: { parked: "" } };
 export function useSurface(covered: boolean, above = false) {
   const node = useRef<HTMLElement>(null);
   const last = useRef<HTMLElement>(undefined);
@@ -266,7 +267,9 @@ export function useSurface(covered: boolean, above = false) {
       const first = above && surface.querySelector<HTMLElement>(focusable);
       const next =
         (last.current && drawn(last.current)) ?? (first || undefined);
-      if (next) focus(next);
+      // A field that has become the Write button must stay parked. A
+      // deliberate press, Tab or the writing shortcut can still focus it.
+      if (next && !next.hasAttribute("data-parked")) focus(next);
     }
     return () => surface.removeEventListener("focusin", remember);
   }, [covered]);
