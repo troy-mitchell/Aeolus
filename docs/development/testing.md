@@ -702,6 +702,10 @@ node app/tests/build.mjs "$(mktemp -d)"
 ```
 
 Runtime discovers the browser model, catalog and HTTP transport tests.
+The [HTTP checks](../../tests/web.test.ts) compare plain, compressed and
+compact responses for the same revision. Wait for automatic naming to
+settle before comparing them. A failed title request also advances the
+event sequence after the run completes.
 The `tests/client-*.test.ts` files check the decisions of the
 [shared modules](../../client/AGENTS.md) without a page: rows and their
 order, both languages, exact requests, replaced attempts, lost responses
