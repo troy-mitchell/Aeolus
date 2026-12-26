@@ -24,7 +24,15 @@ import { divider as dayLabel } from "../../../client/text.js";
 import { usePlace } from "../place";
 import { docked } from "../ui/sizes";
 import type { Exposure } from "../../../client/reading.js";
-import { Appear, column, side, themed, useFloating, useReducedMotion, Text } from "../ui";
+import {
+  Appear,
+  column,
+  side,
+  themed,
+  useFloating,
+  useReducedMotion,
+  Text,
+} from "../ui";
 import { move } from "../ui/motion";
 import { nativeDriver } from "../ui/platform";
 import {
@@ -220,7 +228,8 @@ export function ConversationList(props: {
     const due = () => Math.abs(content - Math.max(size(), height)) > BLANK;
     /** Whether to follow the end from here. The report would lead there. */
     const close = (y: number, viewport = height) =>
-      Math.max(0, size() - viewport) - y < (brought || (held !== undefined && due()) ? 1 : NEAR);
+      Math.max(0, size() - viewport) - y <
+      (brought || (held !== undefined && due()) ? 1 : NEAR);
     /** The upper edge of the screen in the content. */
     function position() {
       if (goal?.key !== undefined) return want(goal);
@@ -393,16 +402,17 @@ export function ConversationList(props: {
       if (!settled) {
         settled = true;
         if (latest.current.instant) visible.setValue(1);
-        else move(visible, 1, "appear", () => {
-          if (!opening || gone) return;
-          opening = false;
-          if (
-            rows?.length &&
-            rows.length <= complete &&
-            !covers(mounted(), { first: 0, end: rows.length })
-          )
-            redraw();
-        });
+        else
+          move(visible, 1, "appear", () => {
+            if (!opening || gone) return;
+            opening = false;
+            if (
+              rows?.length &&
+              rows.length <= complete &&
+              !covers(mounted(), { first: 0, end: rows.length })
+            )
+              redraw();
+          });
       }
       check();
       latest.current.onMove();
@@ -875,6 +885,7 @@ export function ConversationList(props: {
             <Slot
               key={row.key}
               row={row}
+              paired={pair(row, rows[at + 1]) || pair(rows[at - 1], row)}
               paper={!!floating || window.width < docked.left}
               day={dayAt(rows, at, props.previousAt)}
               divided={at > 0 && spacing(rows[at - 1], row).divided}
@@ -905,7 +916,19 @@ function dayAt(rows: RowModel[], at: number, previousAt?: number) {
   return dayLabel(here.entry.at, previousAt);
 }
 
+// Two independent targets share a surface only when both parts of a
+// folded turn are on the page. A page can start or end with either part.
+function pair(a?: RowModel, b?: RowModel) {
+  return (
+    a?.kind === "message" &&
+    a.folded &&
+    b?.kind === "folded" &&
+    a.turn?.key === b.turn.key
+  );
+}
+
 const Slot = memo(function Slot(props: {
+  paired: boolean;
   paper: boolean;
   day: string;
   row: RowModel;
@@ -942,6 +965,7 @@ const Slot = memo(function Slot(props: {
         )}
         <ConversationRow
           row={row}
+          paired={props.paired}
           paper={props.paper}
           divided={props.divided && !props.day}
         />
@@ -967,10 +991,7 @@ function Highlight(props: { still: boolean; bottom: number }) {
     <Animated.View
       testID="highlight"
       pointerEvents="none"
-      style={[
-        styles.highlight,
-        { opacity, bottom: props.bottom },
-      ]}
+      style={[styles.highlight, { opacity, bottom: props.bottom }]}
     />
   );
 }

@@ -640,6 +640,21 @@ const cases = {
     assert.equal(await button.getAttribute("aria-expanded"), "false");
     assert.equal(await button.getAttribute("aria-label"), "Expand turn");
     await ui.shot("folded");
+    const request = item("entry-ask-notes999");
+    const result = item("entry-reply-notes999");
+    const projectLink = request.getByRole("link", { name: /Field notes/ });
+    await projectLink.waitFor();
+    assert.equal(await projectLink.innerText(), "Field notes");
+    const [tile, link] = await Promise.all([
+      button.boundingBox(),
+      request.getByRole("link").boundingBox(),
+    ]);
+    assert(
+      tile.width >= 44 && tile.height >= 44 && tile.x + tile.width <= link.x,
+    );
+    const above = await request.boundingBox();
+    const below = await result.boundingBox();
+    assert(Math.abs(above.y + above.height - below.y) <= 1, "one surface");
     // At the end, where the list would otherwise follow the new text. React
     // draws on a message to itself, which takes some frames on a busy page.
     for (const late of [0, 120]) {
@@ -759,6 +774,11 @@ const cases = {
     );
     assert.equal(await beside("the folded mark"), open);
     ok("the turn control stays beside the byline or preview");
+    // The fixture sends this last reply while the previous press may
+    // still hold the list. Bring it into view before measuring the press.
+    // An automatic scroll by the driver would be part of the sample.
+    await wheel(1000);
+    await until(async () => (await place()).left <= 1, "the last reply");
     // Its result leads nowhere, so it unfolds the turn and is what stays.
     await still("entry-reply-own", "a press on the text", () =>
       item("entry-reply-own").getByText("None of them.").click(),
@@ -926,15 +946,17 @@ const cases = {
     assert.equal(await height(), folded);
     ok("the end stays at the end while all turns unfold and fold");
 
-    // In the middle the first request on the screen keeps its place.
-    await wheel(-300);
-    const request = await ui.list.evaluate((list) => {
-      const { top } = list.getBoundingClientRect();
-      return [...list.querySelectorAll('[data-testid^="fold-"]')].find(
-        (n) => n.getBoundingClientRect().top >= top,
-      ).dataset.testid;
-    });
-    assert.notEqual(request, first);
+    // Put the start of the row just below the edge. Depending on the
+    // font, padding and row height a fixed wheel delta could put either
+    // half of a card there. They have independent anchors.
+    const align = async (id) => {
+      await wheel((await ui.top(id)) - 12);
+      await until(async () => Math.abs((await ui.top(id)) - 12) <= 1, id);
+    };
+    const ask = "entry-ask-notes992";
+    const request = "fold-ask-notes992";
+    await align(ask);
+    assert((await ui.top(first)) < 0, "the list is away from the beginning");
     await still(request, "unfolding all", () => all("unfold"));
     assert.equal(await open(request), "true");
     await ui.shot("unfolded");
@@ -942,6 +964,14 @@ const cases = {
     assert.equal(await open(request), "false");
     await ui.shot("folded");
     ok("the request on the screen stays while all turns unfold and fold");
+
+    const answer = "entry-reply-notes992";
+    await align(answer);
+    await still(answer, "unfolding at the result", () => all("unfold"));
+    assert.equal(await open(request), "true");
+    await still(answer, "folding at the result", () => all("fold"));
+    assert.equal(await open(request), "false");
+    ok("a folded result at the edge keeps its place too");
 
     // Deep in a reply only its request remains, which is then at the top.
     await all("unfold");
@@ -3104,8 +3134,8 @@ const cases = {
       assert.equal(body.expectedAttempt, run.attempt);
       assert.equal(body.expectedStatus, "running");
       await f.until((s) => !s.runs.some((r) => r.status === "running"));
-      await stop.waitFor({state: "detached"});
-      if(width < 600) {
+      await stop.waitFor({ state: "detached" });
+      if (width < 600) {
         await item("dock-chat").waitFor();
         assert.equal(await send.count(), 0);
         await draft.tap();
@@ -3119,17 +3149,23 @@ const cases = {
   },
 
   async layouts() {
-    const id = await project("Notes review");
-    const shown = (await f.api()).entries
-      .filter((e) => e.subject === id)
-      .at(-1);
-    data.text(shown.id, reply("shown", 6));
     for (const width of [390, 1360])
       for (const [theme, language] of [
         ["light", "en"],
         ["dark", "zh-CN"],
       ]) {
         const name = `layout-${width}-${theme}`;
+        // A visit can send a read receipt before the browser closes. The
+        // next viewport needs its own unread reply, even on a slow machine.
+        const id = await project("Notes review");
+        const snapshot = await f.api();
+        const shown = snapshot.entries.filter((e) => e.subject === id).at(-1);
+        assert(
+          snapshot.inbox.some(
+            (row) => row.subject === id && row.kind === "unread",
+          ),
+        );
+        data.text(shown.id, reply("shown", 6));
         const ui = await client(name, { width, theme, language });
         await ui.shot("console");
         // Nobody has read the reply yet, also when the view before took long.

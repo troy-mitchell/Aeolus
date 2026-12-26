@@ -6,7 +6,7 @@ import {
   type ComponentRef,
   type ReactNode,
 } from "react";
-import { Animated, StyleSheet, View } from "react-native";
+import { Animated, StyleSheet, useWindowDimensions, View } from "react-native";
 import type {
   Card,
   CardLine,
@@ -28,10 +28,19 @@ import {
   themed,
   touch,
 } from "../ui";
+import { usePlace } from "../place";
+import { docked } from "../ui/sizes";
 import { move } from "../ui/motion";
 import { RunMark, tones } from "./RunMark";
 
 type Open = (target: Target) => void;
+
+function useCard() {
+  const styles = useStyles();
+  const { floating } = usePlace();
+  const { width } = useWindowDimensions();
+  return [styles.card, (floating || width < docked.left) && styles.paper];
+}
 
 /**
  * A running turn: its state, the latest update, the present step, and its
@@ -52,10 +61,11 @@ export function RunCardView(props: {
   children?: ReactNode;
 }) {
   const styles = useStyles();
+  const surface = useCard();
   const { card, onOpen, onDetails } = props;
   const { head, lines, subagents, jobs, preview } = card;
   return (
-    <View testID={"run-" + props.id} style={styles.card}>
+    <View testID={"run-" + props.id} style={surface}>
       <View>
         {/* Behind its texts, which a screen reader finds one by one. */}
         <Press
@@ -103,9 +113,10 @@ export function RunCardView(props: {
  */
 export function WorkView({ id, work }: { id: string; work: Work }) {
   const styles = useStyles();
+  const surface = useCard();
   const { head, waits, said, text, count } = work;
   return (
-    <View testID={"work-" + id} style={styles.card}>
+    <View testID={"work-" + id} style={surface}>
       {/* A screen reader says this once. Everything else changes all the time.
           Android repeats a region whose content does, so it is none of that. */}
       <Text
@@ -219,8 +230,14 @@ function HeadLine(props: {
   return (
     // On a card the button behind it has the same name.
     <View aria-hidden={!props.over} style={styles.head}>
-      <View style={styles.mark}>
-        <RunMark mark={mark} size={14} still={props.still} />
+      <View
+        style={[
+          styles.mark,
+          !props.over && styles.badge,
+          !props.over && !props.still && mark === "running" && styles.live,
+        ]}
+      >
+        <RunMark mark={mark} size={props.over ? 14 : 16} still={props.still} />
       </View>
       <Text
         kind={quiet ? "small" : "label"}
@@ -382,28 +399,37 @@ const SubagentRow = memo(function SubagentRow({ row }: { row: CardRow }) {
 });
 
 /** The width of a sign and the room beside it. */
-export const gutter = 21;
+export const gutter = 31;
 
 const useStyles = themed((c) => ({
-  // Tinted and without a border, so that it reads as a part of the text.
+  // Use paper over the sky and a single tint on the desktop reading pane.
   card: {
     gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     borderRadius: radius.card,
-    backgroundColor: c.raised,
+    backgroundColor: c.soft,
   },
+  paper: { backgroundColor: c.paper },
   // All of the head answers a press, up to the edges of the card.
   target: {
     position: "absolute",
-    top: -8,
+    top: -12,
     bottom: -3,
-    left: -12,
-    right: -12,
+    left: -16,
+    right: -16,
     borderRadius: radius.card,
   },
   head: { minHeight: 22, flexDirection: "row", alignItems: "center", gap: 7 },
-  mark: { width: gutter - 7, alignItems: "center" },
+  mark: { width: 14, alignItems: "center" },
+  badge: {
+    width: gutter - 7,
+    height: gutter - 7,
+    borderRadius: radius.pill,
+    justifyContent: "center",
+    backgroundColor: c.chip,
+  },
+  live: { backgroundColor: c.positive },
   strong: { fontWeight: "600" },
   shrink: { flexShrink: 1 },
   fill: { flex: 1 },

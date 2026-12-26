@@ -110,10 +110,23 @@ const draft = async (text) =>
 const density = Number(shell("wm", "density").match(/\d+/)[0]) / 160;
 /** Drag the list by `points` without a fling. Down shows earlier text. */
 async function drag(points) {
-  const { x, y } = seen((n) => n.id === "entries");
+  const { x, y } = await byId("entries");
   const by = Math.round((points * density) / 2);
   shell("input", "swipe", x, y - by, x, y + by, 900);
   await wait(700);
+}
+/** Move a known button just below its position at the end of the list. */
+async function nearEnd(folded) {
+  // On a busy machine a finger loses the first part of its way.
+  let left, row;
+  for (let i = 0; i < 5; i++) {
+    row = await byId(folded.id);
+    left = (row.top - folded.top) / density;
+    if (left > 5 && left < 55) break;
+    await drag(30 - left);
+  }
+  assert(left > 5 && left < 55, "the end is " + left + " further down");
+  return row;
 }
 async function fling() {
   const { x, top, bottom } = seen((n) => n.id === "entries");
@@ -513,14 +526,16 @@ const cases = {
       assert(Math.abs(now.top - row.top) <= 2, `${label} moved ${row.id}`);
       return now;
     };
-    let row = folds().at(-1);
+    let row = await until("the last turn", () => folds().at(-1));
     await pressed("unfolding at the end", row);
     capture("unfolded");
     await pressed("folding at the end", row);
     await drag(300);
     await drag(300);
     const list = await byId("entries");
-    row = folds().find((n) => n.top > list.top + (list.bottom - list.top) / 4);
+    row = await until("a turn in the middle", () =>
+      folds().find((n) => n.top > list.top + (list.bottom - list.top) / 4),
+    );
     await pressed("unfolding in the middle", row);
     await pressed("folding in the middle", row);
     // So close to the end that the list may follow what comes next.
@@ -532,15 +547,7 @@ const cases = {
     const folded = await byId("fold-ask-" + brief);
     await pressed("unfolding a short turn", folded);
     await toEnd();
-    // On a busy machine a finger loses the first part of its way.
-    let left;
-    for (let i = 0; i < 5; i++) {
-      row = await byId(folded.id);
-      left = (row.top - folded.top) / density;
-      if (left > 5 && left < 55) break;
-      await drag(30 - left);
-    }
-    assert(left > 5 && left < 55, "the end is " + left + " further down");
+    row = await nearEnd(folded);
     await pressed("folding close to the end", row);
     ok("the pressed row stays while its turn unfolds and folds");
   },
@@ -549,9 +556,13 @@ const cases = {
   async floating() {
     await home();
     await toEnd();
-    // A place just above the end counts as the end, and a keyboard leads there.
-    await drag(-200);
-    const row = nodes().findLast((n) => n.id.startsWith("fold-"));
+    // Following the end does not mean the scroll offset is at its limit.
+    // Exercise that gap even when running this case on its own.
+    await drag(-100);
+    const last = await until("a folded turn on the console", () =>
+      nodes().findLast((n) => n.id.startsWith("fold-")),
+    );
+    const row = await nearEnd(last);
     const of = (id) =>
       until(id + " above the console", () =>
         floating().find((n) => n.id === id),
@@ -560,10 +571,13 @@ const cases = {
       until("the draft " + text, () =>
         floating().find((n) => n.id === "draft" && n.text === text),
       );
-    const landed = async (label) => {
+    const landed = async (label, anchor = row) => {
       await gone("a floating project", (n) => n.id === "float");
-      const { top } = await byId(row.id);
-      assert(Math.abs(top - row.top) <= 2, `${label} moved the console`);
+      const { top } = await byId(anchor.id);
+      assert(
+        Math.abs(top - anchor.top) <= 2,
+        `${label} moved the console by ${top - anchor.top}`,
+      );
       await draft("Ask anything across your projects…");
     };
     const [wide, high] = shell("wm", "size").match(/\d+/g).map(Number);
@@ -618,6 +632,9 @@ const cases = {
     shell("input", "swipe", x, y, x, Math.round(y + 400 * density), 200);
     await landed("a swipe down");
 
+    // A full visit records an end position as such. Start it at the limit.
+    await drag(-100);
+    assert(Math.abs((await byId(last.id)).top - last.top) <= 2);
     await choose("notes");
     await of("entries");
     await wait(800);
@@ -630,7 +647,7 @@ const cases = {
     await gone("a floating project", (n) => n.id === "float");
     await byText(line.text);
     await tap("back");
-    await landed("the way back");
+    await landed("the way back", last);
     ok("the full project shows the same text, and the console is where it was");
 
     try {

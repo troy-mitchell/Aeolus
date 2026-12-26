@@ -23,6 +23,7 @@ import {
   Icon,
   Markdown,
   Press,
+  SubjectMark,
   radius,
   Text,
   themed,
@@ -87,13 +88,14 @@ export function guess(row: RowModel) {
   if (row.kind === "news") return 30;
   if (row.kind === "progress") return row.outcome ? 46 : 150;
   if (row.kind === "work") return 101;
-  if (row.kind === "folded") return 40;
-  return row.folded ? 44 : 80 + row.text.length * 0.7;
+  if (row.kind === "folded") return touch;
+  return row.folded ? touch : 80 + row.text.length * 0.7;
 }
 
 /** One row of transcript() as the browser draws it on a phone. */
 export const ConversationRow = memo(function ConversationRow(props: {
   row: RowModel;
+  paired: boolean;
   divided: boolean;
   paper: boolean;
 }) {
@@ -106,9 +108,14 @@ export const ConversationRow = memo(function ConversationRow(props: {
   return (
     <Appear still again={row.kind}>
       {row.kind === "folded" ? (
-        <Result row={row} />
+        <Result row={row} paper={props.paper} paired={props.paired} />
       ) : (
-        <Written row={row} paper={props.paper} divided={props.divided} />
+        <Written
+          row={row}
+          paired={props.paired}
+          paper={props.paper}
+          divided={props.divided}
+        />
       )}
     </Appear>
   );
@@ -130,10 +137,12 @@ function News({ text }: { text: string }) {
 
 function Written({
   row,
+  paired,
   divided,
   paper,
 }: {
   row: Message;
+  paired: boolean;
   divided: boolean;
   paper: boolean;
 }) {
@@ -145,10 +154,22 @@ function Written({
       {...events}
       style={[
         divided && styles.divided,
+        row.folded && styles.noRule,
         row.folded && level(row, divided),
         paper && !row.mine && !row.folded && styles.reply,
       ]}
     >
+      {row.folded && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.surface,
+            paper && styles.paper,
+            paired && styles.first,
+            divided && { top: row.source ? 6 : divider - 1 },
+          ]}
+        />
+      )}
       {/* The button that was pressed stays, and with it the focus. */}
       <Tools row={row} divided={divided} near={near} />
       {/* What a press unfolds or folds. A row that only comes into reach of
@@ -245,6 +266,7 @@ function Tools({
     <View
       style={[
         styles.tools,
+        !!turn && styles.turnTools,
         beside(row) && !author && styles.beside,
         author && styles.byline,
         author && beside(row) && styles.levelByline,
@@ -261,7 +283,11 @@ function Tools({
           onPress={() => fold(row)}
           style={styles.fold}
         >
-          <Chevron open={!folded} tone="mid" />
+          {folded && source?.mark ? (
+            <SubjectMark mark={source.mark} size={30} />
+          ) : (
+            <Chevron open={!folded} tone="mid" />
+          )}
         </Press>
       )}
       {source && !folded && <Source source={source} />}
@@ -311,7 +337,7 @@ function Source(props: {
     >
       <View style={styles.chip}>
         <Text kind="small" tone="mid" lines={1} style={styles.shrink}>
-          {source.label}
+          {props.short ? (source.title ?? source.label) : source.label}
         </Text>
         <Icon name="link" size={11} tone="mid" />
       </View>
@@ -331,15 +357,12 @@ function Folded({ row }: { row: Message }) {
         onPress={() => fold(row)}
         style={[styles.folded, styles.level]}
       >
-        <Text
-          kind="label"
-          tone={row.mine ? "accent" : "ink"}
-          lines={1}
-          style={styles.author}
-        >
-          {row.name}
-        </Text>
-        <Text lines={1} style={styles.excerpt}>
+        {!row.mine && (
+          <Text kind="label" lines={1} style={styles.author}>
+            {row.name}
+          </Text>
+        )}
+        <Text kind="label" lines={1} style={[styles.excerpt, styles.title]}>
           {row.excerpt}
         </Text>
         {!!row.unread && (
@@ -363,7 +386,15 @@ function Folded({ row }: { row: Message }) {
  * What came of a folded turn, or where it is. A press opens its project at
  * that reply. Without a project it unfolds the turn, as its request does.
  */
-function Result({ row }: { row: FoldedTurn }) {
+function Result({
+  row,
+  paper,
+  paired,
+}: {
+  row: FoldedTurn;
+  paper: boolean;
+  paired: boolean;
+}) {
   const styles = useStyles();
   const fold = useContext(Fold);
   const { peek } = useActions();
@@ -378,18 +409,21 @@ function Result({ row }: { row: FoldedTurn }) {
       }
     : { ...folded(row.label), onPress: () => fold(row) };
   return (
-    <View testID={row.run ? "run-" + row.run : "entry-" + row.key}>
+    <View
+      testID={row.run ? "run-" + row.run : "entry-" + row.key}
+      style={[styles.tile, paper && styles.paper, paired && styles.last]}
+    >
       <Press
         tip={[row.time, row.label].filter(Boolean).join("\n")}
         {...press}
-        style={styles.folded}
+        style={[styles.folded, styles.result]}
       >
         {mark && (
           <View style={styles.mark}>
             <RunMark mark={mark} />
           </View>
         )}
-        <Text kind="label" lines={1} style={styles.author}>
+        <Text kind="small" tone="mid" lines={1} style={styles.author}>
           {name}
         </Text>
         {!!word && (
@@ -397,7 +431,12 @@ function Result({ row }: { row: FoldedTurn }) {
             {word}
           </Text>
         )}
-        <Text lines={1} tone={tone ?? "body"} style={styles.excerpt}>
+        <Text
+          kind="small"
+          lines={1}
+          tone={tone ?? "mid"}
+          style={styles.excerpt}
+        >
           {text}
         </Text>
         {!!unread && (
@@ -425,7 +464,11 @@ function Result({ row }: { row: FoldedTurn }) {
 /** The full date is also part of the spoken label. */
 function Time({ row }: { row: Message }) {
   if (row.plain)
-    return <Text kind="small" lines={1}>{row.receipt}</Text>;
+    return (
+      <Text kind="small" lines={1}>
+        {row.receipt}
+      </Text>
+    );
   // Older snapshots may omit the time. Only attach a tip to a mounted label.
   return row.time ? (
     <Clock text={stamp(row.entry.at)} label={row.time} />
@@ -529,6 +572,20 @@ const useStyles = themed((c) => ({
     borderTopWidth: 1,
     borderTopColor: c.line,
   },
+  noRule: { borderTopColor: "transparent" },
+  tile: { backgroundColor: c.soft, borderRadius: radius.card },
+  surface: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: c.soft,
+    borderRadius: radius.card,
+  },
+  paper: { backgroundColor: c.paper },
+  first: { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
+  last: { borderTopLeftRadius: 0, borderTopRightRadius: 0 },
   work: { gap: 8 },
   news: {
     minHeight: 18,
@@ -565,7 +622,7 @@ const useStyles = themed((c) => ({
   end: { justifyContent: "flex-end" },
   right: { textAlign: "right" },
   // Below the source of the turn, beside the mark.
-  inset: { paddingLeft: 34 },
+  inset: { paddingLeft: touch + 4 },
   // The icons, not their touch targets, line up with the text.
   tools: {
     flexDirection: "row",
@@ -576,8 +633,16 @@ const useStyles = themed((c) => ({
   },
   // The middle of the button is that of the first line, folded or not.
   beside: { position: "absolute", zIndex: 1, top: 0, left: 0, marginTop: 0 },
-  request: { flexDirection: "row", alignItems: "center", gap: 6 },
-  level: { flex: 1, minHeight: touch },
+  turnTools: { marginLeft: 2 },
+  request: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingRight: 8,
+  },
+  result: { paddingLeft: 17, paddingRight: 15, gap: 7 },
+  title: { fontWeight: "600" },
+  level: { flex: 1 },
   narrow: { marginLeft: 30 },
   fold: {
     width: touch,
@@ -596,18 +661,18 @@ const useStyles = themed((c) => ({
     paddingHorizontal: 4,
     borderRadius: radius.control,
   },
-  short: { maxWidth: "38%" },
+  short: { minWidth: touch, maxWidth: "38%", justifyContent: "center" },
   folded: {
-    minHeight: 28,
+    minHeight: touch,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingLeft: 34,
+    paddingLeft: touch + 4,
     borderRadius: radius.control,
   },
   mark: { width: 14, alignItems: "center" },
   author: { flexShrink: 0, maxWidth: "34%", fontWeight: "600" },
-  excerpt: { flex: 1, minWidth: 0, fontSize: 15, lineHeight: 23 },
+  excerpt: { flex: 1, minWidth: 0 },
   told: { paddingLeft: gutter, paddingTop: 2 },
   meta: { flexDirection: "row", alignItems: "center", gap: 7 },
   name: { flexShrink: 0, maxWidth: "43%", fontWeight: "600" },

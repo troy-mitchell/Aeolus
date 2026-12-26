@@ -131,6 +131,21 @@ Keep its project, executor, state and task together above the editable
 instructions. They describe the target when the sheet opened. A live
 update must never attach a draft to a different job or attempt.
 
+## Folded turns and live cards
+
+A request and its result occupy one rounded surface. Join the edges only
+for the two consecutive rows of the same turn. Keep each row measurable
+on its own. The project tile and request expand the turn, the project
+link opens the original message and the result opens its reply. Keep the
+full project name in the link label. A request without a project has a
+chevron. Use the same leading edge for that control in the open turn.
+
+Keep the running card and the console block it replaces the same size.
+Reserve the update and step lines while they are empty. Place a mint disc
+behind the activity ring and keep the status in words next to the agent.
+A completed run takes one line. Changing tools, elapsed time or preview
+content must leave the reader's selection in place.
+
 ## Usage
 
 Put the role bars in a single glass button. Reserve the slots for the

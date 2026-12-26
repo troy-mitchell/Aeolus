@@ -352,16 +352,25 @@ test("a folded turn shows a short excerpt and hides what must be read first", ()
 
 test("a turn names its project once, at the request", () => {
   const state = folded();
+  const chosen = { icon: "plane", color: "mint" };
+  state.subjects[0].appearance = chosen;
   const talk = web.transcript();
+  const [short] = talk.view(state, "main").rows;
+  assert.deepEqual(short.source.mark, chosen);
   talk.toggle("entry:ask");
   const [ask, reply] = talk.view(state, "main").rows;
   assert.deepEqual(ask.source, {
     label: "atlas · Parser",
+    title: "Parser",
+    mark: chosen,
     open: { id: "p", entry: "ask" },
   });
   assert.equal(reply.source, undefined);
   state.subjects = [];
-  assert.equal(talk.view(state, "main").rows[0].source.label, "Subject");
+  const lost = talk.view(state, "main").rows[0].source;
+  assert.equal(lost.label, "Subject");
+  assert.equal(lost.title, "Subject");
+  assert.equal(lost.mark, undefined);
   // A request that names none leaves the link to the first row with one.
   state.exchanges = [{ id: "x", text: "Both", status: "done" }];
   state.entries.push({ ...state.entries[1], id: "second" });
