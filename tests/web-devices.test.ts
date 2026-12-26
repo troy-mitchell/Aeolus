@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer } from "node:net";
 import {
   chmodSync,
   linkSync,
@@ -16,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { webDevices } from "../src/server/web-devices.ts";
+import { freeAddress } from "./client-fixture.ts";
 import { setup } from "./fixture.ts";
 
 const token = "9".repeat(64),
@@ -121,11 +121,7 @@ test(
   "token-only enrollment and device revocation survive daemon restarts and close authenticated streams",
   { timeout: 20000 },
   async (t) => {
-    const probe = createServer().listen(0, "127.0.0.1");
-    await once(probe, "listening");
-    const listen = "127.0.0.1:" + (probe.address() as { port: number }).port;
-    probe.close();
-    await once(probe, "close");
+    const listen = await freeAddress();
     const origin = "http://" + listen;
     const f = await setup({ web: { enabled: true, listen } });
     t.after(f.close);

@@ -313,6 +313,7 @@ dest.write_bytes(sys.stdin.buffer.read())
         while True:
             rows, columns = termios.tcgetwinsize(master)
             termios.tcsetwinsize(master, (57 - rows, columns))  # 28 or 29
+            send("\x1b[I")  # A quiet terminal looks at its size after an event.
             output, end = b"", time.monotonic() + 1
             while time.monotonic() < end:
                 if select.select([master], [], [], 0.1)[0]:
@@ -498,6 +499,9 @@ dest.write_bytes(sys.stdin.buffer.read())
             assert "handoff" not in snap["runs"][1]
         assert [s["cwd"] for s in snap["subjects"]] == [str(project)]
         assert [r["text"] for r in snap["runs"]] == [request, "offline-draft"]
+        # The reply comes before the end of the turn. Until then j would go on
+        # into the rows of its card.
+        expect_whole(snap["runs"][1]["id"][:8] + " · Completed")
         send("\x0b")  # Ctrl+K, reader
         expect("der")  # The terminal may reuse the a in Draft.
         reply = base64.b64encode(b"fixture-result").decode()

@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { once } from "node:events";
 import {
   mkdirSync,
   mkdtempSync,
@@ -10,10 +9,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { freeAddress } from "./client-fixture.ts";
 import { deletionFixture, git, safe, secret } from "./deletion-fixture.ts";
 import { calls, setup } from "./fixture.ts";
 import type { Run, Subject } from "../src/core/db.ts";
@@ -538,11 +537,7 @@ test("the replies of an archived conversation wait in no count until it returns"
 test("a browser receives the archive in full and in an update", async (t) => {
   const d = deletionFixture(t);
   const s = quiet(d, "Compiler", 5, d.newProject("browser"));
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const listen = "127.0.0.1:" + (probe.address() as AddressInfo).port;
-  probe.close();
-  await once(probe, "close");
+  const listen = await freeAddress();
   const web = await startWeb(d.f.dispatcher, listen);
   t.after(() => web.close());
   const origin = "http://" + listen;

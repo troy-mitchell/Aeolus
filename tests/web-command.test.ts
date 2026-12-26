@@ -57,11 +57,11 @@ test("web commands distinguish pending settings, private listener and disabled s
     daemon: { state: "running", ...versionInfo() },
     client: { state: "off", reason: "The daemon has no browser listener." },
   });
+  const listen = await freeAddress();
   const guard = createServer();
-  guard.listen(0, "127.0.0.1");
+  guard.listen(Number(listen.split(":")[1]), "127.0.0.1");
   await once(guard, "listening");
   t.after(() => guard.close());
-  const listen = "127.0.0.1:" + (guard.address() as { port: number }).port;
   const original = readFileSync(file, "utf8");
   assert.match(
     cli(1, "web", "enable", "0.0.0.0:8769"),

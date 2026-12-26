@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { WebSocket } from "ws";
 import { trustedListener } from "../src/server/web.ts";
+import { freeAddress } from "./client-fixture.ts";
 import { setup } from "./fixture.ts";
 import { config } from "../src/core/config.ts";
 // @ts-expect-error Shared, uncompiled client module.
@@ -33,12 +33,7 @@ test(
   "web authentication, revisions, live notifications and local-only commands",
   { timeout: 20000 },
   async (t) => {
-    const probe = createServer();
-    probe.listen(0, "127.0.0.1");
-    await once(probe, "listening");
-    const listen = "127.0.0.1:" + (probe.address() as { port: number }).port;
-    probe.close();
-    await once(probe, "close");
+    const listen = await freeAddress();
     const f = await setup({
       web: { enabled: true, listen },
       ui: { language: "zh-CN" },

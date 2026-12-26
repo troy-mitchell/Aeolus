@@ -2,6 +2,7 @@
 // client that `pnpm build:web` left in web/. Usage from the checkout root:
 //   CHROME_BIN=/usr/bin/chromium node tests/browser.mjs [SCENARIO...]
 import { chromium } from "playwright-core";
+import { freeAddress } from "./client-fixture.ts";
 import { setup } from "./fixture.ts";
 import { router } from "./router-fixture.ts";
 import { connect } from "./browser-client.mjs";
@@ -14,8 +15,6 @@ import { projects } from "./browser-projects.mjs";
 import { threadScenarios } from "./browser-thread.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { createServer } from "node:net";
-import { once } from "node:events";
 async function settle(page) {
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -27,19 +26,10 @@ async function settle(page) {
     );
   });
 }
-async function address() {
-  const probe = createServer();
-  probe.listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const listen = "127.0.0.1:" + probe.address().port;
-  probe.close();
-  await once(probe, "close");
-  return listen;
-}
 
 // Keep the working Fast fixture separate from tests of unavailable title generation.
 async function consoleProgress(browser) {
-  const listen = await address();
+  const listen = await freeAddress();
   const gate = Promise.withResolvers();
   const fast = await router(async (text, think) => {
     think("Compare both reports first. ");
@@ -98,7 +88,7 @@ async function consoleProgress(browser) {
 
 assert(existsSync("web/index.html"), "run pnpm build:web first");
 
-const listen = await address();
+const listen = await freeAddress();
 const f = await setup({
   web: { enabled: true, listen },
   executors: {
@@ -128,7 +118,7 @@ try {
     thread: () => threadScenarios(browser, listen, settle),
     console: () => consoleProgress(browser),
     conversation: async () =>
-      conversationScenarios(browser, await address(), settle),
+      conversationScenarios(browser, await freeAddress(), settle),
     activity: () => activityScenarios(browser, listen),
     projects: () => projects(browser, f, listen),
   };

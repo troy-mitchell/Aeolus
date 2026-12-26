@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -9,7 +8,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -18,6 +16,7 @@ import {
   secret,
   stateFiles,
 } from "./deletion-fixture.ts";
+import { freeAddress } from "./client-fixture.ts";
 import { calls, setup } from "./fixture.ts";
 import type { Run, Subject } from "../src/core/db.ts";
 import type { Inference } from "../src/contracts/model.ts";
@@ -328,11 +327,7 @@ test("a browser needs its token and origin, and its update lists the deletion", 
   const d = deletionFixture(t);
   const { f } = d;
   const c = await d.seed("Compiler", secret);
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const listen = "127.0.0.1:" + (probe.address() as AddressInfo).port;
-  probe.close();
-  await once(probe, "close");
+  const listen = await freeAddress();
   const web = await startWeb(f.dispatcher, listen);
   t.after(() => web.close());
   const origin = "http://" + listen;

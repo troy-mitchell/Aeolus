@@ -1,3 +1,4 @@
+import { freeAddress } from "./client-fixture.ts";
 import { calls, setup } from "./fixture.ts";
 import { test, after, type TestContext } from "node:test";
 import { strict as assert } from "node:assert";
@@ -1330,10 +1331,7 @@ test("a client follows a running turn over the socket and the browser listener",
   const loop = await fixture(t, async () => "public answer");
   const gate = Promise.withResolvers<void>();
   loop.hold.until = gate.promise;
-  const probe = createServer();
-  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
-  const listen = "127.0.0.1:" + (probe.address() as { port: number }).port;
-  await new Promise((r) => probe.close(r));
+  const listen = await freeAddress();
   const { api, until, dir, close } = await setup({
     web: { enabled: true, listen },
     models: {
@@ -1353,7 +1351,8 @@ test("a client follows a running turn over the socket and the browser listener",
   assert.deepEqual(await browser(), { turns: [] });
   const { exchangeId } = await api("mainstage/send", { text: "hello" });
   let live = await api("live");
-  for (let n = 0; !live.turns[0]?.text && n < 2000; n++) {
+  // The rest of the text can be half a second behind its beginning.
+  for (let n = 0; !/ of$/.test(live.turns[0]?.text) && n < 2000; n++) {
     await delay(10);
     live = await api("live");
   }
