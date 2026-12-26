@@ -112,7 +112,11 @@ async function client(name, options = {}) {
         );
       });
       await page.keyboard.press(key);
-      return page.evaluate(() => window.answer);
+      const answer = page.evaluate(() => window.answer);
+      const late = ui
+        .rest(30000)
+        .then(() => Promise.reject(Error("no " + key)));
+      return Promise.race([answer, late]);
     },
     /** Press a key that has something to do. */
     async press(name, key) {
@@ -162,6 +166,21 @@ async function client(name, options = {}) {
         throw Error(`${error.message}, which is on ${now}`);
       });
     },
+    /**
+     * Press a key until the focus is where it is wanted. The focus can move
+     * with a later frame. A press before that would lead past it, and from the
+     * end of the list no other one leads back.
+     */
+    async reach(key, wanted) {
+      const there = typeof wanted === "string" ? (id) => id === wanted : wanted;
+      for (let id; !there((id = await ui.focused()));) {
+        await page.keyboard.press(key);
+        await until(
+          async () => (await ui.focused()) !== id,
+          `a step with ${key} from ${id} to ${wanted}`,
+        );
+      }
+    },
     /** The rows of the list in front, once it stands still. */
     async rows() {
       await ui.still();
@@ -190,8 +209,10 @@ async function client(name, options = {}) {
         .getByTestId("entries")
         .first()
         .evaluate(async (list) => {
+          const end = performance.now() + 30000;
           let last;
           for (let same = 0; same < 6;) {
+            if (performance.now() > end) throw Error("It moves on: " + last);
             await new Promise(requestAnimationFrame);
             const now =
               list.scrollTop +
@@ -566,8 +587,7 @@ const cases = {
       ]);
 
       // The frame goes around both lines of a folded turn.
-      while ((await ui.focused()) !== "ask-notes58")
-        await page.keyboard.press("j");
+      await ui.reach("j", "ask-notes58");
       await ui.at("ask-notes58");
       const lines = await page.evaluate(() => {
         const [a, b] = [
@@ -660,16 +680,8 @@ const cases = {
 
       // A turn at work opens its project. Unfolded it is its card that does,
       // and there the card opens its details.
-      const reach = async (key) => {
-        while ((await ui.focused()) !== key) {
-          const before = await ui.focused();
-          await page.keyboard.press("j");
-          await ui.still();
-          assert.notEqual(await ui.focused(), before, "no way to " + key);
-        }
-        await ui.at(key);
-      };
-      await reach(task);
+      await ui.reach("j", task);
+      await ui.at(task);
       await ui.press("open");
       await ui.floats(named);
       await page.keyboard.press("Escape");
@@ -698,10 +710,8 @@ const cases = {
       await until(async () => (await ui.focused()) === task, "folded again");
 
       // A message for the console alone leads nowhere.
-      while ((await ui.focused()) !== "ask-order") {
-        await page.keyboard.press("k");
-        await ui.still();
-      }
+      await ui.reach("k", "ask-order");
+      await ui.still();
       await page.keyboard.press("Enter");
       await ui.rest(200);
       assert.equal(await float.count(), 0);
@@ -947,10 +957,7 @@ const cases = {
       assert.equal(await page.locator("[data-stop]").count(), 0);
       /** Go down to a row of the list, which has the focus. */
       const down = async (id) => {
-        while ((await ui.focused()) !== id) {
-          assert(all.includes(await ui.focused()), "on the way to " + id);
-          await page.keyboard.press("j");
-        }
+        await ui.reach("j", id);
         await at(id);
       };
       /** Mark the message before the one in sight. */
@@ -1232,9 +1239,8 @@ const cases = {
       until(async () => (await row()).id === id, "the focus on " + id);
     await page.keyboard.press("e");
     await at("main-link");
+    await ui.reach("j", (id) => id.startsWith("subject-many"));
     // Presses that come faster than the list draws its rows all count.
-    while (!(await ui.focused()).startsWith("subject-many"))
-      await page.keyboard.press("j");
     const first = Number((await ui.focused()).slice("subject-many".length));
     for (let i = 1; i <= 100; i++) await page.keyboard.press("j");
     await at("subject-many" + (first + 100));
@@ -1295,6 +1301,8 @@ const cases = {
     const actions = await ui.actions();
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 852 });
+      // The drawer has a list of its own, which takes the place of this one.
+      if (width < 800) await item("panel-left").waitFor({ state: "hidden" });
       for (const id of ["many3", "many590"]) {
         await actions.evaluate((actions, id) => actions.open(id), id);
         await ui.title("Project " + id.slice("many".length));

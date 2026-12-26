@@ -86,11 +86,12 @@ jobs:
           # One after the other they take about as long as the job may run, so
           # three run side by side and the longest begins first. Each one prints
           # its own output when it ends. All of them run, also after a failure.
+          # One that hangs is stopped before the job is, so its output remains.
           scenario() {
             local name=$1 status=0
             mkdir -p "$out/screenshots/$name"
-            node "app/tests/$name.mjs" "$2" "$out/screenshots/$name" \
-              >"$out/$name.log" 2>&1 || status=$?
+            timeout -k 10 900 node "app/tests/$name.mjs" "$2" \
+              "$out/screenshots/$name" >"$out/$name.log" 2>&1 || status=$?
             cat "$out/$name.log"
             echo "$name: exit $status after $SECONDS s"
             return "$status"
