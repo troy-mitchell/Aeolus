@@ -126,7 +126,9 @@ separate from development. Never rewrite published history without approval.
 
 Review affected AGENTS.md files, [README](README.md), specifications and
 guides in the same change. Update changed defaults, commands, permissions,
-examples and verification steps. Leave accurate material intact. Keep
-unimplemented work in the [README TODO](README.md#todo). Record recurring
-failure modes and their tests in the [regression guide](docs/development/regression-guide.md).
+examples and verification steps. Leave accurate material intact. When a
+client, platform, way to install or main feature comes or goes, update every
+[overview document](docs/AGENTS.md#overview-documents). Keep only open work
+in the [README TODO](README.md#todo) and remove an item when it ships. Record
+recurring failure modes and their tests in the [regression guide](docs/development/regression-guide.md).
 See [contributing](docs/development/contributing.md) for the development loop.

@@ -423,6 +423,14 @@ Check gestures, the keyboard and the system bars on a device. The optional
 receipts with a browser and the TUI on the same fixture daemon. Run it alone on
 a test emulator.
 
+`tests/pictures.mjs` takes the README pictures of the browser and the
+terminal from a fixture daemon. `tests/terminal-picture.mjs` runs the
+terminal client in tmux and draws its window. For the Android picture, run
+`pictures.mjs` with `serve` and a picture directory outside the checkout. It
+keeps the sample daemon and writes the port and the token to `serve.json`
+there. Forward the port with `adb reverse`, connect the release APK in an
+emulator and use the demo mode of SystemUI for a clean status bar.
+
 `uiautomator` finds nothing on a screen that changes every second. Set the
 global `transition_animation_scale` to 0, which is Android's reduced motion,
 to stop the spinners. A running `Elapsed` still blocks it, so open such a
@@ -437,7 +445,9 @@ Check the focused field before submitting. Never retry a missed key or
 include a credential in a failure.
 
 Update the [user guide](../docs/guide/mobile.md) when a screen, message or
-requirement changes. The [release guide](../docs/development/mobile-release.md)
-owns the signing key and test builds. See the
+requirement changes. For a new screen or client, also follow the rule for
+[overview documents](../docs/AGENTS.md#overview-documents). The
+[release guide](../docs/development/mobile-release.md) owns the signing key
+and test builds. See the
 [test matrix](../docs/development/testing.md#mobile-client) and
 [repository rules](../AGENTS.md).
