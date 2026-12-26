@@ -47,6 +47,7 @@ import {
   useBottom,
   useDrawn,
   useFeedback,
+  useFieldLineHeight,
 } from "../ui";
 import { move } from "../ui/motion";
 import { unfocusing } from "../ui/platform";
@@ -61,9 +62,6 @@ import { useWritingKeys } from "./ConversationKeys";
 import { PhoneDock, useWriting } from "./PhoneDock";
 import { pinned } from "./ConversationRow";
 import type { Cursor } from "./ConversationVisits";
-
-/** Height of a line of the field. */
-const LINE = 23;
 
 /**
  * Writes to the open conversation. A press empties the field at once, and the
@@ -80,6 +78,7 @@ export function Composer(props: {
 }) {
   const styles = useStyles();
   const bottom = useBottom();
+  const line = useFieldLineHeight();
   const frame = useFrame();
   const { subject, floating } = usePlace();
   const { below } = useRoom(floating);
@@ -187,7 +186,13 @@ export function Composer(props: {
     >
       {compact && <PhoneDock tab="chat" />}
       {compact && now.stop && !text && (
-        <Send shortcut={hint("stop")} busy={ending} ready={false} stop={now.stop.label} onPress={() => now.stop && void end(now.stop)} />
+        <Send
+          shortcut={hint("stop")}
+          busy={ending}
+          ready={false}
+          stop={now.stop.label}
+          onPress={() => now.stop && void end(now.stop)}
+        />
       )}
       <View
         testID="message-composer"
@@ -241,7 +246,7 @@ export function Composer(props: {
               // A third of the screen, also above a keyboard.
               maxLines={Math.max(
                 2,
-                Math.min(9, Math.floor(props.room / 3 / LINE)),
+                Math.min(9, Math.floor(props.room / 3 / line)),
               )}
               // A parked draft remains private and belongs to its original
               // address. Focus expands this same native field in one gesture.
@@ -262,16 +267,16 @@ export function Composer(props: {
             />
           </View>
           {!compact && (
-        <Send
-          busy={ending}
-          ready={now.enabled && !!text.trim()}
-          stop={text || sending ? undefined : now.stop?.label}
-          shortcut={hint("stop")}
-          onPress={() => {
-            if (text || !now.stop) void send();
-            else void end(now.stop);
-          }}
-        />
+            <Send
+              busy={ending}
+              ready={now.enabled && !!text.trim()}
+              stop={text || sending ? undefined : now.stop?.label}
+              shortcut={hint("stop")}
+              onPress={() => {
+                if (text || !now.stop) void send();
+                else void end(now.stop);
+              }}
+            />
           )}
         </View>
         {!compact && extra && (
@@ -414,7 +419,15 @@ const useStyles = themed((c) => ({
     borderColor: "transparent",
     borderRadius: 32,
   },
-  input: { flexDirection: "row", alignItems: "center", gap: 6, flex: 1 },
+  // A zero flex basis would leave the field only the room left over
+  // from the minimum height, even when a multiline draft needs more.
+  input: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexGrow: 1,
+    minHeight: touch,
+  },
   launcher: {
     width: 66,
     minHeight: 66,

@@ -2,7 +2,7 @@
 export { Button, ButtonBadge, CompactButton, IconButton } from "./Button";
 export { Card, Fold, Group, Section } from "./Card";
 export { Options, Segments, Switch, Tabs } from "./Choice";
-export { Field } from "./Field";
+export { Field, useFieldLineHeight } from "./Field";
 export { AgentMark, Icon } from "./Icon";
 export { Brand, SubjectMark } from "./SubjectMark";
 export { Frost, Glass, Sky } from "./Surfaces";

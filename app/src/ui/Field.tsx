@@ -7,15 +7,24 @@ import {
 } from "react";
 import {
   TextInput,
+  useWindowDimensions,
   View,
   type TextInputInstance,
   type TextInputProps,
 } from "react-native";
 import { Icon, type IconId } from "./Icon";
 import * as platform from "./platform";
-import { radius, touch, type } from "./sizes";
+import { radius, touch } from "./sizes";
 import { Text } from "./Text";
 import { themed, useColors } from "./theme";
+
+const lineHeight = 23;
+
+/** Native text scales with the system. Layout dimensions do not. */
+export function useFieldLineHeight() {
+  const { fontScale } = useWindowDimensions();
+  return Math.ceil(lineHeight * Math.max(1, fontScale));
+}
 
 /**
  * A text field with its label. `multiline` grows with the text from
@@ -65,7 +74,7 @@ export function Field(
   const styles = useStyles();
   const colors = useColors();
   const [focused, setFocused] = useState(false);
-  const line = type.reading.lineHeight - 3;
+  const line = useFieldLineHeight();
   const around = bare ? 6 : 22;
   const inset = !bare && !input.multiline && !!(icon || action);
   const outline = [
@@ -153,7 +162,7 @@ const useStyles = themed((c) => ({
   field: { gap: 6, paddingBottom: 4 },
   // Below 16 points iOS browsers zoom into a focused field.
   input: { minWidth: 0, fontSize: 16, color: c.ink },
-  multiline: { lineHeight: 23, textAlignVertical: "top" },
+  multiline: { lineHeight, textAlignVertical: "top" },
   boxed: {
     minHeight: touch,
     paddingHorizontal: 16,

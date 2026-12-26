@@ -582,13 +582,23 @@ const cases = {
     };
     const [wide, high] = shell("wm", "size").match(/\d+/g).map(Number);
     /** The heading, the text and the composer all have their room. */
-    const fits = async (label, name) => {
-      const parts = ["expand", "close", "entries", "draft", "send"];
-      const [open, close, entries, field, send] = await until(label, () => {
-        const list = floating();
-        const all = parts.map((id) => list.find((n) => n.id === id));
-        return all.every(Boolean) && all;
-      });
+    const fits = async (label, name, lines = 1) => {
+      const parts = [
+        "expand",
+        "close",
+        "entries",
+        "draft",
+        "send",
+        "message-composer",
+      ];
+      const [open, close, entries, field, send, box] = await until(
+        label,
+        () => {
+          const list = floating();
+          const all = parts.map((id) => list.find((n) => n.id === id));
+          return all.every(Boolean) && all;
+        },
+      );
       capture(name);
       for (const button of [open, close]) {
         assert(button.top > 40 * density, label + ": the console is visible");
@@ -598,6 +608,16 @@ const cases = {
       assert(entries.top >= close.bottom - 2, label + ": the heading");
       assert(entries.bottom - entries.top > 60 * density, label + ": the text");
       assert(entries.bottom <= field.top + 2, label + ": the composer");
+      const scale = Number(shell("settings", "get", "system", "font_scale"));
+      const height = (field.bottom - field.top) / density;
+      assert(
+        height >= lines * 21 * scale,
+        label + ": only " + height + " points for the field",
+      );
+      assert(
+        send.top >= box.top && send.bottom <= box.bottom,
+        label + ": button outside the composer",
+      );
       return send;
     };
     await choose("reads");
@@ -607,7 +627,7 @@ const cases = {
     await written("One");
     for (let i = 0; i < 12; i++) shell("input", "keyevent", 66);
     await wait(800);
-    const send = await fits("a growing draft", "float-keyboard");
+    const send = await fits("a growing draft", "float-keyboard", 2);
     assert(send.bottom < high * 0.7, "covered by the keyboard");
     // The first press on back belongs to the keyboard and the next one to
     // what floats. The app stays.
