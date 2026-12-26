@@ -905,6 +905,13 @@ const cases = {
     const { page, item } = ui;
     const fit = async (width) => {
       await page.setViewportSize({ width, height: width < 800 ? 844 : 390 });
+      // The browser can already report the new width while the open
+      // drawer still belongs to the previous frame. The app commits
+      // its root width with its columns. Only then measure their edges.
+      await page.waitForFunction(
+        (width) => document.getElementById("root").clientWidth === width,
+        width,
+      );
       for (const [side, dock] of [
         ["left", 800],
         ["right", 1110],
@@ -916,6 +923,7 @@ const cases = {
         }
         await panel.waitFor();
         await shown(page);
+        assert.notEqual(await panel.getAttribute("role"), "dialog");
         const box = await panel.boundingBox();
         assert(box && box.width > 0 && box.height > 0);
         assert(

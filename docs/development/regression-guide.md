@@ -399,6 +399,12 @@ font and separate backgrounds for the window and its sliding panels.
 [Palette checks](../../tests/client-modules.test.ts) compare labels
 with each end of the sky gradient.
 
+Resize while each drawer opens. Before checking the docked controls,
+wait for the app root to take the new width. A browser can already
+report the wider viewport while the drawer is still sliding over
+the old layout. Check the panel edge, the button and the space that
+the reader reserves for them.
+
 Fold a project request, open the result and expand it above the console.
 Check the project mark on the request, floating heading, archive, search
 result and deletion confirmation. The location marker is a slim green
