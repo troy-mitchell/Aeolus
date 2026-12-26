@@ -284,15 +284,16 @@ configuration change. Check model availability before switching back.
 ## Database versions and downgrades
 
 Several releases can share one database format. Each row shows the
-format used by those releases. The development daemon enables schemas 8 through 12
-on demand.
+format used by those releases. A daemon enables the versions above 7 on
+demand.
 
 | Release | SQLite schema | What changed |
 | --- | --- | --- |
 | v0.1.0 through v0.1.2 | 2 | Shared format for conversations, runs and native bindings |
 | v0.1.3 | 4 | Subject work history and architect quota records |
 | v0.1.4 | 7 | Inbox items, local cleanup journal and executor state |
-| Development version | 7 through 12 | Held turns require 8, discussion 9, job direction 10, batches 11 and verification-only jobs 12. |
+| v0.1.5 | 7 through 10 | Held turns require 8, discussion 9 and job direction 10. |
+| v0.1.6 and v0.1.7 | 7 through 12 | Batches require 11 and verification-only jobs 12. |
 
 An ordinary batch requires schema 11 to protect sibling writers and
 dependencies. The first accepted batch containing a `verificationOnly`

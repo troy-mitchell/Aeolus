@@ -106,3 +106,11 @@ press Enter to open its history.
 Continue with [terminal navigation](terminal.md), use the
 [command line](cli.md) to submit requests, or learn how to
 [inspect an interrupted request](maintenance.md#recover-an-interrupted-request).
+
+## Continue from a browser or phone
+
+The browser and the Android app show the same conversations as the terminal.
+Both need [Web access](web.md#start-on-loopback), which is off by default. A
+phone also needs an address that it can reach in your
+[private network](mobile.md#prepare-the-daemon). Open that address in the
+phone's browser or [install the Android app](mobile.md#install-on-android).
