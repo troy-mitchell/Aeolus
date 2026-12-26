@@ -1837,9 +1837,18 @@ const cases = {
     await page.keyboard.press("Escape");
     await ui.gone("key-search");
 
-    const off = async () => {
+    // Depending on the earlier reads the console may reopen on its
+    // first row, where k has no previous message. Exercise the same
+    // movement from the end on both sides of the switch.
+    const consoleEnd = async () => {
       await item("main-link").click();
       await ui.title("Console");
+      await shown(page);
+      await ui.wheel(1e5);
+      assert(Math.abs((await ui.place()).left) <= 1);
+    };
+    const off = async () => {
+      await consoleEnd();
       await tips(false);
       const before = [await ui.focused(), (await ui.place()).top];
       for (const key of "jkzinue?") await page.keyboard.press(key);
@@ -1872,12 +1881,9 @@ const cases = {
     await off();
     await settings();
     await item("keys").click();
-    await item("main-link").click();
-    await ui.title("Console");
-    await shown(page);
-    // The presses above can have left the console at its first message, above
-    // which there is nothing to mark.
-    await ui.wheel(1e5);
+    assert.equal(await item("keys").getAttribute("aria-checked"), "true");
+    await consoleEnd();
+    await tips(true);
     await page.keyboard.press("k");
     await until(ui.framed, "a marked message with the keys on again");
     await ui.end();
