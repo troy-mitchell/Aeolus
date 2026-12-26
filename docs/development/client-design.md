@@ -84,6 +84,11 @@ footer within reach of a thumb. A short confirmation uses a centered
 title, a clear verb and a way to cancel. On a short screen drop the
 decorative icon before taking space from the text or actions.
 
+When an Android sheet changes around a field, keep the current text under
+the cursor. A letter can arrive before the form has published the previous
+edit. Check a continuous word as well as the first key, a clear and a
+replacement from the form.
+
 ## Scale and color
 
 Read `client/theme.js` and `app/src/ui/sizes.ts` for the actual values in

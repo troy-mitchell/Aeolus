@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
-import { screenNodes, typeText } from "./android-input.mjs";
+import { keyboardKeys, screenNodes, typeText } from "./android-input.mjs";
 
 const id = "io.github.troymitchell.aeolus";
 const [apk, screenshots] = process.argv.slice(2);
@@ -36,16 +36,18 @@ async function nodes(...options) {
     return { ...node, x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, height: y2 - y1 };
   });
 }
-async function find(label, check, seconds = 30, ...options) {
+async function inspect(label, read, seconds = 30, ...options) {
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {
-    const node = (await nodes(...options)).find(check);
-    if (node) return node;
+    const result = read(await nodes(...options));
+    if (result) return result;
     await wait(250);
   }
   capture("failure");
   assert.fail("Not on screen: " + label);
 }
+const find = (label, check, seconds) =>
+  inspect(label, (screen) => screen.find(check), seconds);
 const field = (name) => find(name, (n) => n["resource-id"] === name);
 const text = (value, seconds) => find(value, (n) => n.text === value, seconds);
 const status = (value) =>
@@ -271,22 +273,17 @@ try {
   };
   // Android can report the keyboard before its window arrives. Use the
   // keys of this field on this opening. Never repeat a missed press.
+  const keys = (name, word) =>
+    inspect(
+      "keyboard for " + name,
+      (screen) => keyboardKeys(screen, name, word),
+      30,
+      "--windows",
+    );
   const enterLetters = async (name) => {
     await keyboard(true);
     for (const [i, letter] of [..."ok"].entries()) {
-      const { x, y } = await find(
-        "key " + letter + " for " + name,
-        (n, _, screen) =>
-          n["content-desc"]?.toLowerCase() === letter &&
-          n.height > 0 &&
-          n.clickable === "true" &&
-          screen.some(
-            (field) =>
-              field["resource-id"] === name && field.focused === "true",
-          ),
-        30,
-        "--windows",
-      );
+      const [{ x, y }] = await keys(name, letter);
       shell("input", "tap", String(x), String(y));
       const typed = "ok".slice(0, i + 1);
       await find(
@@ -337,6 +334,27 @@ try {
   // The field still has the focus, only its keyboard is gone.
   await tap("create");
   await keyboard(true);
+  // A sheet used to write the previous value back between native edits.
+  // Reading the screen after each tap gives it time to catch up and hides
+  // the loss. Type the whole word before reading, then check a clear.
+  const word = "aeolus";
+  for (let i = 0; i < 4; i++) {
+    const row = await keys("project-cwd", word);
+    shell(row.map(({ x, y }) => `input tap ${x} ${y}`).join(" && "));
+    const typed = await field("project-cwd");
+    assert.equal(typed.text, word);
+    assert.equal(typed.focused, "true");
+    shell("input", "keycombination", "113", "29");
+    shell("input", "keyevent", "67");
+    await find(
+      "empty directory",
+      (n) =>
+        n["resource-id"] === "project-cwd" &&
+        n.focused === "true" &&
+        (!n.text || n.text === "~/project"),
+    );
+  }
+  step("continuous typing in a sheet preserves every letter and a clear");
   back();
   await keyboard(false);
   // A burst of injected keys can leave a valid prefix of a missing path.

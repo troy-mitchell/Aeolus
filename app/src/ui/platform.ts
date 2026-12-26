@@ -1,4 +1,11 @@
-import { useEffect, useRef, type Ref, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+  type RefObject,
+} from "react";
 import { BackHandler, Linking, Platform } from "react-native";
 import type {
   GestureResponderEvent,
@@ -49,6 +56,32 @@ export const flowing: TextStyle = {};
 export const growing: TextStyle = {};
 /** Fields show the focus with their border. */
 export const field: TextStyle = {};
+
+/**
+ * Android reconciles a controlled field before the sheet publishes its
+ * owner's new children. Echo the native edit in that same render. Otherwise
+ * the old value goes back to the keyboard and can erase the next key.
+ * The next layout belongs to the owner, including a clear or replacement.
+ */
+export function useFieldText(
+  value: string,
+  change: ((text: string) => void) | undefined,
+  inside: boolean,
+) {
+  const [edit, setEdit] = useState<{ before: string; text: string }>();
+  useLayoutEffect(() => {
+    if (edit) setEdit(undefined);
+  }, [edit]);
+  if (!inside || !change || Platform.OS !== "android")
+    return { value, onChangeText: change };
+  return {
+    value: edit?.before === value ? edit.text : value,
+    onChangeText(text: string) {
+      setEdit({ before: value, text });
+      change(text);
+    },
+  };
+}
 
 /**
  * Give a field the focus as it appears. Call the result on its layout.

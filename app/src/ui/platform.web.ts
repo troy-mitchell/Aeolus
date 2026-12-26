@@ -242,6 +242,15 @@ export const unfocusing = {
 // Escape closes too, so the tab key can pass it by.
 export const veil: PressableProps = { tabIndex: -1 };
 
+/** The DOM keeps the edit while the sheet publishes its next drawing. */
+export function useFieldText(
+  value: string,
+  onChangeText: ((text: string) => void) | undefined,
+  _inside: boolean,
+) {
+  return { value, onChangeText };
+}
+
 // Later the focus could already be somewhere else, and be taken from there.
 export function useFirstFocus(
   field: RefObject<TextInputInstance | null>,

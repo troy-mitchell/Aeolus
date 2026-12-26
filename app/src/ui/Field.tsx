@@ -13,6 +13,7 @@ import {
   type TextInputProps,
 } from "react-native";
 import { Icon, type IconId } from "./Icon";
+import { useInSheet } from "./overlay";
 import * as platform from "./platform";
 import { radius, touch } from "./sizes";
 import { Text } from "./Text";
@@ -71,6 +72,12 @@ export function Field(
   const own = useRef<TextInputInstance>(null);
   useImperativeHandle(ref, () => own.current!, []);
   const laidOut = platform.useFirstFocus(own, !!autoFocus);
+  const inside = useInSheet();
+  const editor = platform.useFieldText(
+    input.value,
+    busy || input.editable === false ? undefined : input.onChangeText,
+    inside,
+  );
   const styles = useStyles();
   const colors = useColors();
   const [focused, setFocused] = useState(false);
@@ -93,9 +100,7 @@ export function Field(
       aria-busy={busy}
       {...(launcher && platform.parked)}
       {...input}
-      onChangeText={(text) => {
-        if (!busy) input.onChangeText(text);
-      }}
+      {...editor}
       onLayout={(event) => {
         laidOut?.();
         input.onLayout?.(event);

@@ -272,6 +272,11 @@ export function withdraw() {
   messages.set(undefined);
 }
 
+/** A sheet publishes its children in a layout effect, after its owner renders. */
+export function useInSheet() {
+  return useContext(Within) !== undefined;
+}
+
 /**
  * True while something covers the screen or the sheet that asks, for example
  * to pause read receipts. A sheet that closes counts as covered.

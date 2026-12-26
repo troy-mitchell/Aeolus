@@ -120,7 +120,9 @@ Import them from `src/ui`. The comments there describe the properties.
   details and `Empty` for a page with no entries. Keep a device's ID,
   confirmation and retry state together when the list is refreshed.
 - Input: `Field`, `Switch`, `Segments`, `Options`. `Tabs` changes the page of a
-  screen and looks like `Segments`.
+  screen and looks like `Segments`. Let `Field` reflect a native edit during
+  the render before `Sheet` publishes the next value. Keep the form in
+  charge of clearing, replacing and submitting it.
 - Above the screen: `Sheet`, `confirm()`, `toast()`, `useCovered()`. A `Sheet`
   follows the height of its content. One that is `fixed` does not, and its
   content scrolls itself. With `menu` it opens on a wide window below the button
@@ -427,7 +429,9 @@ to stop the spinners. A running `Elapsed` still blocks it, so open such a
 screen without one or tap by position. `adb shell input text` goes around
 the keyboard. Press the keys that `uiautomator dump --windows` lists instead
 when a field or its focus changes. Pause between the keys and repeat the
-whole attempt, because a lost focus shows only in some of them.
+whole attempt, because a lost focus shows only in some of them. Also type
+a whole word without reading the screen between taps. A slow check after
+every letter can hide a lost edit in a sheet.
 For fixture text use `await typeText(value)` to send one key at a time.
 Check the focused field before submitting. Never retry a missed key or
 include a credential in a failure.

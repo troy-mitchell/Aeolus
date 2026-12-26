@@ -17,6 +17,22 @@ export async function typeText(text, run = execute) {
   }
 }
 
+// Read every tap from the same keyboard. Its position may change with
+// focus, and a key label can also occur in the page behind it.
+export function keyboardKeys(screen, field, word) {
+  if (!screen.some((n) => n["resource-id"] === field && n.focused === "true"))
+    return;
+  const keys = [...word].map((letter) =>
+    screen.find(
+      (n) =>
+        n["content-desc"]?.toLowerCase() === letter &&
+        n.clickable === "true" &&
+        n.height > 0,
+    ),
+  );
+  if (keys.length && keys.every(Boolean)) return keys;
+}
+
 // UI Automator can put single quotes around an attribute that contains
 // double quotes, including long selectable text. Unescape only once.
 export function screenNodes(xml) {

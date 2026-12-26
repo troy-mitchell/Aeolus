@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 // @ts-expect-error Shared with the release APK checks, run directly by Node.
-import { screenNodes, typeText } from "../app/tests/android-input.mjs";
+import * as android from "../app/tests/android-input.mjs";
+
+const { keyboardKeys, screenNodes, typeText } = android;
 
 test("an Android label with quotes keeps its text and its own controls", () => {
   assert.deepEqual(
@@ -20,6 +22,19 @@ test("an Android label with quotes keeps its text and its own controls", () => {
     ],
   );
   assert.deepEqual(screenNodes("ERROR: could not get idle state."), []);
+});
+
+test("a word needs its focused field and every visible key on one keyboard", () => {
+  const field = { "resource-id": "directory", focused: "true" };
+  const a = { "content-desc": "A", clickable: "true", height: 12 };
+  const b = { ...a, "content-desc": "b" };
+  const ready = [field, { ...a, height: 0 }, { ...b, clickable: "false" }];
+  const keys = (screen: object[]) => keyboardKeys(screen, "directory", "aba");
+  assert.equal(keys([a, b]), undefined);
+  assert.equal(keys([{ ...field, focused: "false" }, a, b]), undefined);
+  assert.equal(keys([...ready, a]), undefined);
+  assert.equal(keys([...ready, b]), undefined);
+  assert.deepEqual(keys([...ready, a, b]), [a, b, a]);
 });
 
 test("the Android driver waits for each key, including spaces and directory separators", async () => {
