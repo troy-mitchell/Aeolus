@@ -137,7 +137,6 @@ export const tabStop = (_chosen: boolean): ViewProps => ({});
 export const settings = column.page;
 /** Least height of a line in a docked panel. A mouse needs less than a finger. */
 export const line = touch;
-export const searchKeys: string | undefined = undefined;
 /** The docked panels that the user hid. */
 export const folded = store({ left: false, right: false });
 /** Hide a docked panel or show it again. The app always shows them. */

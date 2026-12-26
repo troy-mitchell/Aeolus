@@ -119,11 +119,6 @@ const shapes = {
     ["circle", { cx: "12", cy: "12", r: "10" }],
     ["path", { d: "m16 9-5.5 5.5L8 12" }],
   ],
-  info: [
-    ["circle", { cx: "12", cy: "12", r: "10" }],
-    ["path", { d: "M12 16v-4" }],
-    ["path", { d: "M12 8h.01" }],
-  ],
   browser: [
     ["rect", { x: "2", y: "4", width: "20", height: "16", rx: "2" }],
     ["path", { d: "M14 4v4" }],
@@ -150,10 +145,6 @@ const shapes = {
     ["path", { d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" }],
     ["path", { d: "M10 12h4" }],
   ],
-  forward: [
-    ["path", { d: "M5 12h14" }],
-    ["path", { d: "m12 5 7 7-7 7" }],
-  ],
   branch: [
     ["path", { d: "M15 6a9 9 0 0 0-9 9V3" }],
     ["circle", { cx: "18", cy: "6", r: "3" }],
@@ -168,7 +159,6 @@ const shapes = {
     ["path", { d: "m5 12 7-7 7 7" }],
     ["path", { d: "M12 19V5" }],
   ],
-  keyboardDown: [["path", { d: "m6 9 6 6 6-6" }]],
   terminalSquare: [
     ["path", { d: "m7 11 2-2-2-2" }],
     ["path", { d: "M11 13h4" }],
