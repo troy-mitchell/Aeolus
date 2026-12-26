@@ -9,19 +9,25 @@ and follow every reply in one place. A local daemon on Linux keeps the work
 running when you close a client. Use it from the [terminal](docs/guide/terminal.md),
 the [browser](docs/guide/web.md) or the native [Android app](docs/guide/mobile.md).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/browser-dark.webp">
-  <img src="docs/images/browser-light.webp" alt="The console in a desktop browser. The project list is on the left, two running tasks are in the middle and the activity panel is on the right.">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/browser-dark.webp">
+    <img src="docs/images/browser-light.webp" alt="The console in a desktop browser. The project list is on the left, two running tasks are in the middle and the activity panel is on the right.">
+  </picture>
+</p>
+<p align="center"><sub>The browser on a desktop, with the project list, running tasks and their activity</sub></p>
 
 <p align="center">
   <img src="docs/images/android.webp" width="280" alt="The console in the Android app with two running tasks">
   &nbsp;&nbsp;&nbsp;&nbsp;
   <img src="docs/images/phone.webp" width="280" alt="A project conversation in the browser of a phone">
 </p>
-<p align="center"><sub>The Android app and the browser of a phone</sub></p>
+<p align="center"><sub>Left: the Android app. Right: a project conversation in the browser of a phone</sub></p>
 
-<img src="docs/images/terminal.webp" alt="The console in the terminal with the project list and the same running tasks">
+<p align="center">
+  <img src="docs/images/terminal.webp" alt="The console in the terminal with the project list and the same running tasks">
+</p>
+<p align="center"><sub>The terminal, with the same projects and running tasks</sub></p>
 
 ## Install on Linux
 
