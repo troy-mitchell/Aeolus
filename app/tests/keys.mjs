@@ -1940,13 +1940,13 @@ const cases = {
           ui.item(id).getAttribute("title"),
         ),
       );
-    /** Go to the last message, which is on its way, and return its row. */
-    const pending = async (ui) => {
+    /** Reach the message on its way and return its row. */
+    const pending = async (ui, step = "j") => {
       await ui.page.keyboard.press("Escape");
       await ui.wheel(1e5);
       const own = async () => (await ui.focused())?.startsWith("pending:");
       for (let i = 0; i < 20 && !(await own()); i++) {
-        await ui.page.keyboard.press("j");
+        await ui.page.keyboard.press(step);
         await ui.still();
       }
       assert(await own(), "on " + (await ui.focused()));
@@ -2012,7 +2012,10 @@ const cases = {
     const entry = await ui.focused();
     const mark = page.locator("[data-stop]");
     assert.equal(await mark.count(), 1);
-    assert.match(await mark.innerText(), /^Look at the tests/);
+    assert.match(
+      await mark.innerText(),
+      /^You\n\d{2}:\d{2}\nLook at the tests(?:\n|$)/,
+    );
     // Also if the user writes the next one by then.
     passed = Promise.withResolvers();
     await page.keyboard.press("i");
@@ -2029,7 +2032,10 @@ const cases = {
     );
     await ui.on("draft");
     await page.keyboard.press("Escape");
-    assert.match(await mark.innerText(), /^Look at the notes/);
+    assert.match(
+      await mark.innerText(),
+      /^You\n\d{2}:\d{2}\nLook at the notes(?:\n|$)/,
+    );
     await until(ui.framed, "the focus on the message");
     assert.notEqual(await ui.focused(), entry);
 
@@ -2081,7 +2087,9 @@ const cases = {
     await waits.on("draft");
     // The tab key leads from the message to its button, which gives the text
     // and the focus back to the field.
-    await pending(waits);
+    // A direct input belongs before the work card and the earlier queued
+    // follow-ups, which can fill the viewport. Walk back from the end.
+    await pending(waits, "k");
     for (let i = 0; i < 4 && (await waits.focused()) !== "action-edit"; i++)
       await waits.page.keyboard.press("Tab");
     await waits.on("action-edit");
@@ -2143,6 +2151,27 @@ const cases = {
         await ui.rest(400);
         await ui.shot("sheet");
         assert.equal(await sideways(), 0);
+        // A long chord stays intact and the labels have room to wrap.
+        const keys = await page
+          .locator("[data-testid^=key-]")
+          .evaluateAll((rows) =>
+            rows.map((row) => {
+              const text = row.firstElementChild.getBoundingClientRect();
+              const cap = row.lastElementChild;
+              const box = cap.getBoundingClientRect();
+              return [
+                text.right,
+                box.left,
+                box.right,
+                cap.scrollWidth <= cap.clientWidth + 1,
+              ];
+            }),
+          );
+        assert(keys.length > 0);
+        for (const [end, start, right, fits] of keys) {
+          assert(end < start && right <= width && fits);
+          assert(Math.abs(right - keys[0][2]) <= 1, "aligned key caps");
+        }
         await page.keyboard.press("Escape");
         await ui.gone("key-next");
         await page.keyboard.press("e");
@@ -2155,6 +2184,11 @@ const cases = {
         await item("settings-link").click();
         await item("keys").waitFor();
         await item("keys").scrollIntoViewIfNeeded();
+        const link = await item("shortcuts").boundingBox();
+        assert(
+          link.height >= 44 &&
+            link.width >= (await item("keys").boundingBox()).width,
+        );
         await ui.rest(400);
         await ui.shot("settings");
         await ui.end();

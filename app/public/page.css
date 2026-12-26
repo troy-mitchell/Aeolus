@@ -24,6 +24,7 @@
   --bg: light-dark(#f2f2f6, #030305);
   --edge: light-dark(#20233a24, #ffffff29);
   --accent: light-dark(#075dac, #78c2ff);
+  --guide: light-dark(#056b43, #52df94);
   background: var(--bg);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -55,18 +56,18 @@
   content: "";
   position: absolute;
   inset: 0 -8px -6px;
-  border: 2px solid var(--accent);
-  border-radius: 8px;
+  border: 2px solid var(--guide);
+  border-radius: 16px;
   pointer-events: none;
 }
 [data-stop="2"]:focus-visible > :last-child::after {
   bottom: 0;
   border-bottom: 0;
-  border-radius: 8px 8px 0 0;
+  border-radius: 16px 16px 0 0;
 }
 [data-stop="2"]:focus-visible + [data-row] > :last-child::after {
   border-top: 0;
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 16px 16px;
 }
 ::selection {
   background: color-mix(in srgb, var(--accent) 30%, transparent);

@@ -299,6 +299,7 @@ export function SearchButton({ compact = false }: { compact?: boolean }) {
         id="search-projects"
         accessibilityRole="button"
         accessibilityLabel={tr("Search")}
+        tip={shortcut ? `${tr("Search")} (${shortcut})` : tr("Search")}
         onPress={() => show("Search")}
         style={styles.search}
         fill="solid"

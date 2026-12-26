@@ -212,6 +212,12 @@ Lead Inbox with separate counts for decisions and unread replies. Keep
 quiet reminders and ignored entries in their own lists. Give the entire
 row a target and leave its explicit actions independently reachable.
 
+Give keyboard help a full-width settings row. Group the shortcuts by
+where they work, align key caps on the right and let the label wrap.
+Keep a visible keyboard outline around both lines of a folded turn. Use
+the green reading guide for that outline and blue for focused controls.
+Show a shortcut in the tooltip only where that shortcut works.
+
 Keep the search field, clear button and filters above the results. Use
 the same mark for a conversation and its matches. Leave room for the
 keyboard. Keep the height stable as the results change.

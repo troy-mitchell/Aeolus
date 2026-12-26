@@ -17,7 +17,6 @@ import { useActions, useSession } from "../session";
 import {
   Appear,
   AgentMark,
-  Button,
   IconButton,
   Dot,
   Card,
@@ -171,11 +170,11 @@ function General() {
       <Keyboard />
       <Connection />
       {!!archive && (
-          <Group title={tr("Archive")}>
-            <Text testID="archive-rule" kind="small">
-              {archive}
-            </Text>
-          </Group>
+        <Group title={tr("Archive")}>
+          <Text testID="archive-rule" kind="small">
+            {archive}
+          </Text>
+        </Group>
       )}
     </>
   );
@@ -183,30 +182,31 @@ function General() {
 
 /** Only where there is one. Who switched its keys off can take that back. */
 function Keyboard() {
-  const styles = useStyles();
   const single = useSession((s) => s.preferences.keys);
   const { setKeys, show } = useActions();
   const there = useHardware();
   if (!there && single) return null;
   return (
-      <Group title={tr("Keyboard")}>
-        <Switch
-          id="keys"
-          label={tr("Single-key shortcuts")}
-          detail={tr(
-            "Turn this off if a screen reader, voice control or an extension needs these keys.",
-          )}
-          value={single}
-          onChange={setKeys}
+    <Group title={tr("Keyboard")}>
+      <Switch
+        id="keys"
+        label={tr("Single-key shortcuts")}
+        detail={tr(
+          "Turn this off if a screen reader, voice control or an extension needs these keys.",
+        )}
+        value={single}
+        onChange={setKeys}
+      />
+      <Rows>
+        <Row
+          id="shortcuts"
+          icon="keyboard"
+          title={tr("Show shortcuts")}
+          trailing={<Icon name="right" tone="muted" size={16} />}
+          onPress={() => show("Shortcuts")}
         />
-        <View style={styles.start}>
-          <Button
-            id="shortcuts"
-            label={tr("Show shortcuts")}
-            onPress={() => show("Shortcuts")}
-          />
-        </View>
-      </Group>
+      </Rows>
+    </Group>
   );
 }
 
@@ -511,7 +511,6 @@ const useStyles = themed((c) => ({
   content: { gap: 18 },
   general: { gap: 18 },
   hidden: { display: "none" },
-  start: { alignItems: "flex-start" },
   brand: { alignItems: "center", gap: 6, paddingVertical: 6 },
   fact: {
     minHeight: 52,
