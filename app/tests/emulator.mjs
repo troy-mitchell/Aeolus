@@ -293,7 +293,7 @@ try {
         "typed text " + typed + " in " + name,
         (n) =>
           n["resource-id"] === name &&
-          (name === "draft" ? n.text.toLowerCase() : n.text) === typed,
+          (name === "search" ? n.text : n.text.toLowerCase()) === typed,
       );
     }
   };
@@ -337,25 +337,29 @@ try {
   // The field still has the focus, only its keyboard is gone.
   await tap("create");
   await keyboard(true);
-  for (const [name, value] of [
-    ["project-cwd", "/nowhere"],
-    ["project-text", "Hello"],
-  ]) {
-    back();
-    await keyboard(false);
-    await tap(name);
-    await keyboard(true);
-    shell("input", "text", value);
-  }
+  back();
+  await keyboard(false);
+  // A burst of injected keys can leave a valid prefix of a missing path.
+  // Verify the directory again after the editor changes focus.
+  const missing = f.dir + "/missing";
+  const beforeProjects = (await f.api()).subjects.length;
+  await type("project-cwd", missing);
+  await keyboard(true);
+  back();
+  await keyboard(false);
+  await tap("project-text");
+  await enterLetters("project-text");
   // The answer comes at any moment of the drawing. On a busy machine the
   // keyboard stayed away in some of the attempts.
   for (let i = 0; i < 5; i++) {
     back();
     await keyboard(false);
+    assert.equal((await field("project-cwd")).text, missing);
     await tap("create");
     await text("This directory does not exist");
     await keyboard(true);
   }
+  assert.equal((await f.api()).subjects.length, beforeProjects);
   capture("8-form-refused");
   back();
   await keyboard(false);

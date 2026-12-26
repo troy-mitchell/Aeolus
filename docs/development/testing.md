@@ -600,6 +600,10 @@ masked and check only the length of the entry before the daemon verifies it.
 Never print the token on a failed check.
 For soft keyboard input, find the key in the current window with the
 intended editor focused. Check each letter before pressing the next one.
+For a new project use a missing directory under the fixture home. Check
+the whole path again after typing the message and before each submission.
+A truncated path could name a real directory. Verify that the daemon
+created no project after the refusals.
 
 The connection scenario runs its proxy and its Fast fixture in the same
 process as the driver. Read the Android accessibility tree asynchronously
