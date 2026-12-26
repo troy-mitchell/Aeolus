@@ -262,8 +262,7 @@ try {
   await field("draft");
   step("the arrow in the header leads back as well");
 
-  // "input text" goes around the keyboard, so press its keys instead. The
-  // composer has the letters in the same places.
+  // "input text" goes around the keyboard, so press its keys instead.
   const keyboard = async (shown) => {
     for (let i = 0; i < 80; i++) {
       const state = shell("dumpsys", "input_method");
@@ -273,29 +272,38 @@ try {
     capture("failure");
     assert.fail("Keyboard shown is not " + shown);
   };
-  await tap("draft");
-  await keyboard(true);
-  const keys = [];
-  for (const letter of "ok")
-    keys.push(
-      await find(
-        "key " + letter,
-        (n) => n["content-desc"]?.toLowerCase() === letter,
+  // Android can report the keyboard before its window arrives. Use the
+  // keys of this field on this opening. Never repeat a missed press.
+  const enterLetters = async (name) => {
+    await keyboard(true);
+    for (const [i, letter] of [..."ok"].entries()) {
+      const { x, y } = await find(
+        "key " + letter + " for " + name,
+        (n, _, screen) =>
+          n["content-desc"]?.toLowerCase() === letter &&
+          n.height > 0 &&
+          n.clickable === "true" &&
+          screen.some(
+            (field) =>
+              field["resource-id"] === name && field.focused === "true",
+          ),
         30,
         "--windows",
-      ),
-    );
+      );
+      shell("input", "tap", String(x), String(y));
+      const typed = "ok".slice(0, i + 1);
+      await find(
+        "typed text " + typed + " in " + name,
+        (n) =>
+          n["resource-id"] === name &&
+          (name === "draft" ? n.text.toLowerCase() : n.text) === typed,
+      );
+    }
+  };
   // The Write control becomes the composer under the first tap. Exercise
   // its actual input connection before using the same keys for search.
-  for (const [n, { x, y }] of keys.entries()) {
-    shell("input", "tap", String(x), String(y));
-    await find(
-      "first letters from the keyboard",
-      (node) =>
-        node["resource-id"] === "draft" &&
-        node.text.toLowerCase() === "ok".slice(0, n + 1),
-    );
-  }
+  await tap("draft");
+  await enterLetters("draft");
   shell("input", "keyevent", "67", "67");
   back();
   await keyboard(false);
@@ -306,16 +314,7 @@ try {
   for (let i = 0; i < 5; i++) {
     await tap("more");
     await tap("action-search");
-    await keyboard(true);
-    for (const [n, { x, y }] of keys.entries()) {
-      shell("input", "tap", String(x), String(y));
-      // On a busy machine the keyboard itself misses a key that comes soon.
-      const typed = "ok".slice(0, n + 1);
-      await find(
-        "typed text " + typed,
-        (n) => n["resource-id"] === "search" && n.text === typed,
-      );
-    }
+    await enterLetters("search");
     back();
     await keyboard(false);
     back();

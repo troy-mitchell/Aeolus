@@ -598,6 +598,8 @@ Wait for focus before injecting keys on an emulator. Send long inputs in
 short groups and check the address and port before connecting. Keep the token
 masked and check only the length of the entry before the daemon verifies it.
 Never print the token on a failed check.
+For soft keyboard input, find the key in the current window with the
+intended editor focused. Check each letter before pressing the next one.
 
 The connection scenario runs its proxy and its Fast fixture in the same
 process as the driver. Read the Android accessibility tree asynchronously
