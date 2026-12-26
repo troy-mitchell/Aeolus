@@ -41,9 +41,8 @@ export async function reload(page) {
 }
 
 /**
- * Open the list of projects where it is a drawer or hidden. On a narrow page
- * only the console has a button for it. A finger draws it in anywhere, and a
- * mouse goes back first.
+ * The phone dock opens Projects from the console and inside a project.
+ * Only go back to find the button when neither it nor a swipe is available.
  */
 export async function openDrawer(page) {
   const [panel, button, back] = ["panel-left", "projects", "back"].map((id) =>
@@ -51,7 +50,11 @@ export async function openDrawer(page) {
   );
   await page.getByTestId("title").waitFor();
   const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
-  for (let i = 0; !touch && i < 9 && (await back.isVisible()); i++) {
+  for (
+    let i = 0;
+    !touch && i < 9 && !(await button.isVisible()) && (await back.isVisible());
+    i++
+  ) {
     await back.click();
     await page.waitForTimeout(50);
   }
