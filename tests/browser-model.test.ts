@@ -668,7 +668,7 @@ test("workspace groups keep notices independent from working sessions and exclud
   const groups = web.workspaceGroups(state);
   assert.deepEqual(groups.inbox, [inbox[1], inbox[0]]);
   assert.deepEqual(groups.running, [runs[0]]);
-  assert.deepEqual(groups.waiting, [runs[5], runs[3]]);
+  assert.deepEqual(groups.waiting, [runs[5], runs[4], runs[3]]);
   assert.deepEqual(groups.idle, [subjects[5], subjects[2]]);
   assert.deepEqual(state, unchanged);
 });

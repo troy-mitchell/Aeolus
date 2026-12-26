@@ -116,7 +116,10 @@ export async function rememberedScenarios(browser, listen, secret) {
     const [next, peer] = [await open(second), await open(second)];
     for (const tab of [next, peer]) await tab.getByTestId("draft").waitFor();
     await settings(next);
+    await next.getByTestId("manage-devices").click();
     await next.getByText(/^This browser · /).waitFor();
+    await next.getByTestId("close").click();
+    await next.getByTestId("close").waitFor({ state: "detached" });
     await next.getByTestId("sign-out").click();
     await next.getByTestId("confirm").click();
     for (const tab of [next, peer]) await token(tab).waitFor();
@@ -136,6 +139,7 @@ export async function rememberedScenarios(browser, listen, secret) {
     const id = await next.evaluate(
       () => localStorage.getItem("aeolus.device").split(".")[1],
     );
+    await master.getByTestId("manage-devices").click();
     const revoke = master.getByTestId("revoke-" + id);
     await revoke.click();
     await master.getByTestId("confirm").click();

@@ -194,6 +194,8 @@ reuses grapheme boundaries while rewrapping selections and styled text.
 | The archive opens below the edge of the list | Scroll a list that is longer than the panel to its end and press **Archived**. Require its rows in view, or as many as fit below the heading. Do not ask the list for a row by its number, because it can have measured none yet. | [Archive](../../app/tests/archive.mjs) |
 | The empty field cuts its text through the middle | Open a project with a long name on a phone, also with text at 1.3 of its size. Android measures the lines of a hint without the larger text. Require one line that names the start of the project. | [Composer](../../tests/client-compose.test.ts) |
 | A swipe from the edge does nothing above a table | On Android swipe in from the left above a table that fits on the screen. Require the projects and the same text behind them. Code that is wider than the screen still scrolls. | [Emulator](../../app/tests/conversation-emulator.mjs) (`swiping`) |
+| A sheet grows beyond its touch area | Open the license from About in the release APK. After the spinner, the scroll view must fit the open sheet. Check the first paragraph and scroll to the end without dismissing the sheet. In a browser compare all words and their order with the file. | [Emulator](../../app/tests/conversation-emulator.mjs) and [settings](../../app/tests/settings.mjs) |
+| A second status covers the progress ring | Hold a send in the Android emulator. Require one visible status and one accessibility label. Type ahead and compare the gap to the previous reply before and after delivery. | [Emulator](../../app/tests/conversation-emulator.mjs) (`sending`) |
 | Unfolding the last turn jumps to the end on a busy machine | Delay what React draws by several frames after the press. Require the pressed row at the same place in every painted frame, unfolding and folding. | [Conversations](../../app/tests/conversation.mjs) |
 | A pressed turn stays at first and jumps up to 60 points later | Press a turn so that the end lies about 30 points below the screen. Hold back the report of the content's size, and add a message or replace a block by its card before it. Repeat folding with prompt reports, because the list lowers the content some frames later. Require the same place of the row in every painted frame and that the next message is followed. | [Conversations](../../app/tests/conversation.mjs) (`holding`) and [emulator](../../app/tests/conversation-emulator.mjs) (`folding`) |
 | A receipt that the client sent by itself shows **unknown inbox** | Refuse a receipt and lose the answer of another one while the reply is on screen. Expect no message, an unread reply and a second receipt after another look. Let the user mark a reply as read that another client has read before the snapshot arrives. Expect no message and no row. | [Conversations](../../app/tests/conversation.mjs), [inbox](../../app/tests/projects.mjs) and [commands](../../tests/client-commands.test.ts) |
@@ -203,13 +205,18 @@ reuses grapheme boundaries while rewrapping selections and styled text.
 | A press on back does nothing right after a sheet was closed | Close a sheet with its button and press back in the same task of the page: before the page takes back its own step, while that is under way, and with both joined into one. Require the place before each time and no step too many. Press like the button of a browser, from the present step. An entry that a tool looked up before is the one the page itself goes to, and the press is lost in the tool. | [Navigation](../../app/tests/navigation.mjs) |
 | Looking at a project loses the place on the console | Open one from every row that leads to it at four widths and close it in every way. Require the same line of the console, the focus on the row that was pressed, also if it moved to another group, and one step of the history. | [Project above the console](../../app/tests/float.mjs) |
 | A drawer closes by itself right after it opens | Close it on the first page of a tab and open it again before the browser has gone back. Require it open afterwards, and one press on back to close it. | [Navigation](../../app/tests/navigation.mjs) (`presses`) |
-| The full view of a project flashes, moves the text or loses the draft on the way in | Load earlier messages, stop in the middle of a long reply and select a part of the draft. Require the text of the project in every painted frame, and the same line, draft, selection and focus after it. | [Project above the console](../../app/tests/float.mjs) |
+| The full view of a project flashes, moves the text or loses the draft on the way in | Load earlier messages in the same frame as a scroll to the top. Check that they appear above the old first row without moving it. Stop in the middle of a long reply and select a part of the draft. Require the text of the project in every painted frame, and the same line, draft, selection and focus after it. | [Project above the console](../../app/tests/float.mjs) |
 | Archiving a project that floats leaves its message out of place, or **Undo** opens the project another way | Archive it by its name and from another client, also with its settings open, and let the answer arrive after another project floats. Restore it from the message, the list and the search. Require the message above the composer of the console or below the heading of what floats, one floating project, the same line and the same draft, and a change of the project inside another one. | [Archive](../../app/tests/archive.mjs) |
 | A long console works below a project that covers it | Send snapshots, keep a console turn at work and post a reply on the console. Require no change of its page, no request for live turns and no receipt until the project closes, then all of it at once. | [Project above the console](../../app/tests/float.mjs) |
 | A sheet covers everything but stays invisible, or remains after it was closed | Change the height of its content before the first height is reported, then deliver both reports late, one after the other. Require an opaque sheet that Escape removes. | [Workspace](../../tests/browser-workspace.mjs) |
 | A question leaves the screen upwards while its answer has the focus, and nothing brings it back | Open a question at 390 points of width, focus its answer and shrink the window to 420 points as a keyboard does. Then scroll the answer into view and move the page, its body and its root by hand. Require the question in sight and every one of them at zero. | [Projects](../../app/tests/projects.mjs) |
 | Current usage looks outdated because the daemon checks rarely | Take the answers of the daemon's own classes every two minutes, with an account read every ten minutes and an architect that is used up for two hours. Require normal numbers in between. Then miss two checks, let an answer get old and let the reset pass. | [Rules](../../tests/client-usage.test.ts) |
 | Reading the usage takes several screens of cards | Open the usage at 390 points of width with three architects, three accounts and a blocked platform. Require one row of 48 points for each source and the whole sheet within 600 points, with every former number behind a press. | [Activity](../../app/tests/activity.mjs) and [rules](../../tests/client-usage.test.ts) |
+| Closing a floating project moves the console to the end | Leave less than one row below the screen. Open a project, shrink and restore the window while writing and compare the console position during and after the change. | [Floating project](../../app/tests/float.mjs) |
+| Only one line fits in a long draft, or large text is clipped | Enter several lines in a floating project with the keyboard up. Measure the field and send button. Repeat with larger text at 1.3 and 2 times the default size. | [Android conversation](../../app/tests/conversation-emulator.mjs) |
+| The quota bars clip the title or status | Show both roles at phone and tablet widths. Open and minimize Write. Check the title, status, marks and hit areas before and after a quota response. | [Activity](../../app/tests/activity.mjs) |
+| A layout starts at the end of an unread answer | Give each size and theme an independent reply. Moving to the end of one case can mark its reply as read for the next. | [Layouts](../../app/tests/conversation.mjs) |
+| The position of a folded turn drifts on Android | Set up the scroll by measuring the row after the swipe. Check the same button's position before and after folding, without another scroll. | [Android conversation](../../app/tests/conversation-emulator.mjs) |
 | Usage is read while nobody sees it, or twice at once | Move a fake clock with the console visible, on another page, in a hidden tab, offline and with the sheet open. List the exact requests and require a single one after a return. | [Reader](../../tests/client-usage.test.ts) and [activity](../../app/tests/activity.mjs) |
 | The bars never come back after an answer without any source | Answer the first check with nothing, require the bars to be gone and the next checks to come after two minutes each. Then answer with a source and require its bar without a press. | [Activity](../../app/tests/activity.mjs) |
 | The header moves when the first numbers arrive | Hold the first answer. Compare the rectangle of every part of the header in each painted frame at 320, 390 and 1360 points, and require a complete name of the console. | [Activity](../../app/tests/activity.mjs) |
@@ -231,6 +238,8 @@ reuses grapheme boundaries while rewrapping selections and styled text.
 | The browser finds no form around the access token | Read the fields of the sign-in as a password manager does. Require a name, one visible password and no message of any level in the console. | [Its form](../../app/tests/access.mjs) and [listener](../../tests/browser-access.mjs) |
 | The Android app ends when the font or window size changes | Change the font size 40 times at uneven intervals while a reply grows. Require the same process, the open conversation and an empty error log. | [Device scenario](../../app/tests/conversation-emulator.mjs) |
 | A field with a problem has the focus but no keyboard on Android | Send a form twice without its first field, hiding the keyboard with the back action in between. Then let the daemon refuse the field several times, on a busy machine too. Require the keyboard each time. | [Device](../../app/tests/emulator.mjs) |
+| A burst of test input drops characters from a directory | Hold the first key and check that no other key leaves. Verify spaces, separators and failure partway through. On Android read the whole path back after changing focus and check that the server creates no project. | [Input driver](../../tests/client-android.test.ts) and [device](../../app/tests/emulator.mjs) |
+| An Android sheet gives a previous value back to the keyboard during typing | With a required field highlighted, tap a whole word before reading the field. Check focus, all letters and a clear. Repeat as the validation hint appears and disappears. | [Android form](../../app/tests/emulator.mjs) and [keyboard checks](../../tests/client-android.test.ts) |
 | A credential survives in a stored record, or the filter eats the text around it | Mask every known token in prose, code, links, queries and commands, beside Chinese text and split by invisible characters. Mask twice and cut at every length. Require names, paths, URLs and commands of kernel work unchanged. | [Shared rules](../../tests/redact.test.ts) and [records](../../tests/work.test.ts) |
 | A public update shows `**` or reads a name as markup | Publish a message with a heading, a list and bold text beside Chinese punctuation. Draw it with `__init__.py` in a card, a wrapped panel, the history and a one-line row. Put markers between a label and its secret. | [Publisher](../../tests/architect-progress.test.ts), [shared cases](../../tests/client-markdown.test.ts), [browser](../../tests/browser.mjs) and [terminal](../../tui/src/tests.rs) |
 | A folded message or an inbox row shows `\|`, `---` or `#` | Give one message with a heading, a table and an escaped pipe to every place with one line. Cut tables in the first cell, in the dashes and before the end. Keep `a \| b`, `ls \| wc -l`, `\|\|` and code in a fence. Require the same line in both clients and a table in the open message. | [Shared cases and places](../../tests/client-markdown.test.ts), [terminal](../../tui/src/tests.rs) and [its reader](../../tui/src/markdown/summary.rs) |
@@ -354,8 +363,10 @@ and the [terminal script](../../tui/tests/terminal.py).
 | A long task floods the inbox when it exits | Interleave addressed replies and background updates across a restart. Check every history record, only the addressed notices and one final report, including an unaddressed final return. | [Background commands](../../tests/native-background.test.ts) and [settlement](../../tests/faults.test.ts) |
 | A long reply stays unread in the browser after reading it, or an animated End reads it | Scroll a reply several screens long to its end, jump with End and open it from the inbox and from a project link. Interrupt with a drawer and a selection, change the height midway and lose a receipt. | [Reading rules](../../tests/browser-reading.test.ts) and [browser](../../tests/browser-reading.mjs) |
 | A conversation in the browser moves on against the wheel | Turn the wheel while the list scrolls back to its end. Require the reader's position after the scroll would have arrived. Resize the window with the reader at the end and further up. | [Browser](../../tests/browser-thread.mjs) |
+| Reopening a tab jumps to the end | Scroll away from the end and hide the page before the scroll event. Check the saved position now and after layout, then return to the end the same way. For a normal pause, wait for storage and compare the row and its offset in a new tab. | [Immediate exit](../../app/tests/conversation.mjs) and [remembered browser](../../app/tests/access.mjs) |
 | A conversation opens somewhere else than the reader left it, or shows old messages as new | Leave in the middle of a long message. Return from the list, reload and change the width, each time to the same line. Add messages below a reader at the end and further up, and a late reply inside an older turn of the console. Check the line, the count and that no receipt is sent. Damage the stored value and exceed 100 conversations. | [Rules](../../tests/client-position.test.ts) and [app](../../app/tests/conversation.mjs) |
 | A conversation opens at its place, jumps by some lines for a moment and ends up at another line, a little further with each reload | Let the font arrive after the text, on the way to the place and once the list is visible, with letters that make the rows lower and higher. Require the same line in the middle of a long message, and the end, in every painted frame. Scroll in the frame in which it arrives. | [App](../../app/tests/conversation.mjs) (`letters`) |
+| The button for a new message leads to its end on Android | Turn off the system's animations and scroll up by two screens. Let a reply arrive that is taller than the screen, press the button and require the first line of the reply. Its row is not mounted before the press. Android clips the bounds of a row, so its upper edge alone proves nothing. | [Android conversation](../../app/tests/conversation-emulator.mjs) (`scrolling`) |
 | Turning the phone or changing the width of the window leads to the end or to another line, and that place is remembered | Change the width across both panels and back, slowly and faster than the list reports its size, at the end, in the middle of a long message and just above the end, in a short and in a long history. Require the line or the end in every painted frame and the same stored place. Let a reply grow after it and repeat a scroll event without a movement. Scroll and leave, or select a text, before the browser reports the scroll, and require the new line. | [App](../../app/tests/conversation.mjs) and [emulator](../../app/tests/conversation-emulator.mjs) (`turning`) |
 | The app ends when the font size changes while a conversation is drawn | Change the font size 40 times at uneven moments while a reply grows. Android can still hold an earlier drawing with fewer rows, or none, so measure only a complete one. Require the same process, the draft and the end of the conversation. Then change it 12 times while a project floats, also below its settings. The new screen must not draw what the former one had open. | [Emulator](../../app/tests/conversation-emulator.mjs) (`restarting`) |
 | A long reply that arrives ends up with only its last lines on the screen | At the end add a short reply, a long one, several at once and several while the window has no focus. Require the heading at the upper edge in every painted frame, the end for a short one and no movement for a reader further up. | [App](../../app/tests/conversation.mjs) |
@@ -385,6 +396,58 @@ Verify that the receiver can find a report without reading each position.
 
 ## Browser rendering and reconnect
 
+Check the [shared design](client-design.md) on both sides of each
+layout change. The [gallery](../../app/tests/web.mjs) checks the display
+font and separate backgrounds for the window and its sliding panels.
+[Palette checks](../../tests/client-modules.test.ts) compare labels
+with each end of the sky gradient.
+
+Resize while each drawer opens. Before checking the docked controls,
+wait for the app root to take the new width. A browser can already
+report the wider viewport while the drawer is still sliding over
+the old layout. Check the panel edge, the button and the space that
+the reader reserves for them.
+
+Fold a project request, open the result and expand it above the console.
+Check the project mark on the request, floating heading, archive, search
+result and deletion confirmation. The location marker is a slim green
+rule. The [conversation scenario](../../app/tests/conversation.mjs)
+measures both targets on the folded card. The
+[activity scenario](../../app/tests/activity.mjs) checks the header from
+the first frame through the first quota response and verifies that both
+usage layouts share the same request.
+
+Use the [keyboard scenario](../../app/tests/keys.mjs) on a phone and
+desktop. Reach both Inbox counters and the notification beside a project.
+A new notification leaves focus on the project. Reading a focused
+notification returns focus to its project. Check the phone dock with a
+parked draft and an open field. Open and dismiss a Stop confirmation in
+each state. The [sending scenario](../../app/tests/sending.mjs) records
+the visible frames in both acknowledgement orders to catch jumps or a
+duplicate message.
+
+On a narrow phone give the editor a long hint, tap Write, type the first
+word and shrink a long draft. The closed button stays round and the list
+keeps its place. Run [navigation](../../app/tests/navigation.mjs) and
+[conversation](../../app/tests/conversation.mjs). Repeat the first tap
+with the [Android keyboard](../../app/tests/emulator.mjs). Browser focus
+alone cannot check the connection to that keyboard.
+
+Shrink and pan only the visual viewport in the navigation scenario.
+Keep the focused field inside it. Try pinch zoom and a temporarily empty
+viewport before restoring the full height. Verify the draft, focus and
+the same input element. Repeat in a short window in WebKit. Leave Settings
+before the browser reports a scroll and return with browser history. Check
+the previous offset, then open Settings from the menu and check the top.
+See [returning](../../app/tests/navigation.mjs).
+
+Open a [project preview](../../tests/browser-thread.mjs) while writing in
+the console. Close it, reopen it and expand it. Check each draft, the
+browser address and the read receipts. In [project settings](../../app/tests/projects.mjs)
+preview a mark, cancel once and retry a failed save. Verify that a late
+[title suggestion](../../tests/subject-appearance.test.ts) cannot replace
+a manual choice.
+
 Use `tests/browser.mjs` for the responsive sidebar, literal HTML in
 Markdown, table layout, a multi-choice response and a restart with an unsent
 draft. Target the creation control inside the navigation panel. The
@@ -397,6 +460,13 @@ dialog open through a quota retry and verify the child and its new status
 in both languages.
 Run `tests/browser-model.test.ts` when changing response ordering, deltas
 or the distinction between a delegated correction and a queued turn.
+
+Hold a disconnected listener down through the check in
+[`app/tests/access.mjs`](../../app/tests/access.mjs). Await the check
+before restarting the fixture. A reconnect requests a snapshot, keeps the
+draft and opens no sign-in form. Exercise competing retries, writes and
+background transitions in
+[`tests/client-connection.test.ts`](../../tests/client-connection.test.ts).
 
 Drop the response to a conversation setting after the daemon commits it,
 hold the next snapshot and press again. The [conversation

@@ -16,13 +16,16 @@ import { useActions, useSession, type View as Session } from "../session";
 import {
   Badge,
   Button,
+  radius,
   Empty,
   IconButton,
   Presence,
   themed,
   useReducedMotion,
+  usePanels,
 } from "../ui";
 import { Composer } from "./Composer";
+import { ConsoleIntro } from "./ConsoleIntro";
 import { useRoom } from "./ConversationDevice";
 import { useReadingKeys } from "./ConversationKeys";
 import { ConversationList, type ListHandle } from "./ConversationList";
@@ -42,6 +45,7 @@ export function Conversation() {
   const { memory, shared, own, handed } = useVisit(subject);
   const { pages, reads, draft } = shared;
   const cursor = useRef<Cursor>(handed?.cursor ?? { focused: false });
+  const { left: projects } = usePanels();
   const list = useRef<ListHandle>(null);
   // Folding and paging change the rows without a snapshot.
   const all = useSession((s) => s.fold);
@@ -68,7 +72,9 @@ export function Conversation() {
       pages.view(s.state, subject, display.current, reader, s.sent[subject]),
     [pages, subject, changes, shown, reader],
   );
-  const { rows, news, last, more, empty } = useSession(select);
+  const { rows, news, last, more, empty, previousAt } = useSession(select);
+  const enabled = useSession((s) => !!s.state.mainstage);
+  const intro = !!empty && !rows.length && subject === "main" && enabled;
   useLayoutEffect(() => {
     display.current = left ? new Set(rows.map((row) => row.key)) : undefined;
   });
@@ -167,7 +173,7 @@ export function Conversation() {
   return (
     <View
       {...keys}
-      style={styles.screen}
+      style={[styles.screen, projects.docked && styles.pane]}
       onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
     >
       <Fold.Provider value={fold}>
@@ -175,6 +181,7 @@ export function Conversation() {
           <ConversationList
             ref={list}
             rows={rows}
+            previousAt={previousAt}
             shown={shown}
             start={opened.start}
             instant={!!handed}
@@ -193,7 +200,8 @@ export function Conversation() {
                     />
                   </View>
                 )}
-                {empty && (
+                {intro && <ConsoleIntro />}
+                {empty && !intro && (
                   <Empty
                     icon="wind"
                     title={empty.title}
@@ -261,6 +269,13 @@ function Latest(props: {
 
 const useStyles = themed((c) => ({
   screen: { flex: 1 },
+  pane: {
+    backgroundColor: c.paper,
+    borderRadius: radius.pane,
+    overflow: "hidden",
+    marginBottom: 18,
+    boxShadow: "0 3px 10px " + c.lift,
+  },
   reader: { flex: 1 },
   alone: { flexGrow: 1 },
   earlier: { alignItems: "center", paddingBottom: 14 },

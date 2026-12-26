@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { LiveTurn } from "../contracts/live.ts";
+import { configureAppearance } from "../core/appearance.ts";
 import { displayTitle } from "../contracts/work.ts";
 import { workspaceNotice } from "../contracts/architect.ts";
 import { maxNativeRetryMs } from "../contracts/quota.ts";
@@ -292,6 +293,10 @@ export class Dispatcher {
     // Conversation settings have their own closed set of fields.
     if (kind === "subjects" && action === "configure") {
       const s = this.db.managed(key);
+      if (Object.hasOwn(b, "appearance")) {
+        configureAppearance(this.db, s, b);
+        return { subjectId: s.id, throughSeq: this.db.seq() };
+      }
       const c = this.collaboration;
       if (!c?.configure)
         throw Error("Delegation module disabled or unavailable");

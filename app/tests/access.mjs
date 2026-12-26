@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { enter, leave, reload } from "../../tests/browser-client.mjs";
+import { enter, leave, reload, settled } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { database, long } from "./conversation-data.mjs";
@@ -158,6 +158,18 @@ async function signIn(served, token) {
     ],
   );
   assert.equal(await page.locator("input").count(), 2);
+  await item("token").fill("example");
+  await item("show-token").click();
+  assert.equal(await item("token").evaluate((input) => input.type), "text");
+  await item("show-token").click();
+  assert.equal(await item("token").getAttribute("type"), "password");
+  await item("token").fill("");
+  const remember = item("remember-device");
+  assert.equal(await remember.getAttribute("role"), "switch");
+  for (const checked of ["true", "false"]) {
+    await remember.press("Space");
+    assert.equal(await remember.getAttribute("aria-checked"), checked);
+  }
   await item("connect").click();
   await text("Enter the access token.").waitFor();
   assert.deepEqual(s.requests, []);
@@ -275,8 +287,14 @@ async function restore(served, token) {
   await f.restart(async () => {
     await text("Offline").waitFor();
     await item("draft").waitFor();
+    await item("offline-banner").waitFor();
+    const read = page.waitForRequest((r) => r.url().includes("/v1/snapshot"));
+    await item("reconnect").click();
+    assert.equal((await read).method(), "GET");
+    await item("draft").waitFor();
   });
   await text("Connected").waitFor({ timeout: 20000 });
+  await item("offline-banner").waitFor({ state: "detached" });
   assert.equal(await s.showedForm(), false);
   step("a restored tab and a restarted daemon never show the form");
 
@@ -428,9 +446,12 @@ async function devices(served, token) {
   await next.item("draft").fill("Draft of this tab");
   await next.settings();
   await next.text("Remembered").waitFor();
+  await next.item("manage-devices").click();
   await next.page.getByText(/^This browser · /).waitFor();
   assert.equal(await next.page.getByTestId(/^revoke-/).count(), 0);
   await next.capture("settings");
+  await next.item("close").click();
+  await next.item("close").waitFor({ state: "detached" });
   // The other tab asks something. Its question must not cover the form.
   await peer.item("draft").fill("Later");
   await peer.settings();
@@ -487,6 +508,7 @@ async function devices(served, token) {
   // Another tab sees it a moment later.
   await next.page.waitForFunction((key) => localStorage.getItem(key), mine);
   const current = (await next.local())["aeolus.device"].split(".")[1];
+  await master.item("manage-devices").click();
   const revoke = master.item("revoke-" + current);
   await revoke.click();
   await master.item("dismiss").click();
@@ -576,6 +598,7 @@ const place = (s) =>
     return [row.dataset.testid, row.getBoundingClientRect().top - top];
   });
 async function stays(s, [id, top]) {
+  await settled(s.page);
   const now = await place(s);
   assert.equal(now[0], id);
   assert(Math.abs(now[1] - top) <= 2, `${id}: ${top} became ${now[1]}`);
@@ -716,12 +739,17 @@ async function drafts(served, token) {
   await two.item("subject-history").click();
   await enter(two.page);
   await two.item("entry-reply-history59").waitFor();
+  await settled(two.page);
   await two.item("entries").evaluate((list) => list.scrollBy(0, -2345));
-  await two.page.waitForTimeout(700);
+  // A closed page need not send pagehide. Check the durable position
+  // from a normal pause here. The archive below interrupts a movement.
+  await two.page.waitForFunction(
+    () =>
+      JSON.parse(localStorage.getItem("aeolus.places"))?.history?.end === false,
+  );
   const left = await place(two);
   await two.page.close();
   one = await open(address);
-  await one.page.waitForTimeout(400);
   await stays(one, left);
   step("a new tab continues where the last one stopped reading");
 
@@ -739,7 +767,6 @@ async function drafts(served, token) {
   for (const s of [one, late]) {
     await s.page.bringToFront();
     await shows(s, "Kept for later");
-    await s.page.waitForTimeout(400);
     await stays(s, further);
   }
   await late.page.close();
@@ -885,6 +912,7 @@ async function refusing(token) {
       await item("subject-history").click();
       await enter(page);
       await item("entry-reply-history59").waitFor();
+      await settled(page);
       await item("entries").evaluate((list) => list.scrollBy(0, -900));
       await page.waitForTimeout(700);
       const left = await place(s);
@@ -898,7 +926,6 @@ async function refusing(token) {
       await item("subject-history").click();
       await enter(page);
       await item(left[0]).waitFor();
-      await page.waitForTimeout(400);
       await stays(s, left);
       await item("main-link").click();
       await item("send").click();
@@ -1016,6 +1043,7 @@ async function settings(served, token) {
     await item("tab-about").click();
     for (const [id, start] of [
       ["icons", "Lucide Icons and Contributors"],
+      ["font-Instrument Sans", "SIL Open Font License"],
       ["font-Geist", "SIL Open Font License"],
       ["font-Geist Mono", "SIL Open Font License"],
     ]) {

@@ -22,6 +22,7 @@ import {
   Chevron,
   Fact,
   Icon,
+  IconButton,
   Meter,
   Press,
   radius,
@@ -34,6 +35,8 @@ import {
   usePanels,
 } from "../ui";
 import { segments, useUsage } from "../usage";
+
+import { UsageOverview, UsageScope, type Scope } from "./UsageOverview";
 
 type Ask = (target: string) => void;
 
@@ -48,13 +51,32 @@ export function Usage({ close }: { close: () => void }) {
     platforms,
     refresh: all,
   } = useSession((s) => usage(s.state, quota, pending, now));
-  const columns = docked && roles.length > 1;
+  const [selected, select] = useState<Scope>("overview");
+  // A compact list keeps all the sources in view on a phone. Toggling
+  // it only changes the presentation, never the reader or its schedule.
+  const [compact, setCompact] = useState(false);
+  const both = roles.length > 1;
+  const scope = both && !compact ? selected : "overview";
+  const visible = scope === "overview" ? roles : roles.filter(role => role.key === scope);
+  const columns = docked && both;
   const list = (role: Role) => (
     <Sources role={role} cards={cards} now={now} refresh={refresh} />
   );
   return (
     <Sheet
       title={tr("Usage")}
+      heading={
+        <>
+          <Text kind="title" style={styles.title}>{tr("Usage")}</Text>
+          <IconButton
+            id="usage-layout"
+            label={compact ? tr("Show overview") : tr("Compact list")}
+            icon={compact ? "usage" : "menu"}
+            glass
+            onPress={() => {select("overview"); setCompact(!compact);}}
+          />
+        </>
+      }
       wide={columns}
       onClose={close}
       footer={
@@ -78,9 +100,11 @@ export function Usage({ close }: { close: () => void }) {
         </>
       }
     >
-      {columns ? (
+      {!compact && both && <UsageScope value={scope} onChange={select} />}
+      {!compact && scope === "overview" && <UsageOverview cards={cards} />}
+      {columns && visible.length > 1 ? (
         <View testID="usage" style={[styles.usage, styles.columns]}>
-          {roles.map((role) => (
+          {visible.map((role) => (
             <View key={role.key} style={styles.column}>
               <Overall role={role} now={now} />
               {list(role)}
@@ -90,17 +114,17 @@ export function Usage({ close }: { close: () => void }) {
       ) : (
         <View testID="usage" style={[styles.usage, styles.stack]}>
           <View>
-            {roles.map((role) => (
+            {visible.map((role) => (
               <Overall key={role.key} role={role} now={now} />
             ))}
           </View>
-          {roles.map((role) => (
+          {visible.map((role) => (
             <View key={role.key}>{list(role)}</View>
           ))}
           {!roles.length && <Text tone="muted">{tr("no current data")}</Text>}
         </View>
       )}
-      {!!platforms.length && (
+      {scope !== "architects" && !!platforms.length && (
         <View testID="platforms">
           <Text kind="label" accessibilityRole="header">
             {tr("Executor platforms")}
@@ -351,7 +375,7 @@ function RefreshButton(props: {
   );
 }
 
-const useStyles = themed(() => ({
+const useStyles = themed((c) => ({
   // Its rows reach this far beyond the text around them, as in Rows.
   usage: { marginHorizontal: -11, paddingHorizontal: 11 },
   stack: { gap: 6 },
@@ -366,7 +390,7 @@ const useStyles = themed(() => ({
   },
   overall: { flexGrow: 1, fontVariant: ["tabular-nums"] },
   reset: { flexDirection: "row", alignItems: "center", gap: 4 },
-  sources: { marginHorizontal: -11 },
+  sources: {marginHorizontal: -11, backgroundColor: c.paper, borderRadius: radius.card, paddingHorizontal: 3},
   source: {
     minHeight: 48,
     flexDirection: "row",

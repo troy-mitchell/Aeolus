@@ -4,39 +4,52 @@ The desktop and phone views share the terminal's daemon. Closing a browser
 leaves work running. Open **Projects** on a phone to find a conversation,
 or pick one from the sidebar on a desktop.
 
-The sidebar lists **Inbox** notices directly above **Running** and
-**Idle** conversations. A question opens its choices. An unread reply
-opens the original message. A project can have an unread reply while
-another turn runs. **Waiting** keeps queued or blocked work reachable
-when there is no decision to answer. Select the Inbox heading for the
-full list, including ignored decisions.
+An empty console offers **New project** and **Search**. You can also
+type your first message directly. A connection indicator stays in the
+activity panel or beside the conversation. If the connection drops,
+the browser keeps trying. Choose **Reconnect** to try sooner. It checks
+the current state without repeating a command.
+
+The sidebar counts **Needs you** and **Unread** separately. Select either
+count to expand its notices in place or **Inbox** for the full list,
+including ignored decisions. Beside a project, select the question mark to
+answer a question or the blue dot to visit an unread reply. A project keeps
+its place in **Running**, **Waiting** or **Idle** while it has notices.
+A new reply and work in progress can belong to the same conversation.
+On short screens, **Usage**, **Settings** and the light or dark mode switch
+share a row. When only their icons fit, hover to see their names.
 
 From the console a project
 [opens above it](#look-at-a-project-from-the-console). Inside a project the
 sidebar takes you straight to the next one.
 
-The right **Activity** panel follows all active projects in Console or only the
-open project. Select a run to open its conversation, or its details if you are
+The right **Activity** panel follows all active projects in Console, Inbox and
+Settings. In a project it shows that conversation alone. Select a run to open its conversation, or its details if you are
 there already. Select a native helper or worker to inspect its current attempt.
 Its details can also stop or redirect the work and lead to its conversation.
 The clock at the top of the panel and **Actions → Activity history** open older
 runs. It starts with the latest 20. **Earlier runs** shows more of them. Use
 Ctrl+K or Command+K to find a title, directory or message. The search begins
-with the projects you used last. The arrow keys move through the results and
-Enter in the field opens the first one.
+with the projects you used last. After typing, choose **All**, **Projects**
+or **Messages**. The arrow keys move through the results and Enter in the
+field opens the first one. Clear the search to return to recent projects.
 
 The browser's Back and Forward buttons move between the places you opened, and
 a conversation [continues where you left it](#continue-reading). Back closes an
 open dialog, project or drawer first. The address names the place, so you can
 reload or bookmark it.
 
-On a wide screen, hide either panel with the button in its upper corner to give
-the conversation more space. The browser remembers it. The same button in the
-header brings the panel back. On a phone, use the left and right header
-buttons. Swipe the panel toward its edge, tap outside it or press Esc to close
-it. A project, the inbox and the settings have an arrow back in place of the
-left button. Swipe from the left edge there to open the panel. A sheet, a
-drawer or a text selection pauses automatic reading. The interface respects
+On a wide screen, hide either panel with the button in its upper corner to
+give the conversation more space. The browser remembers it. The same button
+in the header brings the panel back.
+On a phone, switch between **Projects**, **Console** and **Activity** at
+the bottom. The round control beside them starts a project, writes a
+message or opens the history. Tap **Write** to type. The down arrow folds
+the composer without sending. Tap **Draft** to pick up where you left off.
+While writing, the panel buttons move to the header. Tap the selected
+panel tab again, swipe back or press Esc to close it. A project, Inbox and
+Settings have a back arrow. A sheet, a panel covering the conversation
+or a text selection pauses automatic reading. The interface respects
 reduced motion.
 
 While the left panel is closed, its button shows how much waits for you: the
@@ -50,9 +63,11 @@ connection is lost, they keep the last number.
 Open **Settings → Environment** to see the running daemon's local checks
 for Fast, architects and optional executors. A check that failed names its
 repair command. The checks never start an inference or refresh a login.
-Use `aeolus doctor` on the host to check settings for the next start.
+Use **Refresh** to check again. A failed refresh keeps the previous results
+with their update time and a warning. Use `aeolus doctor` on the host to
+check settings for the next start.
 
-The browser loads Geist, Geist Mono and Lucide assets locally, including
+The browser loads Instrument Sans, Geist, Geist Mono and Lucide assets locally, including
 in the Linux package. Open **Settings → About** to read their licenses
 under **Third-party licenses**, separately from the Aeolus license.
 
@@ -95,7 +110,8 @@ cat "${AEOLUS_HOME:-$HOME/.local/state/aeolus}/web.token"
 ```
 
 Open <http://127.0.0.1:8769/> on that machine. Enter the token in the
-login form. Keep it out of URLs, terminal recordings, screenshots and logs.
+**Connect to Aeolus** form. The eye button reveals what you typed.
+Remembering the device is off by default. Keep the token out of URLs, terminal recordings, screenshots and logs.
 A token holder can read conversations and submit work with the daemon user's
 permissions. Treat this as private single-user access.
 
@@ -198,7 +214,8 @@ or expired device. The language, the appearance, hidden panels and the switch
 for [single keys](#keyboard-shortcuts) stay.
 
 Open **Settings → General** to see how this browser is signed in under
-**Connection**, and its device ID and expiration under **Remembered devices**.
+**Access**. Select **Remembered devices** for the short ID, sign-in time
+and expiration. Refresh that list to see changes made in other browsers.
 **Sign out** asks first. It revokes this browser's remembered access and signs
 out other tabs using that grant. A tab signed in separately with the main token
 keeps its own session. To revoke another device, sign in with the main
@@ -231,20 +248,22 @@ settings.
   replies and progress, even when a newer request finishes first.
   A [card](#follow-a-turn) shows the work of a turn until it is over. Then
   one line gives its state and duration. A failed turn is red and says why.
-  A line separates turns. Direct project turns start folded: one line for
-  the request and one for the result or the current state, with the number
-  of jobs. A table, a list or a heading appears there as plain words. Use
-  **Expand turn** or **Fold turn** to change one turn in this tab, or press
-  the request. The pressed row stays in place. Press the result to read the
-  whole reply in its project. **Actions → Fold all** and
+  Project turns start folded. Each card shows the request above its
+  result or current state and job count. Select the icon to expand it.
+  The project link shows the title. Its tooltip and accessible name
+  include the folder. Tables, lists and headings in a preview appear as
+  plain text. Press the request or use **Expand turn** or **Fold turn**
+  to change one turn in this tab. The pressed row stays in place. Press
+  the result to read the whole reply in its project. **Actions → Fold all** and
   **Unfold all** change every turn on the page and keep your place. Select
   the project name beside the request to open the original message. Reading
   a folded excerpt leaves its reply unread.
   If you're reading at the bottom, the last message stays visible when
   the window resizes or text arrives. A new reply that is longer than the
-  window shows its beginning. Scroll up to stay where you are. In a wide
-  window, rest the mouse on a message to see its time. On a preview it shows
-  the full text.
+  window shows its beginning. Scroll up to stay where you are. The
+  round button returns to the latest message. A divider marks each day.
+  Messages show their local time where available. On a desktop, hover
+  or focus a message to show Copy. Hover a preview for the full text.
   Existing console
   management operations, such as renaming or archiving a conversation,
   still follow the daemon's confirmation rules.
@@ -264,8 +283,9 @@ settings.
   With a mouse or a touchpad, Enter sends and Shift+Enter inserts a newline. On
   a touch screen Enter inserts a newline and Ctrl+Enter or Command+Enter of an
   attached keyboard sends. Queue and Interrupt appear only for
-  eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
-  focused draft and no selection. While a project works and the draft is
+  eligible turns. In a project, selecting the recipient under the field
+  returns to the cursor in your draft. Ctrl+E queues and Ctrl+X interrupts
+  with a nonempty focused draft and no selection. While a project works and the draft is
   empty, the send button stops the turn. It asks first and names the task.
   Ctrl+X in the empty draft does the same, or runs your oldest queued message
   next if the client offers that. Text of any kind, even a space, keeps both
@@ -293,6 +313,14 @@ settings.
   [timing breakdown](terminal.md#diagnose-a-delay).
   Open a card inside its project for the assignment, result and bounded tool
   history.
+  The figures in **Run details** show elapsed time, tools that finished
+  and reported output tokens when available. Tool failures count as
+  finished calls. Open calls stay in the activity list.
+  **Activity history** groups runs by local date. **Search activity** filters
+  all runs in that view by project, task or agent before paging the results.
+  When you amend or redirect a job, check its name, project and task above
+  **Instructions**. Your message stays addressed to the selected job even
+  if the list changes while you type.
   The interface displays snapshots and published previews. It cannot
   manufacture token-by-token output from a client that only returns a
   final answer.
@@ -318,6 +346,13 @@ settings.
   to clear that reminder while the project continues.
 - **Usage** opens from the left panel and from the
   [bars in the header](#see-what-is-left) of the console.
+  The overview ring shows the first measured limit in the list. Check
+  the name and period inside the ring. Each other limit has its own
+  reading. Switch between architects and executors without another request.
+  **Compact list** shows all sources without the overview. Select
+  **Show overview** to bring it back.
+  Refresh a card or use Refresh all. A provider refresh
+  can update several groups at once. Missing observations are unavailable.
 - **Settings** stores [browser preferences](configuration.md#browser-preferences).
   Choose **General** for appearance, language, the
   [single keys](#keyboard-shortcuts) and sign-out.
@@ -420,8 +455,9 @@ Escape. Command does the same as Ctrl for the search and for an answer. If a
 project is open above the console, the keys belong to the project. While a
 dialog or a question is open, only its own keys and buttons work.
 
-- `j` and `k` bring the beginning of a message to the upper edge and put a frame
-  around it. A folded turn is one step, and so is the card of a running task.
+- `j` and `k` bring the beginning of a message to the upper edge and put
+  a green frame around it. A folded turn and a running task card each
+  count as one step.
   `k` also loads earlier messages. A message that you only pass stays unread.
   A press with the mouse removes the frame.
 - Without a frame on the screen, `j`, `k` and `z` start at the upper edge.
@@ -434,16 +470,18 @@ dialog or a question is open, only its own keys and buttons work.
 - `e` opens the list of projects, also a hidden one, and puts the focus on the
   open page. If a project is open above the console, it closes.
 - While a row of that list has a frame, `j` and `k` move through the list, from
-  the console to the settings. The arrow keys do the same there, also with the
-  single keys off. `i` goes to the message field. Escape closes the list on a
-  narrow window. Beside a conversation it goes back to the messages.
+  **Console** to **Settings**. On phones the Console button in the dock
+  still comes first. You can stop on either Inbox count and on the notice
+  beside a project. The arrow keys work even with the single keys off.
+  Press `i` to write. Escape closes the list on a narrow window or
+  returns to the messages beside an open panel.
 - Enter opens the row, and the next key is for what has opened. On the row of
   the open project it goes back to the messages. `e` leads to the list again.
   After a project above the console, you are back on its row. With the single
   keys off, the frame stays on the row.
-- If the marked row goes, for example because a task has ended, the frame moves
-  to another row of the same project, such as its answer in the inbox. Without
-  one it moves to the next row.
+- A project keeps the focus as it moves from Running to Idle. A new
+  notice appears beside it. When a focused notice disappears, the frame
+  goes to another row of the same project or to a neighboring row.
 
 **Settings → General → Single-key shortcuts** turns off every key without Ctrl.
 The browser remembers the choice, also after you sign out. Turn the keys off if
@@ -515,8 +553,8 @@ one bar, and without
 [usage checks](configuration.md#enable-built-in-modules) there is none.
 
 Press the bars, or **Usage** in the left panel, to open the details above the
-page you are on. They start with one line for each role: what is left, how
-many can start work and the next reset. Below is one row for each architect and
+current page. Below the overview, each role shows what is left, how many
+can start work and the next reset. Each row lists one architect or
 account with its tightest limit. Press a row to see all its periods, budgets
 and balances and to refresh only this one. **Refresh all** reads everything.
 A provider refresh can update several groups at once. Executor platforms
@@ -530,7 +568,18 @@ or offline. If such a check fails, the last numbers stay.
 
 Open a project and select its name in the header, or
 **Actions → Conversation settings**. The dialog shows the title,
-directory, architect and model. The **Delegation** switch controls
+directory, architect and model. **Reasoning** shows the same level as
+the composer when the daemon supplies one. A preference for another
+architect stays with that architect after a handoff.
+
+**Conversation icon** previews a symbol and color beside the title.
+Escape discards the preview. Select **Save appearance** to share the result
+with the app. The mark follows a conversation into the archive, search
+and deletion screen. Conversations in the same directory can have
+different icons. **Automatic** uses the title suggestion when available
+and otherwise picks a stable default. Renaming the conversation leaves manual choices intact.
+
+The **Delegation** switch controls
 Aeolus executor jobs for this conversation only. See
 [what turning it off does](delegation.md#turn-delegation-off-for-one-conversation).
 Space or Enter toggles the focused switch.

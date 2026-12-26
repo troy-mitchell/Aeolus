@@ -250,10 +250,16 @@ async function appearance({ page, item, name, width }) {
   // The columns of a wide window.
   if (width > 1110) {
     const wide = async (part) => Math.round((await part.boundingBox()).width);
-    const composer = item("draft").locator("xpath=ancestor::*[.//button][1]");
+    const composer = item("message-composer");
     assert.deepEqual(
       [await wide(item("entry-review-order")), await wide(composer)],
-      [756, 780],
+      [
+        706,
+        Math.min(
+          730,
+          Math.round((await item("entries").boundingBox()).width * 0.92),
+        ),
+      ],
     );
   }
   const cut = await item("entries")
@@ -644,6 +650,9 @@ async function keys(test) {
   test.refuse = undefined;
   await item("action-again").click();
   await cleared();
+  await page
+    .getByText("Response not confirmed")
+    .waitFor({ state: "detached", timeout: 1500 });
   const [first, second] = posts.splice(0);
   assert.deepEqual(first, second, name("the same request again"));
   await draft.click();
@@ -673,19 +682,27 @@ async function keys(test) {
 async function reading(test) {
   const { page, item, name, go, frames, width } = test;
   await go("main-link");
-  // The time is there before the mouse and only becomes visible. A narrow
-  // window has no room for it.
+  // Every screen shows a short local time. The copy button appears on
+  // hover with a fine pointer. Neither may change the row's height.
   const row = item("entry-review-order");
   const time = row.getByText(/\d:\d\d/);
-  const opacity = () => time.evaluate((n) => getComputedStyle(n).opacity);
+  const copy = row.getByRole("button", { name: "Copy", exact: true });
+  const opacity = () =>
+    copy.evaluate((n) => {
+      let opacity = 1;
+      for (let el = n; el; el = el.parentElement)
+        opacity *= Number(getComputedStyle(el).opacity);
+      return opacity;
+    });
   const before = await row.boundingBox();
-  await item("send").hover();
+  await item("draft").hover();
   await frames();
-  if (width > 800) assert.equal(await opacity(), "0");
+  assert.match(await time.innerText(), /^\d{2}:\d{2}$/);
+  if (width > 800) assert.equal(await opacity(), 0);
   await row.getByText("I found a race").hover();
   await frames();
-  if (width > 800) assert.equal(await opacity(), "1");
-  else assert.equal(await time.count(), 0, name("time"));
+  assert.equal(await opacity(), 1);
+  assert.equal(await time.count(), 1, name("time"));
   assert.deepEqual(await row.boundingBox(), before, name("hover"));
 
   // A press opens the project of the reply. The end of a selection is none.
@@ -812,6 +829,9 @@ async function deciding(test) {
     .first()
     .waitFor();
   // The new question is answered from the conversation, without a mouse.
+  // The inline action is also available before the phone dock opens.
+  await item("action-answer").waitFor();
+  await item("draft").focus();
   await item("compose-answer").focus();
   await page.keyboard.press("Enter");
   await choice(2).focus();

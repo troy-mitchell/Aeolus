@@ -37,7 +37,7 @@ import { access, type Door, type Outcome } from "./access";
 import { newRequestId, platform } from "./platform";
 import { device, scoped, type Drafts } from "./storage";
 import { trail } from "./trail";
-import { confirm, store, toast, type Theme } from "./ui";
+import { commandNotice, confirm, store, toast, type Theme } from "./ui";
 
 translations(chinese);
 
@@ -383,7 +383,9 @@ function createSession() {
     let outcome = await target.submit(path, body);
     if (outcome.confirm && (await ask(outcome.confirm, tr("Send"))))
       outcome = await target.submit(path, body, true);
-    if (outcome.note) say(outcome.note);
+    if (say === toast && (outcome.note || outcome.result))
+      commandNotice(path, outcome.note);
+    else if (outcome.note) say(outcome.note);
     return outcome.result;
   }
   /**
@@ -453,6 +455,9 @@ function createSession() {
       state: (): State => view.get().state,
       /** Read or write below /v1/. Rejects with a ConnectionError. */
       api,
+      async reconnect() {
+        if (!view.get().online) await live?.client.reconnectNow();
+      },
       submit,
       settle,
       /** What the console does with each message. See client/live.js. */
@@ -525,9 +530,26 @@ function createSession() {
         const shown = float?.subject ?? (page === "chat" && below);
         const name = title(state, subject);
         if (!(await shelve(subject, "archive"))) return;
+        // A restore or deletion can arrive through another screen or device.
+        // An earlier Undo must never restore a later archive of this subject.
+        const target = live?.client;
+        const at = resting(view.get().state, subject)?.at;
+        if (!target || at === undefined) return;
+        const current = () =>
+          live?.client === target &&
+          resting(view.get().state, subject)?.at === at;
         toast(tr("Archived") + " · " + name, {
           label: tr("Undo"),
-          run: () => void restore(subject, shown === subject),
+          watch(withdraw) {
+            const check = () => {
+              if (!current()) withdraw();
+            };
+            check();
+            return view.subscribe(check);
+          },
+          run() {
+            if (current()) void restore(subject, shown === subject);
+          },
         });
       },
       restore,

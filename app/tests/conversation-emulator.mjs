@@ -13,6 +13,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
+import { screenNodes, typeText } from "./android-input.mjs";
 import {
   database,
   liveReply,
@@ -39,21 +40,21 @@ let count = 0;
 const fresh = (name) => name + "-" + ++count;
 
 /** What is on screen. `top` and `bottom` end at the edge of a scroll view. */
-function nodes() {
+function nodes(...options) {
   let xml = "";
   // The dump fails while an animation runs.
   try {
-    xml = adb("exec-out", "uiautomator", "dump", "/dev/tty");
+    xml = adb("exec-out", "uiautomator", "dump", ...options, "/dev/tty");
   } catch {}
-  return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, source]) => {
-    const node = Object.fromEntries(
-      [...source.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]),
-    );
+  return screenNodes(xml).map((node) => {
     const [left, top, right, bottom] = node.bounds.match(/\d+/g).map(Number);
     return {
       id: node["resource-id"],
-      text: node.text.replaceAll("&#10;", "\n"),
+      text: node.text,
       label: node["content-desc"],
+      focused: node.focused === "true",
+      checked: node.checked === "true",
+      enabled: node.enabled === "true",
       sideways: node.class.endsWith("HorizontalScrollView") && node.scrollable,
       left,
       right,
@@ -101,7 +102,6 @@ const back = () => shell("input", "keyevent", 4);
 const keyboard = () =>
   /mInputShown=true/.test(shell("dumpsys", "input_method"));
 const launch = () => shell("am", "start", "-W", "-n", app + "/.MainActivity");
-const input = (text) => shell("input", "text", text.replaceAll(" ", "%s"));
 const draft = async (text) =>
   until("the draft " + text, () =>
     seen((n) => n.id === "draft" && n.text === text),
@@ -110,10 +110,23 @@ const draft = async (text) =>
 const density = Number(shell("wm", "density").match(/\d+/)[0]) / 160;
 /** Drag the list by `points` without a fling. Down shows earlier text. */
 async function drag(points) {
-  const { x, y } = seen((n) => n.id === "entries");
+  const { x, y } = await byId("entries");
   const by = Math.round((points * density) / 2);
   shell("input", "swipe", x, y - by, x, y + by, 900);
   await wait(700);
+}
+/** Move a known button just below its position at the end of the list. */
+async function nearEnd(folded) {
+  // On a busy machine a finger loses the first part of its way.
+  let left, row;
+  for (let i = 0; i < 5; i++) {
+    row = await byId(folded.id);
+    left = (row.top - folded.top) / density;
+    if (left > 5 && left < 55) break;
+    await drag(30 - left);
+  }
+  assert(left > 5 && left < 55, "the end is " + left + " further down");
+  return row;
 }
 async function fling() {
   const { x, top, bottom } = seen((n) => n.id === "entries");
@@ -133,6 +146,7 @@ function reading(from, to) {
     (n) =>
       n.text &&
       n.top > from &&
+      n.bottom > n.top &&
       n.bottom < to &&
       list.filter((other) => other.text === n.text).length === 1,
   );
@@ -272,13 +286,34 @@ const toEnd = async () => {
   }
   await atEnd();
 };
+// Many paragraphs in the long history repeat. Give each visible line a
+// distinct name so the same text can be followed as the keyboard moves.
+async function openSample() {
+  const name = fresh("record");
+  const lines = Array.from(
+    { length: 60 },
+    (_, i) => `Source ${name}, line ${100 + i}.`,
+  );
+  add(name, lines.join("\n\n"));
+  await project("notes");
+  await toEnd();
+  await byText(lines.at(-1));
+}
 /** The heading of a reply is at the upper edge, below at most one line. */
 const begins = (name) =>
   until("the heading of " + name, () => {
     const list = nodes();
     const row = list.find((n) => n.id === "entry-reply-" + name);
+    // Android clips the bounds of the row, so its top is at the edge even if
+    // only its end is visible. Its first line has to be there as well.
+    const first = list.find((n) => n.text.startsWith(`Reply ${name} begins`));
     const { top } = list.find((n) => n.id === "entries") ?? {};
-    return row && row.top >= top && row.top - top < 40 * density;
+    return (
+      row &&
+      first?.bottom > first?.top &&
+      row.top >= top &&
+      row.top - top < 40 * density
+    );
   });
 const setting = (...args) => shell("settings", "put", ...args);
 
@@ -434,6 +469,10 @@ const cases = {
       );
       return Number(found?.text.match(/^Paragraph (\d+)/)?.[1]);
     };
+    const landscape = Math.max(
+      ...shell("wm", "size").match(/\d+/g).map(Number),
+    );
+    const docks = landscape / density >= 800;
     const rotate = async (rotation) => {
       const before = seen((n) => n.id === "entries");
       setting("system", "user_rotation", rotation);
@@ -442,6 +481,30 @@ const cases = {
         return now && Math.abs(now.x - before.x) > 100;
       });
       await wait(1500);
+      // The reading column can resize correctly even when the native
+      // drawer is still translated off screen. Check its controls too.
+      if (rotation && docks) {
+        await until("Projects is beside the reader", () => {
+          const list = nodes();
+          const panel = list.find((n) => n.id === "panel-left");
+          const button = list.find((n) => n.id === "new-project");
+          const reader = list.find((n) => n.id === "entries");
+          return (
+            panel &&
+            button &&
+            reader &&
+            panel.left === 0 &&
+            panel.right <= reader.left &&
+            button.enabled &&
+            button.left >= 0 &&
+            button.right <= panel.right &&
+            button.right > button.left &&
+            button.bottom > button.top
+          );
+        });
+      } else {
+        await gone("project drawer", (n) => n.id === "panel-left");
+      }
     };
     setting("system", "accelerometer_rotation", 0);
     setting("system", "user_rotation", 0);
@@ -450,6 +513,13 @@ const cases = {
       await toEnd();
       for (const rotation of [1, 0]) {
         await rotate(rotation);
+        if (rotation && docks) {
+          await tap("new-project");
+          await byId("create");
+          back();
+          await gone("project form", (n) => n.id === "create");
+          ok("the docked project list accepts a press after rotation");
+        }
         await atEnd();
         await byText(name(179));
       }
@@ -488,8 +558,23 @@ const cases = {
     for (let i = 0; i < 20 && !seen((n) => n.id === first); i++) await fling();
     await wait(800);
     const { bottom } = await byId(first);
-    press(seen((n) => /Field notes/.test(n.label) && n.bottom <= bottom));
-    await byId("highlight");
+    const source = seen(
+      (n) => /Field notes/.test(n.label) && n.bottom <= bottom,
+    );
+    // The mark stays for four seconds, and reading the screen once can take as
+    // long. Open the entry again if the mark was gone by then.
+    for (let i = 1; ; i++) {
+      press(source);
+      await wait(500);
+      const opened = await until("the entry of the source", () => {
+        const list = floating();
+        return list.some((n) => n.text.startsWith("Request 5: check")) && list;
+      });
+      if (opened.some((n) => n.id === "highlight")) break;
+      assert(i < 4, "The opened entry has no mark");
+      back();
+      await gone("a floating project", (n) => n.id === "float");
+    }
     await enter();
     await byText("Request 5: check");
     capture("opened");
@@ -513,14 +598,16 @@ const cases = {
       assert(Math.abs(now.top - row.top) <= 2, `${label} moved ${row.id}`);
       return now;
     };
-    let row = folds().at(-1);
+    let row = await until("the last turn", () => folds().at(-1));
     await pressed("unfolding at the end", row);
     capture("unfolded");
     await pressed("folding at the end", row);
     await drag(300);
     await drag(300);
     const list = await byId("entries");
-    row = folds().find((n) => n.top > list.top + (list.bottom - list.top) / 4);
+    row = await until("a turn in the middle", () =>
+      folds().find((n) => n.top > list.top + (list.bottom - list.top) / 4),
+    );
     await pressed("unfolding in the middle", row);
     await pressed("folding in the middle", row);
     // So close to the end that the list may follow what comes next.
@@ -532,15 +619,7 @@ const cases = {
     const folded = await byId("fold-ask-" + brief);
     await pressed("unfolding a short turn", folded);
     await toEnd();
-    // On a busy machine a finger loses the first part of its way.
-    let left;
-    for (let i = 0; i < 5; i++) {
-      row = await byId(folded.id);
-      left = (row.top - folded.top) / density;
-      if (left > 5 && left < 55) break;
-      await drag(30 - left);
-    }
-    assert(left > 5 && left < 55, "the end is " + left + " further down");
+    row = await nearEnd(folded);
     await pressed("folding close to the end", row);
     ok("the pressed row stays while its turn unfolds and folds");
   },
@@ -549,9 +628,13 @@ const cases = {
   async floating() {
     await home();
     await toEnd();
-    // A place just above the end counts as the end, and a keyboard leads there.
-    await drag(-200);
-    const row = nodes().findLast((n) => n.id.startsWith("fold-"));
+    // Following the end does not mean the scroll offset is at its limit.
+    // Exercise that gap even when running this case on its own.
+    await drag(-100);
+    const last = await until("a folded turn on the console", () =>
+      nodes().findLast((n) => n.id.startsWith("fold-")),
+    );
+    const row = await nearEnd(last);
     const of = (id) =>
       until(id + " above the console", () =>
         floating().find((n) => n.id === id),
@@ -560,21 +643,34 @@ const cases = {
       until("the draft " + text, () =>
         floating().find((n) => n.id === "draft" && n.text === text),
       );
-    const landed = async (label) => {
+    const landed = async (label, anchor = row) => {
       await gone("a floating project", (n) => n.id === "float");
-      const { top } = await byId(row.id);
-      assert(Math.abs(top - row.top) <= 2, `${label} moved the console`);
+      const { top } = await byId(anchor.id);
+      assert(
+        Math.abs(top - anchor.top) <= 2,
+        `${label} moved the console by ${top - anchor.top}`,
+      );
       await draft("Ask anything across your projects…");
     };
     const [wide, high] = shell("wm", "size").match(/\d+/g).map(Number);
     /** The heading, the text and the composer all have their room. */
-    const fits = async (label, name) => {
-      const parts = ["expand", "close", "entries", "draft", "send"];
-      const [open, close, entries, field, send] = await until(label, () => {
-        const list = floating();
-        const all = parts.map((id) => list.find((n) => n.id === id));
-        return all.every(Boolean) && all;
-      });
+    const fits = async (label, name, lines = 1) => {
+      const parts = [
+        "expand",
+        "close",
+        "entries",
+        "draft",
+        "send",
+        "message-composer",
+      ];
+      const [open, close, entries, field, send, box] = await until(
+        label,
+        () => {
+          const list = floating();
+          const all = parts.map((id) => list.find((n) => n.id === id));
+          return all.every(Boolean) && all;
+        },
+      );
       capture(name);
       for (const button of [open, close]) {
         assert(button.top > 40 * density, label + ": the console is visible");
@@ -584,16 +680,38 @@ const cases = {
       assert(entries.top >= close.bottom - 2, label + ": the heading");
       assert(entries.bottom - entries.top > 60 * density, label + ": the text");
       assert(entries.bottom <= field.top + 2, label + ": the composer");
+      const scale = Number(shell("settings", "get", "system", "font_scale"));
+      const height = (field.bottom - field.top) / density;
+      assert(
+        height >= lines * 21 * scale,
+        label + ": only " + height + " points for the field",
+      );
+      assert(
+        send.top >= box.top && send.bottom <= box.bottom,
+        label + ": button outside the composer",
+      );
       return send;
     };
     await choose("reads");
     await of("draft").then(press);
     await until("the keyboard", keyboard);
-    input("One");
-    await written("One");
+    // A burst of injected text can overtake the input connection on a
+    // busy phone. Press the keyboard itself and verify every character.
+    for (const [i, letter] of [..."ok"].entries()) {
+      const key = await until("the key " + letter, () =>
+        nodes("--windows").find((n) => n.label?.toLowerCase() === letter),
+      );
+      press(key);
+      await until("letter " + letter + " in the floating draft", () =>
+        floating().find(
+          (n) =>
+            n.id === "draft" && n.text.toLowerCase() === "ok".slice(0, i + 1),
+        ),
+      );
+    }
     for (let i = 0; i < 12; i++) shell("input", "keyevent", 66);
     await wait(800);
-    const send = await fits("a growing draft", "float-keyboard");
+    const send = await fits("a growing draft", "float-keyboard", 2);
     assert(send.bottom < high * 0.7, "covered by the keyboard");
     // The first press on back belongs to the keyboard and the next one to
     // what floats. The app stays.
@@ -618,6 +736,9 @@ const cases = {
     shell("input", "swipe", x, y, x, Math.round(y + 400 * density), 200);
     await landed("a swipe down");
 
+    // A full visit records an end position as such. Start it at the limit.
+    await drag(-100);
+    assert(Math.abs((await byId(last.id)).top - last.top) <= 2);
     await choose("notes");
     await of("entries");
     await wait(800);
@@ -630,7 +751,7 @@ const cases = {
     await gone("a floating project", (n) => n.id === "float");
     await byText(line.text);
     await tap("back");
-    await landed("the way back");
+    await landed("the way back", last);
     ok("the full project shows the same text, and the console is where it was");
 
     try {
@@ -761,11 +882,12 @@ const cases = {
     const end = `Reply ${last} ends here.`;
     await byText(end);
     posts.length = 0;
-    // The room beside the button belongs to the field.
-    const { left, y } = await byId("send");
-    press({ x: Math.round(left - 60 * density), y });
+    // The empty composer starts in the dock. Write expands the same field.
+    await byId("dock-chat");
+    await tap("draft");
     await until("the keyboard", keyboard);
-    await wait(1000);
+    await find("the focused composer", (n) => n.id === "draft" && n.focused);
+    await gone("the dock", (n) => n.id === "dock-chat");
     await byText(end);
     await atEnd();
     const { height } = { height: shell("wm", "size").match(/x(\d+)/)[1] };
@@ -773,11 +895,20 @@ const cases = {
       (await byId("send")).bottom < height * 0.7,
       "covered by the keyboard",
     );
-    input("One");
+    await typeText("One");
     shell("input", "keyevent", 66);
-    input("Two");
+    await typeText("Two");
     await draft("One\nTwo");
     assert.deepEqual(posts, [], "Enter sent the draft");
+    // A draft keeps the expanded field. The room beside Send must still
+    // belong to it after the keyboard goes away.
+    back();
+    await until("no keyboard", () => !keyboard());
+    await draft("One\nTwo");
+    const { left, y } = await byId("send");
+    press({ x: Math.round(left - 60 * density), y });
+    await until("the keyboard again", keyboard);
+    await draft("One\nTwo");
     for (let i = 0; i < 12; i++) shell("input", "keyevent", 66);
     await wait(500);
     const field = await byId("draft");
@@ -792,8 +923,7 @@ const cases = {
     await byText(end);
     ok("the composer stays above the keyboard and Enter makes a new line");
 
-    await project("notes");
-    await toEnd();
+    await openSample();
     await drag(400);
     await drag(400);
     // Follow a line in the upper half, which the keyboard does not cover.
@@ -828,7 +958,7 @@ const cases = {
     shell("input", "keycombination", 113, 29);
     shell("input", "keyevent", 67);
     await draft("Message Reading list…");
-    input("For the console");
+    await typeText("For the console");
     await draft("For the console");
     await project("notes");
     shell("am", "force-stop", app);
@@ -857,16 +987,20 @@ const cases = {
     await project(created.subjectId);
     posts.length = 0;
     await tap("draft");
-    input(text);
+    await until("the keyboard", keyboard);
+    await find("the focused composer", (n) => n.id === "draft" && n.focused);
+    await typeText(text);
     await draft(text);
     // Ctrl and Enter of a hardware keyboard.
     shell("input", "keycombination", 113, 66);
     await byText("ok " + text);
     await finished(2);
-    await find(
-      "empty draft",
-      (n) => n.id === "draft" && /^Message/.test(n.text),
-    );
+    const empty = () =>
+      find(
+        "empty focused draft",
+        (n) => n.id === "draft" && n.focused && /^Message/.test(n.text),
+      );
+    await empty();
     assert.deepEqual(
       posts.filter((path) => path.endsWith("/send")),
       [`subjects/${created.subjectId}/send`],
@@ -875,40 +1009,56 @@ const cases = {
 
     // The message leaves the field before the daemon has it.
     const later = "Check the second limit";
-    input(later);
+    await typeText(later);
     await draft(later);
     await until("the keyboard", keyboard);
     held = new Set();
     await tap("send");
-    await find("the mark", (n) => /Sending…/.test(n.text + n.label));
-    assert(keyboard(), "Sending closed the keyboard");
-    input("And the third");
-    await draft("And the third");
-    capture("sending");
-    await wait(500);
-    // Its reply can come at once, and the list follows that. So measure from
-    // the text above it.
-    const above = () => {
+    // The live region names the whole card. Only the status beside the
+    // architect should draw the words, even with Android's text contrast.
+    const marks = await until("the mark", () => {
       const list = nodes();
-      const [own, ...more] = list.filter((n) => n.text === later);
-      const before = list.find((n) => n.text === "ok " + text);
-      assert.equal(more.length, 0, "The message is there twice");
-      return own.top - before.top;
+      if (list.some((n) => n.text === "Sending…")) return list;
+    });
+    assert.equal(marks.filter((n) => n.label === "Sending…").length, 1);
+    assert.equal(marks.filter((n) => n.text === "Sending…").length, 1);
+    capture("sending");
+    assert(keyboard(), "Sending closed the keyboard");
+    await typeText("And the third");
+    await draft("And the third");
+    await wait(500);
+    // Its reply can come at once, and the list follows that. Compare the
+    // gap to the previous reply. Android clips bounds at the viewport and
+    // can even give a row above it a bottom smaller than its top.
+    const above = async () => {
+      for (let i = 0; i < 4; i++) {
+        const list = nodes();
+        const area = list.find((n) => n.id === "entries");
+        const [own, ...more] = list.filter((n) => n.text === later);
+        const before = list.find((n) => n.text === "ok " + text);
+        assert.equal(more.length, 0, "The message is there twice");
+        assert(own && own.top > area.top && own.bottom < area.bottom);
+        if (before && before.bottom > area.top && before.bottom > before.top)
+          return own.top - before.bottom;
+        await drag(70);
+      }
+      assert.fail("Could not see both messages");
     };
-    const place = above();
+    const place = await above();
     release();
     await gone("mark", (n) => /Sending…/.test(n.text + n.label));
     await finished(3);
     await byText("ok " + later);
-    assert(Math.abs(above() - place) <= 2, "The message moved");
+    assert(Math.abs((await above()) - place) <= 2, "The message moved");
     await draft("And the third");
     assert(keyboard(), "The answer closed the keyboard");
     assert.equal(posts.filter((path) => path.endsWith("/send")).length, 2);
     shell("input", "keycombination", 113, 29);
     shell("input", "keyevent", 67);
+    await empty();
     ok("a message leaves the field at once and keeps its place");
 
-    input("Kept in the dark");
+    await typeText("Kept in the dark");
     await draft("Kept in the dark");
     back();
     await until("no keyboard", () => !keyboard());
@@ -925,8 +1075,7 @@ const cases = {
     await draft("Kept in the dark");
     await byText("ok " + text);
     capture("large-dark");
-    await project("notes");
-    await toEnd();
+    await openSample();
     capture("large-dark-notes");
     await drag(400);
     const line = reading();
@@ -986,6 +1135,116 @@ const cases = {
     }
     ok("the app survives a new screen while a project floats");
   },
+
+  /** The native radio groups, the preview and the pinned Save action. */
+  async appearance() {
+    await project("reads");
+    await tap("conversation");
+    const saved = async () =>
+      (await f.api()).subjects.find((s) => s.id === "reads").appearance;
+    const writes = () =>
+      posts.filter((path) => path === "subjects/reads/configure").length;
+    const selected = (id) =>
+      find("selected " + id, (n) => n.id === id && n.checked);
+    const closed = () => gone("preview", (n) => n.id === "appearance-save");
+    const ready = () =>
+      find(
+        "Save after reconnecting",
+        (n) => n.id === "appearance-save" && n.enabled,
+      );
+    const save = async (before) => {
+      // A lost connection can disable Save while the preview stays open.
+      const button = await ready();
+      assert.equal(writes(), before);
+      press(button);
+      await closed();
+      assert.equal(writes(), before + 1);
+    };
+    await tap("appearance");
+    await selected("icon-auto");
+    assert.equal((await byId("appearance-save")).enabled, false);
+    await tap("icon-radio");
+    await selected("icon-radio");
+    back();
+    await closed();
+    assert.equal(await saved(), undefined);
+    assert.equal(writes(), 0);
+
+    await tap("appearance");
+    await selected("icon-auto");
+    await tap("icon-radio");
+    await tap("color-grape");
+    await selected("color-grape");
+    await ready();
+    capture("appearance");
+    await save(0);
+    assert.deepEqual(await saved(), { icon: "radio", color: "grape" });
+
+    await tap("appearance");
+    await selected("icon-radio");
+    await selected("color-grape");
+    await tap("icon-auto");
+    await tap("color-auto");
+    await save(1);
+    assert.equal(await saved(), undefined);
+    back();
+    await gone("settings", (n) => n.id === "appearance");
+    ok("a conversation icon and color preview, save and return to automatic");
+  },
+
+  async license() {
+    await drawer();
+    await tap("settings-link");
+    await tap("tab-about");
+    await tap("license");
+    const words = (text) => text.trim().replace(/\s+/g, " ");
+    const file = words(readFileSync("LICENSE", "utf8"));
+    const first = await byId("license-text");
+    assert(words(first.text) === file, "the license text matches the file");
+    const height = Number(shell("wm", "size").match(/x(\d+)/)[1]);
+    assert(
+      first.bottom - first.top > height / 2,
+      "the sheet grew beyond the spinner",
+    );
+    capture("license-start");
+
+    // The tree has the whole file at every position. Its visible bounds
+    // stop at the scroll view's edge until the bottom padding comes into
+    // view below the final paragraph. The top stays under the heading.
+    const inset = Math.round(24 * density);
+    await until(
+      "end of the license",
+      async () => {
+        for (let i = 0; i < 3; i++) {
+          shell(
+            "input",
+            "swipe",
+            first.x,
+            first.bottom - inset,
+            first.x,
+            first.top + inset,
+            90,
+          );
+          await wait(650);
+        }
+        await wait(1200);
+        return seen(
+          (n) =>
+            n.id === first.id &&
+            Math.abs(n.top - first.top) <= density &&
+            n.bottom > first.y &&
+            n.bottom < first.bottom - 8 * density,
+        );
+      },
+      120,
+    );
+    capture("license-end");
+    back();
+    await gone("license", (n) => n.id === "close");
+    await tap("back");
+    await byId("draft");
+    ok("the first and last paragraphs of the license are reachable");
+  },
 };
 
 try {
@@ -1006,9 +1265,19 @@ try {
     ["token", token],
   ]) {
     await tap(name);
-    await wait(300);
+    // Let the keyboard finish changing fields before injecting hardware keys.
+    const here = (n) => n.id === name && n.focused;
+    await find(name + " focus", here);
     if (name === "port") shell("input", "keyevent", 123, ...Array(5).fill(67));
-    input(String(value));
+    const text = String(value);
+    await typeText(text);
+    // Keep the secret masked. Authentication verifies its contents.
+    await find(
+      name + " input",
+      (n) =>
+        here(n) &&
+        (name === "token" ? n.text.length === text.length : n.text === text),
+    );
   }
   back();
   await tap("connect");

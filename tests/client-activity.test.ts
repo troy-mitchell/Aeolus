@@ -90,6 +90,50 @@ test("details describe one attempt or say that it was replaced", () => {
   assert.equal(sameAttempt(undefined, undefined), false);
 });
 
+test("readings show only the reported work of this turn", () => {
+  const timing = {
+    tokens: { context: 18000, cacheRead: 17000, reasoning: 2, output: 4042 },
+    lastUsage: { output: 11 },
+  };
+  const totals = { completed: 9, failed: 1, timing };
+  const measured = (changes: object) => {
+    const next = { ...run, activity: totals, ...changes };
+    return details(state(next), next, now).readings;
+  };
+  assert.deepEqual(measured({}), {
+    clock: { since: run.started },
+    calls: "10",
+    tokens: "4,042",
+  });
+  assert.deepEqual(measured({ status: "completed", ended: now }).clock, {
+    ms: 1000,
+  });
+  assert.equal(measured({ status: "failed" }).clock, undefined);
+  assert.equal(measured({ activity: run.activity }).calls, "0");
+  for (const activity of [
+    undefined,
+    { completed: 2, timing: { lastUsage: { output: 11 } } },
+    { ...totals, gap: true },
+    { completed: -5, failed: 1, timing: { tokens: { output: NaN } } },
+  ]) {
+    const value = measured({ activity });
+    assert.equal(value.calls, undefined);
+    assert.equal(value.tokens, undefined);
+  }
+  const started = now - 100;
+  const redirected = measured({
+    interruptTimeline: {
+      attempt: "a",
+      segments: [{ id: "replacement", started }],
+    },
+  });
+  assert.deepEqual(redirected, {
+    clock: { since: started },
+    calls: undefined,
+    tokens: undefined,
+  });
+});
+
 test("the details have every fact that a card leaves out, in one order", () => {
   const busy = {
     ...run,
@@ -193,6 +237,10 @@ test("history pairs tool calls and shows the newest first", () => {
     run,
   );
   const { events, note, tools } = history.view();
+  assert.deepEqual(
+    events.map((e: any) => e.kind),
+    ["other", "failed", "subagent", "progress", "completed"],
+  );
   assert.deepEqual(
     events.map((e: any) => [e.key, e.text, e.state]),
     [

@@ -126,8 +126,14 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
   const toggle = dialog.getByRole("switch", { name: "Delegation" });
   const alert = dialog.getByRole("alert");
   // A conversation can have a notice in place of its plain row.
+  // The directory shown on another row can have this conversation's name.
+  // Identify the title at the start of the accessible label.
   const row = (title = name) =>
-    item("project-list").getByRole("button").filter({ hasText: title }).first();
+    item("project-list")
+      .getByRole("button", {
+        name: new RegExp("^" + RegExp.escape(title) + " · "),
+      })
+      .first();
   // It ends with the directory, which the old client showed as a tooltip.
   const label = async (title, cwd = f.cwd) => {
     const text = await row(title).getAttribute("aria-label");

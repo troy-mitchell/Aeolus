@@ -3,7 +3,7 @@ import {
   Text as NativeText,
   type TextProps as NativeProps,
 } from "react-native";
-import { cut, flowing, sans } from "./platform";
+import { cut, display, flowing, sans } from "./platform";
 import { type } from "./sizes";
 import { useColors, type Tone } from "./theme";
 
@@ -33,7 +33,7 @@ export function Text({
       {...props}
       style={[
         styles.text,
-        sans,
+        kind === "hero" || kind === "title" ? display : sans,
         type[kind],
         { color: colors[tone ?? (kind === "small" ? "muted" : "ink")] },
         !!lines && lines > 1 && flowing,

@@ -50,6 +50,8 @@ import { date, number, tr } from "./text.js";
  * @property {number | null} ratio From 0 to 1
  * @property {boolean} low
  * @property {string} [note]
+ * @property {number} [minutes] For a named time window.
+ * @property {boolean} [budget] A budget rather than a subscription item.
  * @property {Line[]} details
  */
 /**
@@ -216,6 +218,50 @@ function percent(ratio) {
 }
 
 /**
+ * The ring names one window, never an average of providers or a sum of
+ * different allowances. Use the first reported share in display order.
+ * Keep a second window of that same group and one separately named budget.
+ * @param {UsageCard[]} cards
+ */
+export function focusUsage(cards) {
+  const measured = cards.flatMap((card) =>
+    card.meters.flatMap((meter) => {
+      const { ratio, label } = meter;
+      if (
+        ratio === null ||
+        !Number.isFinite(ratio) ||
+        !label ||
+        (card.agent && !period(meter.minutes))
+      )
+        return [];
+      return [
+        {
+          key: card.key + "/" + meter.key,
+          source: card.key,
+          title: card.title,
+          agent: card.agent,
+          label,
+          budget: !!meter.budget,
+          ratio,
+          share: percent(ratio) + "%",
+          low: meter.low,
+          note: meter.note,
+          status: card.notes.join(" · "),
+        },
+      ];
+    }),
+  );
+  const first = measured[0];
+  if (!first) return;
+  const next = measured.find((m) => m !== first && m.source === first.source);
+  const other = measured.find((m) => m.budget && m.source !== first.source);
+  return {
+    first,
+    others: [next, other].flatMap((item) => (item ? [item] : [])),
+  };
+}
+
+/**
  * @param {number | null | undefined} left
  * @param {number | undefined} total
  */
@@ -254,6 +300,7 @@ function periods(q, now) {
     return [
       {
         key: String(i),
+        minutes: w.minutes,
         label: (period(w.minutes) || "—") + (cached ? tr(" (cached)") : ""),
         ...measure(left, 100),
         note: w.resetsAt
@@ -410,7 +457,7 @@ export function usage(state, quota = {}, pending = "", now = Date.now()) {
       (text) => text || [],
     ),
     meters: [
-      ...(q.budgets ?? []).map((b, i) => budget(b, "budget:" + i)),
+      ...(q.budgets ?? []).map((b, i) => ({ ...budget(b, "budget:" + i), budget: true })),
       ...(q.items ?? []).map((b, i) => budget(b, "item:" + i)),
     ],
     lines: [],

@@ -93,7 +93,10 @@ test("an answer is either a choice or a text", () => {
   const problem = "Choose an option or enter an answer";
   assert.equal(send(), undefined);
   assert.equal(form.view().error, problem);
+  form.write("  ");
+  assert.equal(form.view().error, problem);
   form.choose(2);
+  assert.equal(form.view().error, undefined);
   form.choose(1);
   form.choose(0);
   form.choose(1);
@@ -105,15 +108,22 @@ test("an answer is either a choice or a text", () => {
   });
   assert.equal(send("clarify").mode, "clarify");
   form.write(" Neither ");
+  assert.equal(form.view().error, "Response not confirmed");
   assert.equal(send(), undefined);
+  assert.equal(form.view().error, problem);
   form.choose(0);
+  assert.equal(form.view().error, problem);
   form.choose(2);
+  assert.equal(form.view().error, undefined);
   assert.deepEqual(begin("supplement"), {
     path: "inbox/n/answer",
     body: { questionId: "q", text: " Neither ", mode: "supplement" },
   });
   form.write(" \n");
   assert.equal(send(), undefined);
+  assert.equal(form.view().error, problem);
+  form.write("An answer");
+  assert.equal(form.view().error, undefined);
 
   const single = open({ form: { choices } });
   single.choose(0);
@@ -141,6 +151,9 @@ test("an answer needs the same question in the newest snapshot", () => {
   ]) {
     assert.equal(form.begin("send", latest), undefined);
     assert.equal(form.view().error, "Question changed. Open Inbox again.");
+    form.write("Updated");
+    assert.equal(form.view().error, "Question changed. Open Inbox again.");
+    form.write("Yes");
     assert.equal(form.begin("decline", latest), undefined);
   }
   assert.deepEqual(form.begin("decline", state()).body, {

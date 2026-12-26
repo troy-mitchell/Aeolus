@@ -4,6 +4,7 @@ import { controls, unfocusing } from "./platform";
 import { Press, useFeedback } from "./Press";
 import { radius, touch, type Side } from "./sizes";
 import { Spinner } from "./Status";
+import { Frost } from "./Surfaces";
 import { Text } from "./Text";
 import { themed, useColors, type Tone } from "./theme";
 
@@ -13,21 +14,27 @@ type Common = {
   /** Visible on a button and announced for an icon button. */
   label: string;
   /** `quiet` has no border or fill of its own. */
-  kind?: "default" | "primary" | "danger" | "quiet";
+  kind?: "default" | "primary" | "contrast" | "danger" | "quiet";
   disabled?: boolean;
   onPress: () => void;
 };
 
 const tones: Record<NonNullable<Common["kind"]>, Tone> = {
   default: "ink",
-  primary: "bg",
+  primary: "onPrimary",
+  contrast: "bg",
   danger: "red",
   quiet: "mid",
 };
 
 /** `busy` shows a spinner and ignores presses. `wide` fills the row. */
 export function Button(
-  props: Common & { icon?: IconId; busy?: boolean; wide?: boolean },
+  props: Common & {
+    icon?: IconId;
+    busy?: boolean;
+    wide?: boolean;
+    large?: boolean;
+  },
 ) {
   const { kind = "default", busy = false } = props;
   const styles = useStyles();
@@ -40,11 +47,12 @@ export function Button(
       aria-busy={busy}
       disabled={disabled}
       onPress={props.onPress}
-      fill={kind === "primary" ? "solid" : "none"}
+      fill={kind === "primary" || kind === "contrast" ? "solid" : "none"}
       style={[
         styles.button,
         styles[kind],
         props.wide && styles.wide,
+        props.large && styles.large,
         disabled && styles.disabled,
       ]}
     >
@@ -72,6 +80,8 @@ export function IconButton(
     mark?: Tone;
     badge?: { text: string; tone: Tone };
     small?: boolean;
+    /** A navigation control over the sky. */
+    glass?: boolean;
     /** The side panel that it opens or closes */
     panel?: { side: Side; open: boolean };
     /** A press leaves the focus in the field that has it. */
@@ -83,7 +93,9 @@ export function IconButton(
   const { kind = "quiet", busy = false, small = false } = props;
   const styles = useStyles();
   const colors = useColors();
-  const feedback = useFeedback(kind === "primary" ? "solid" : "none");
+  const feedback = useFeedback(
+    kind === "primary" || kind === "contrast" ? "solid" : "none",
+  );
   const tone = small && kind === "quiet" ? "muted" : tones[kind];
   const disabled = !!props.disabled || busy;
   return (
@@ -110,6 +122,7 @@ export function IconButton(
               disabled && styles.disabled,
             ]}
           >
+            {props.glass && <Frost thin />}
             {busy ? (
               <Spinner tone={tone} />
             ) : (
@@ -122,12 +135,25 @@ export function IconButton(
             )}
           </View>
           {props.badge && (
+            <ButtonBadge id={props.id} {...props.badge} />
+          )}
+        </>
+      )}
+    </Press>
+  );
+}
+
+/** The button announces the count in its label. */
+export function ButtonBadge(props: {id?: string; text: string; tone: Tone}) {
+  const styles = useStyles();
+  const colors = useColors();
+  return (
             <View
               testID={props.id && props.id + "-badge"}
               aria-hidden
               style={[
                 styles.badge,
-                { backgroundColor: colors[props.badge.tone] },
+                { backgroundColor: colors[props.tone] },
               ]}
             >
               <Text
@@ -136,13 +162,9 @@ export function IconButton(
                 maxFontSizeMultiplier={1.4}
                 style={styles.count}
               >
-                {props.badge.text}
+                {props.text}
               </Text>
             </View>
-          )}
-        </>
-      )}
-    </Press>
   );
 }
 
@@ -167,7 +189,11 @@ export function CompactButton(
   const { kind = "default", busy = false, hint, shortcut } = props;
   const styles = useStyles();
   const feedback = useFeedback(
-    kind === "primary" ? "solid" : kind === "quiet" ? "none" : "tint",
+    kind === "primary" || kind === "contrast"
+      ? "solid"
+      : kind === "quiet"
+        ? "none"
+        : "tint",
   );
   const disabled = !!props.disabled || busy;
   return (
@@ -189,7 +215,7 @@ export function CompactButton(
           style={[
             styles.compact,
             kind !== "quiet" && styles.tinted,
-            kind === "primary" && styles.primary,
+            (kind === "primary" || kind === "contrast") && styles[kind],
             props.pressed && styles.pressed,
             feedback(state),
             disabled && styles.disabled,
@@ -227,15 +253,17 @@ const useStyles = themed((c) => ({
     gap: 8,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: radius.control,
+    borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: "transparent",
   },
-  label: { flexShrink: 1, textAlign: "center" },
+  label: { flexShrink: 1, textAlign: "center", fontWeight: "600" },
+  large: { minHeight: 52, boxShadow: "0 4px 12px " + c.lift },
   wide: { alignSelf: "stretch" },
-  default: { borderColor: c.edge },
-  primary: { backgroundColor: c.ink },
-  danger: { borderColor: c.edge },
+  default: { backgroundColor: c.raised },
+  primary: { backgroundColor: c.primary },
+  contrast: { backgroundColor: c.ink },
+  danger: { backgroundColor: c.negative },
   quiet: { borderColor: "transparent" },
   disabled: { opacity: 0.45 },
   around: {
@@ -253,7 +281,7 @@ const useStyles = themed((c) => ({
     paddingHorizontal: 11,
     borderWidth: 1,
     borderColor: "transparent",
-    borderRadius: radius.control,
+    borderRadius: radius.pill,
   },
   // The edge keeps it apart from a row below a mouse.
   tinted: { borderColor: c.line, backgroundColor: c.raised },

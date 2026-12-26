@@ -37,6 +37,8 @@ const resting = [
   },
   {
     ...subject("old", "Old parser"),
+    titleIcon: "radio",
+    appearance: { color: "teal" },
     at: now - 2 * DAY,
     reason: "age",
     lastActivity: now - 36 * DAY - 5,
@@ -74,6 +76,23 @@ const plain = state({ archived: undefined, features: older[2].features });
 const keys = (groups: any[]) =>
   groups.map((g) => [g.key, ...g.rows.map((r: any) => r.key)]);
 
+test("one project mark follows the archive, restore and delete controls", () => {
+  const s = state();
+  const rows = sidebar(s, "chat", "main", now).at(-1).rows;
+  for (const row of rows) {
+    const { id } = row.open;
+    assert(row.mark);
+    assert.deepEqual(archive.details(s, id, now).mark, row.mark);
+    assert.deepEqual(deletion(id).view(s, true, now).mark, row.mark);
+  }
+  const restored = { ...s, archived: [], subjects: s.archived };
+  for (const row of rows)
+    assert.deepEqual(
+      deletion(row.open.id).view(restored, true, now).mark,
+      row.mark,
+    );
+});
+
 test("the drawer ends with the archive, the newest first", () => {
   const groups = sidebar(state(), "chat", "main", now);
   assert.deepEqual(keys(groups).slice(2), [
@@ -84,6 +103,7 @@ test("the drawer ends with the archive, the newest first", () => {
   assert.deepEqual([label, count], ["Archived", "3"]);
   assert.deepEqual(rows[1], {
     key: "archived-old",
+    mark: { icon: "radio", color: "teal" },
     title: "Old parser",
     label: "Archived · Old parser",
     hint: "/work/old",
@@ -232,6 +252,7 @@ test("search lists archived titles and directories below everything else", () =>
   assert.deepEqual(rows[0], {
     key: "archived-old",
     kind: "archived",
+    mark: { icon: "radio", color: "teal" },
     title: { before: "Old ", match: "parser", after: "" },
     text: { before: "/work/old", match: "", after: "" },
     open: { id: "old" },

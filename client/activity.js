@@ -18,6 +18,7 @@ import {
   reason,
   status,
 } from "./run.js";
+import { identity } from "./appearance.js";
 import { date, number, tr } from "./text.js";
 
 /**
@@ -33,6 +34,8 @@ import { date, number, tr } from "./text.js";
  * @property {import("./run.js").Head} head
  * @property {string} status The whole state in words
  * @property {string} [reason] Why it waits
+ * @property {import("./appearance.js").Identity} [mark]
+ * @property {ReturnType<typeof measurements>} readings
  * @property {string} [job] The name of a delegated job
  * @property {string} [category]
  * @property {string} [state] What else there is to say about the job
@@ -63,6 +66,7 @@ import { date, number, tr } from "./text.js";
  * One event of the history. The architect's public updates have no `state`.
  * @typedef {object} Event
  * @property {string} key
+ * @property {"progress" | "subagent" | "started" | "failed" | "completed" | "other"} kind
  * @property {string} time
  * @property {string} date
  * @property {string} text
@@ -117,6 +121,52 @@ function measured(run, now) {
 }
 
 /**
+ * A short summary above the full facts. Keep the clock with the current
+ * command. Activity counters belong to the attempt and can cover earlier
+ * commands, so leave them with the facts after an interruption.
+ * @param {Run} run
+ */
+function measurements(run) {
+  const { id, started, ended } = command(run);
+  const ticking = !ended && ["running", "delegated"].includes(run.status);
+  const clock =
+    started && Number.isSafeInteger(started) && started > 0
+      ? ended && Number.isSafeInteger(ended) && ended >= started
+        ? { ms: ended - started }
+        : ticking
+          ? { since: started }
+          : undefined
+      : undefined;
+  const activity = run.activity;
+  const partial = id !== run.id || activity?.gap;
+  const { completed, failed, timing } = activity ?? {};
+  const output = timing?.tokens?.output;
+  const total =
+    completed !== undefined &&
+    failed !== undefined &&
+    completed >= 0 &&
+    failed >= 0 &&
+    Number.isSafeInteger(completed) &&
+    Number.isSafeInteger(failed)
+      ? completed + failed
+      : undefined;
+  return {
+    clock,
+    calls:
+      !partial && total !== undefined && Number.isSafeInteger(total)
+        ? number(total)
+        : undefined,
+    tokens:
+      !partial &&
+      output !== undefined &&
+      output >= 0 &&
+      Number.isSafeInteger(output)
+        ? number(output)
+        : undefined,
+  };
+}
+
+/**
  * @param {State} state The newest snapshot
  * @param {Run} shown The run as the user selected it
  * @returns {{ title: string, notice: string } | { title: string, notice?: undefined } & Details}
@@ -126,6 +176,7 @@ export function details(state, shown, now = Date.now()) {
   const run = state.runs.find((r) => r.id === shown.id);
   if (!run || !sameCommand(run, shown))
     return { title: name, notice: replaced() };
+  const subject = state.subjects?.find((s) => s.id === run.subject);
   const member = job(run);
   const facts = [
     ...measured(run, now),
@@ -157,6 +208,8 @@ export function details(state, shown, now = Date.now()) {
   return {
     title: name,
     head: top,
+    mark: subject && identity(subject),
+    readings: measurements(run),
     status: status(run, now),
     reason: top.mark === "waiting" ? reason(state, run, now) : undefined,
     job: member?.name,
@@ -202,6 +255,18 @@ function readHistory(data, run) {
     const known = Number.isSafeInteger(at) && at > 0 && at <= 8640000000000000;
     events.push({
       key: (state === undefined ? "update:" : "tool:") + seq,
+      kind:
+        state === undefined
+          ? "progress"
+          : e.outcome === "failed"
+            ? "failed"
+            : e.tool === "subagent"
+              ? "subagent"
+              : e.kind === "tool.started"
+                ? "started"
+                : e.outcome === "succeeded"
+                  ? "completed"
+                  : "other",
       seq,
       time: known ? eventTime.format(at) : "",
       date: known ? date(at, true) : "",

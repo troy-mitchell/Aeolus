@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { problems } from "../../../client/labels.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
-import { Button, Icon, Page, Spinner, Text, useBack, useKeyboard } from "../ui";
+import { Button, Spinner, Text, useBack } from "../ui";
+import { Welcome } from "./Welcome";
 import { ConnectionForm } from "./Connection";
 
 /** The first start, and any start without a working token. */
@@ -11,30 +12,16 @@ export function Setup() {
   const saved = useSession((s) => s.connection);
   const problem = useSession((s) => s.problem);
   const { resume } = useActions();
-  const { height } = useWindowDimensions();
-  // Next to the keyboard the whole form needs the height.
-  const top = useKeyboard()
-    ? 0
-    : Math.min(170, Math.max(14, (height - 560) / 2));
   // The daemon refused the saved token. Trying it again changes nothing.
   const usable = !!saved && !problem;
   useBack(usable, resume);
   return (
-    <Page id="setup">
-      <View style={[styles.form, { paddingTop: top }]}>
-        <View style={styles.brand}>
-          <Icon name="wind" size={32} />
-          <Text kind="hero">Aeolus</Text>
-        </View>
-        <Text tone="mid" style={styles.about}>
-          {tr("Enter the web listener of your daemon and its token.")}
-        </Text>
-        <ConnectionForm
-          problem={problem}
-          onCancel={usable ? resume : undefined}
-        />
-      </View>
-    </Page>
+    <Welcome description={tr("Enter your daemon address and access token.")}>
+      <ConnectionForm
+        problem={problem}
+        onCancel={usable ? resume : undefined}
+      />
+    </Welcome>
   );
 }
 
@@ -48,7 +35,7 @@ export function Starting() {
   const { edit } = useActions();
   if (!known) return null;
   return (
-    <View style={styles.starting}>
+    <Welcome>
       <View style={styles.connecting}>
         {!problem && <Spinner size={16} tone="accent" />}
         <Text tone="mid">{tr("Connecting…")}</Text>
@@ -58,10 +45,10 @@ export function Starting() {
           <Text accessibilityRole="alert" tone="red" style={styles.center}>
             {tr(problems[problem])}
           </Text>
-          <Button id="edit" label={tr("Edit connection")} onPress={edit} />
+          <Button id="edit" label={tr("Edit connection")} onPress={edit} wide />
         </>
       )}
-    </View>
+    </Welcome>
   );
 }
 
@@ -69,22 +56,11 @@ export function Starting() {
 export const Guard = (props: { children: ReactNode }) => props.children;
 
 const styles = StyleSheet.create({
-  form: {
-    width: "100%",
-    maxWidth: 400,
-    alignSelf: "center",
-    gap: 14,
-    paddingHorizontal: 6,
-  },
-  brand: { flexDirection: "row", alignItems: "center", gap: 12 },
-  about: { marginBottom: 6 },
-  starting: {
-    flex: 1,
-    alignItems: "center",
+  connecting: {
+    flexDirection: "row",
     justifyContent: "center",
-    gap: 18,
-    padding: 28,
+    alignItems: "center",
+    gap: 10,
   },
-  connecting: { flexDirection: "row", alignItems: "center", gap: 10 },
   center: { textAlign: "center" },
 });

@@ -13,6 +13,8 @@
  * @property {string | null} [model]
  * @property {{ adapter: string, level: string }} [effortPreference]
  * @property {string} [delegation] "off", or missing while delegation.yaml applies.
+ * @property {string} [titleIcon] A suggestion from the title request.
+ * @property {{ icon?: string, color?: string }} [appearance] Explicit choices only.
  * @property {number} [workspacePeers]
  *
  * A conversation that left the list. Its messages, runs and inbox items are
@@ -21,6 +23,8 @@
  * @property {string} id
  * @property {string} title
  * @property {string} [cwd]
+ * @property {string} [titleIcon]
+ * @property {{ icon?: string, color?: string }} [appearance]
  * @property {number} at When it was archived.
  * @property {string} [reason] "age" or "user", or missing for one that was hidden before the archive.
  * @property {number} lastActivity Zero if no record has a time.

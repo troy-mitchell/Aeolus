@@ -1,8 +1,16 @@
-import { useEffect, useRef, type Ref, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+  type RefObject,
+} from "react";
 import { BackHandler, Linking, Platform } from "react-native";
 import type {
   GestureResponderEvent,
   PressableProps,
+  ScrollViewInstance,
   TextInputInstance,
   TextProps,
   TextStyle,
@@ -14,8 +22,26 @@ import { store } from "./store";
 
 export const nativeDriver = true;
 
+// Android clips a scroll view and its touch area to the layout of its
+// ancestors, even if a transform has moved it outside those bounds.
+export const sheetFrame = (_initial: number, room: number) => room;
+
+/** Native lists report their position through scroll events. */
+export const scrollOffset = (_list: ScrollViewInstance): number | undefined =>
+  undefined;
+
 /** The platform's own font. */
 export const sans: TextStyle = {};
+// Android finds this face in assets/fonts. iOS uses its system face.
+export const display: TextStyle =
+  Platform.OS === "android" ? { fontFamily: "InstrumentSans" } : sans;
+
+// The native surface uses a denser tint to keep moving text underneath
+// from showing through. Avoid sampling the whole window on every frame.
+export const backdrop: ViewStyle = {};
+export const veilFilter: ViewStyle = {};
+export const canBlur = false;
+export const useSolidControls = () => false;
 /** The platform's own monospace font. */
 // The font for iOS is untested.
 export const mono = Platform.select({ ios: "Menlo", default: "monospace" });
@@ -30,6 +56,32 @@ export const flowing: TextStyle = {};
 export const growing: TextStyle = {};
 /** Fields show the focus with their border. */
 export const field: TextStyle = {};
+
+/**
+ * Android reconciles a controlled field before the sheet publishes its
+ * owner's new children. Echo the native edit in that same render. Otherwise
+ * the old value goes back to the keyboard and can erase the next key.
+ * The next layout belongs to the owner, including a clear or replacement.
+ */
+export function useFieldText(
+  value: string,
+  change: ((text: string) => void) | undefined,
+  inside: boolean,
+) {
+  const [edit, setEdit] = useState<{ before: string; text: string }>();
+  useLayoutEffect(() => {
+    if (edit) setEdit(undefined);
+  }, [edit]);
+  if (!inside || !change || Platform.OS !== "android")
+    return { value, onChangeText: change };
+  return {
+    value: edit?.before === value ? edit.text : value,
+    onChangeText(text: string) {
+      setEdit({ before: value, text });
+      change(text);
+    },
+  };
+}
 
 /**
  * Give a field the focus as it appears. Call the result on its layout.
@@ -72,6 +124,11 @@ export const usePress = (
 export const cut: TextProps = {};
 /** A screen reader says the text when it changes. */
 export const spoken: TextProps = {};
+/** Give the whole region a name without painting a second copy of the words.
+ * Android can draw transparent text in black. */
+export function announcement(text: string): TextProps {
+  return { accessible: true, accessibilityLabel: text };
+}
 /** Let the arrow keys choose between the tabs or radio buttons in this View. */
 export const tabKeys: ViewProps = {};
 /**
@@ -84,6 +141,9 @@ export const rowKeys: ViewProps = {};
  * button.
  */
 export const unfocusing: PressableProps = {};
+/** Only an intentional focus should expand a parked editor. */
+export const parked = {};
+export const resultKeys: ViewProps = {};
 /** The area around a sheet or a drawer. A press there closes it. */
 export const veil: PressableProps = {};
 /**

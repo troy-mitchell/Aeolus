@@ -2,7 +2,17 @@ import { View } from "react-native";
 import { header } from "../../../client/navigation.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession, type Page } from "../session";
-import { bar, Icon, Press, radius, Text, themed, useTip } from "../ui";
+import {
+  bar,
+  Dot,
+  Icon,
+  Press,
+  radius,
+  Text,
+  themed,
+  usePanels,
+  useTip,
+} from "../ui";
 import { spoken } from "../ui/platform";
 
 /**
@@ -14,17 +24,33 @@ export function ConversationName(props: {
   page: Page;
   subject: string;
   prefix?: string;
+  dock?: boolean;
+  compact?: boolean;
 }) {
   const styles = useStyles();
   const { page, subject, prefix = "" } = props;
+  const panels = usePanels();
   const { show } = useActions();
   const online = useSession((s) => s.online);
-  const { title, hint, crumb, configurable } = useSession((s) =>
+  const { title, hint, crumb, configurable, working, peers } = useSession((s) =>
     header(s.state, page, subject),
   );
   const status = online ? tr("Connected") : tr("Offline");
+  const project = page === "chat" && subject !== "main";
+  const footer =
+    !prefix && (panels.right.shown || (panels.phone && page !== "chat"));
+  const subtitle = footer
+    ? crumb
+    : online
+      ? props.dock && peers
+        ? peers
+        : (crumb ?? status)
+      : status;
   return (
-    <View {...useTip(hint)} style={styles.name}>
+    <View
+      {...useTip(hint)}
+      style={[styles.name, props.compact && styles.compact]}
+    >
       {configurable && (
         <Press
           id={prefix + "conversation"}
@@ -41,26 +67,38 @@ export function ConversationName(props: {
           // Another place can open while the focus is nowhere. What floats has
           // the focus and says its name with that.
           {...(!prefix && spoken)}
-          kind="title"
+          kind={project ? "title" : "hero"}
           lines={1}
           maxFontSizeMultiplier={1.6}
-          style={styles.title}
+          adjustsFontSizeToFit={props.compact}
+          style={[
+            styles.title,
+            props.compact || (project && (prefix || panels.phone))
+              ? styles.smallTitle
+              : undefined,
+          ]}
         >
           {title}
         </Text>
         {configurable && <Icon name="down" size={14} tone="muted" />}
       </View>
-      <Text
-        testID={prefix + "status"}
-        kind="small"
-        tone={online ? "muted" : "red"}
-        lines={1}
-        maxFontSizeMultiplier={1.6}
-        accessibilityLiveRegion="polite"
-        style={styles.status}
-      >
-        {online ? (crumb ?? status) : status}
-      </Text>
+      {!!subtitle && (
+        <View style={styles.subline}>
+          <Dot tone={online ? (working ? "live" : "green") : "red"} />
+          <Text
+            adjustsFontSizeToFit={props.compact}
+            testID={footer ? undefined : prefix + "status"}
+            kind="small"
+            tone={online || footer ? "mid" : "red"}
+            lines={1}
+            maxFontSizeMultiplier={1.6}
+            accessibilityLiveRegion="polite"
+            style={styles.status}
+          >
+            {subtitle}
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -82,6 +120,9 @@ const useStyles = themed(() => ({
     borderRadius: radius.control,
   },
   line: { flexDirection: "row", alignItems: "center", gap: 5 },
-  title: { flexShrink: 1, fontSize: 16, lineHeight: 21 },
-  status: { pointerEvents: "none" },
+  title: { flexShrink: 1 },
+  compact: { paddingHorizontal: 2 },
+  smallTitle: { fontSize: 20, lineHeight: 24 },
+  subline: { flexDirection: "row", alignItems: "center", gap: 6 },
+  status: { flexShrink: 1, pointerEvents: "none" },
 }));

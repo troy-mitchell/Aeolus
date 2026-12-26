@@ -7,7 +7,7 @@ import { Badge } from "./Status";
 import { Text } from "./Text";
 import { themed, useColors, type Tone } from "./theme";
 
-/** A bordered group. A `tone` marks its left edge, `soft` tints it. */
+/** A reading surface. A `tone` marks its left edge, `soft` tints it. */
 export function Card(props: {
   id?: string;
   tone?: Tone;
@@ -29,6 +29,34 @@ export function Card(props: {
       ]}
     >
       {props.children}
+    </View>
+  );
+}
+
+/** Group a caption and related settings without a second card inside. */
+export function Group({
+  title,
+  children,
+  compact,
+}: {
+  title?: string;
+  children: ReactNode;
+  compact?: boolean;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.section}>
+      {!!title && (
+        <Text
+          kind="small"
+          tone="mid"
+          accessibilityRole="header"
+          style={styles.caption}
+        >
+          {title}
+        </Text>
+      )}
+      <View style={[styles.group, compact && styles.compact]}>{children}</View>
     </View>
   );
 }
@@ -98,14 +126,25 @@ export function Fold(props: {
 
 const useStyles = themed((c) => ({
   card: {
-    gap: 8,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: c.line,
+    gap: 10,
+    padding: 18,
+    backgroundColor: c.paper,
     borderRadius: radius.card,
   },
   soft: { backgroundColor: c.soft },
-  section: { gap: 10 },
+  section: { gap: 8 },
+  caption: { paddingHorizontal: 18, fontSize: 13, fontWeight: "500" },
+  group: {
+    paddingHorizontal: 18,
+    paddingVertical: 4,
+    backgroundColor: c.paper,
+    borderRadius: radius.card,
+  },
+  compact: {
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: radius.pill,
+  },
   head: {
     minHeight: 34,
     flexDirection: "row",

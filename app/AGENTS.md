@@ -52,6 +52,11 @@ reads at startup.
   as it is, so keep only public files there. Bundle a font with its license.
 - The listener's policy allows scripts and styles from its own files only. Add
   none to the page.
+- Size the app once at the root. On a phone the keyboard can pan or
+  shrink the visual viewport while the layout viewport stays put. Keep
+  the editor, sheets and safe areas in that same frame. Commit a new
+  width with the matching panel layout. A frame with the previous
+  columns can move a reader near the end. Leave pinch zoom to the browser.
 - Interpret no HTML from a message. Load no remote image and put no credential
   in a URL.
 - Keep the primary token out of persistent browser storage. Remember a device
@@ -81,6 +86,19 @@ Check the build with `tests/build.mjs`.
 
 ## Components
 
+Follow the [client design](../docs/development/client-design.md) for every
+screen, including new sheets, empty states and setup. Put one `Sky` behind
+the window. Group content on solid paper. Reserve `Glass` and `Frost` for
+controls. Keep text sharp and the selected control legible with blur off.
+Honor a browser request for reduced transparency without remounting a
+control or waiting for a reload.
+Use `Brand` for the product, `AgentMark` for providers and `SubjectMark`
+for a conversation, including its folded turn, floating heading, archive
+and confirmations. Share `ConversationTarget` across restore and delete.
+Keep the two folded lines separate for measurement, focus and actions.
+Keep shared sizes and hues in the design tokens. Inspect narrow and wide screenshots
+in light and dark mode with English and Chinese text.
+
 Import them from `src/ui`. The comments there describe the properties.
 
 - Text: `Text` with a `kind` (`reading`, `body`, `small`, `label`,
@@ -88,15 +106,23 @@ Import them from `src/ui`. The comments there describe the properties.
   of a text. `Markdown` draws a reply and `CopyButton` copies one.
 - Marks: `Icon`, `AgentMark`, `Badge`, `Dot`, `Spinner`, `Elapsed`, `Meter` and
   `Shares`, which draws several limits as segments of one bar.
+  Pair `SubjectMark` with a title. A decorative mark can repeat, and
+  neither its hue nor its shape denotes the status of a run.
 - Actions: `Button` and `IconButton` with a `kind` (`default`, `primary`,
-  `danger`, `quiet`), `busy` and `disabled`. An `IconButton` can carry a number
+  `danger`, `contrast`, `quiet`), `busy` and `disabled`. Use `contrast` for a
+  neutral entry or recovery action. An `IconButton` can carry a number
   as its `badge`. Say it in the `label` too. `CompactButton` is lower and
   stands in a row or beside a text. Put what stops or refuses something last
   or at the other end, apart from the rest.
-- Groups: `Page`, `Section`, `Fold`, `Card`, `Rows` with `Row`, `Fact`,
-  `Empty`.
+- Use `Section` with an action or counter. A `Group` places its caption
+  outside one opaque surface for related settings. Inside it use `Rows`
+  with `Row` or `Fact`. Reserve `Card` for separate results, `Fold` for
+  details and `Empty` for a page with no entries. Keep a device's ID,
+  confirmation and retry state together when the list is refreshed.
 - Input: `Field`, `Switch`, `Segments`, `Options`. `Tabs` changes the page of a
-  screen and looks like `Segments`.
+  screen and looks like `Segments`. Let `Field` reflect a native edit during
+  the render before `Sheet` publishes the next value. Keep the form in
+  charge of clearing, replacing and submitting it.
 - Above the screen: `Sheet`, `confirm()`, `toast()`, `useCovered()`. A `Sheet`
   follows the height of its content. One that is `fixed` does not, and its
   content scrolls itself. With `menu` it opens on a wide window below the button
@@ -107,8 +133,15 @@ Import them from `src/ui`. The comments there describe the properties.
   `useCovered()` counts only what is above the caller, so a floating screen is
   covered by a question and not by itself. A `toast` can carry one action, such
   as **Undo**. It disappears by itself, so the same must be possible elsewhere.
+  Keep a message clear of a newly opened sheet without restarting its timer.
+  Withdraw an offer when it no longer applies, even on another device.
   Its position depends on what is open once it is drawn, so close a sheet and
   send the message in any order.
+  Keep menu entries in keyboard order and use a divider
+  between rows. Keep confirmations in the same overlay stack. Center their
+  title and put the main action alongside Cancel. Draw at most one backdrop
+  filter, on the foremost visible veil. Give each sliding panel its own
+  `Sky` and keep its gradient IDs separate from the window's.
 - Layout: `themed()` creates a `useStyles` hook from the theme's colors.
   `side`, `touch`, `bar`, `column` and `radius` are the shared sizes.
   `useBottom()` is the free room below, with or without the keyboard.
@@ -120,13 +153,36 @@ Import them from `src/ui`. The comments there describe the properties.
   a visible name a `tip`. `Text` with `lines` shows its cut text by itself.
   `useTip()` explains any other mark. `tabKeys` moves between tabs and
   `tabStop` lets the tab key stop at the chosen one only. `rowKeys` moves
-  through rows, also from a field above them.
+  through menu rows. `resultKeys` keeps search filters and the clear
+  action out of the path from the field to the first result.
+- Use `SidePage` for a full page beside the conversation. Keep its return
+  target outside the scrolling content on a phone. Keep the workspace
+  Activity panel available on desktop, even when the page changes.
+  History restores the scroll position. A fresh visit starts at the top.
+  On the web read the offset before detaching the page. A delayed scroll
+  event belongs to that visit only.
+- Use `UsageOverview` for a named quota. The ring, figures and detail bars
+  share one reading. Never round the graphic separately or combine accounts
+  in the ring. The glass button with role summaries uses the same reader.
+  Reserve its space. A layout or scope change must never trigger a refresh.
 - `PanelButton` opens and closes a side panel, as a drawer or beside the
   content. `usePanels()` tells which of the two it is and whether it is shown.
+  Keep one position for a drawer and its docked panel. When the width
+  crosses a docking threshold, check the controls on the panel itself.
+  A reader with the right margins can still have a blank space beside it.
 - `shortcut` on an `IconButton`, a `CompactButton` or a `PanelButton` is the key
   that does the same. Only the tip shows it. Take it from `useHint()`.
 - An `IconButton` with `keepsFocus` leaves the focus in a field, for a press
   after which the user goes on writing.
+- `PhoneDock` belongs to the phone layout of `usePanels()`. Keep the same
+  three tabs and their positions in both panels and the folded composer.
+  Keep one live `Field`, its hint and text metrics through focus changes.
+  Hide the hint with its color so Android can still focus Write and keep
+  the first input connection. Keep the hint within the same height limit
+  on the web, including when it wraps in WebKit. Use `useFieldLineHeight()`
+  for the line budget and let the input row grow from its content. A zero
+  flex basis can clip the first line on Android. A panel or title change
+  must not redirect a draft or mark a covered reply as read.
 
 Take colors from `themed` or `useColors`, never a literal. Give anything a
 finger hits 44 points and never a fixed height, because text grows with the
@@ -154,6 +210,10 @@ Android differs from a browser where no scenario in Chromium shows it:
   another `focus()` does nothing. Call `Keyboard.dismiss()` first.
 - A row that wraps, with rows inside that grow, takes the height of a line for
   each of them. Measure the parts and choose the lines, as `Segments` does.
+- A sheet can open with a spinner and then fill the screen. Keep the
+  scroll view inside its native frame while it moves. Check the text and
+  the touch area after loading. The accessibility tree alone can contain
+  the whole document even when the sheet shows only the first lines.
 
 ## Session
 
@@ -228,6 +288,10 @@ holds what floats. `expand()` makes it the place and `land()` closes it.
 - The body is drawn after the first painted frame, at once and not deferred.
   The lists animate with JavaScript in a browser, and each of those frames would
   start a deferred drawing over.
+- Keep the measured viewport of the covered console through keyboard
+  changes in the floating project. A reader close to the end can follow
+  a new message without snapping to the end on a resize. Let the floating
+  project and its full-page replacement measure their own viewports.
 - `expand()` mounts the page below the project that still floats. `placed()`
   resolves once the page was painted in its place, and only then the project
   goes.
@@ -235,8 +299,10 @@ holds what floats. `expand()` makes it the place and `land()` closes it.
 ## Conversation list
 
 `src/screens/ConversationList.tsx` mounts only the rows near the reader. A
-browser mounts the first pages of a history completely, for a selection and
-its own search. The scroll view holds one child in place whenever the content
+browser first paints the reading position during entry. When the fade
+finishes, it fills in the first pages for selection and browser search.
+Keep those pages complete from the start with reduced motion.
+The scroll view holds one child in place whenever the content
 changes: the last one at the end, else a visible row. Its index counts the
 head and the room above the rows, so keep the order of the children. Android
 holds it itself, and iOS should (untested). `ConversationDevice.web.ts` does
@@ -283,9 +349,10 @@ the old heights are known. Until the reader moves, the list returns to that line
 at every width and after a late font, and the line is also what is written down.
 Never drop a measured height without measuring again in the same step. The list
 would take a guess for its end and lead the reader there. A scroll event without
-a movement decides nothing. A movement counts before its event arrives: `look()`
-drops the line when the list is drawn or asked for a place, so that a reader who
-scrolls and leaves at once is remembered where they were.
+a movement cannot detect a reader leaving the end. If `look()` observes the
+new offset before its event, use the matching viewport to update both the
+line and the decision to follow the end. Keep pending jumps and changes in
+row heights separate. A tab can be hidden in the very same frame.
 
 Never scroll from a row. Whatever the list does by itself ends when the reader
 scrolls, with a finger through `onScrollBeginDrag` and in a browser with the
@@ -306,6 +373,10 @@ there, because it takes every button and begins again at the other end. A row
 that leads to a place opens it through `useOpening()`, which takes the focus from
 the row. The title in the header is a live region for that. The keys that work
 everywhere and the sheet with all of them are in `Shortcuts.tsx`.
+Keep Console first for the list keys even when it lives in the phone
+dock. Include the inbox counts and each visible notice, including a
+shortcut beside a project. Tab follows the physical controls. An incoming
+notice must not replace the project row or take its focus.
 
 ## Verification
 
@@ -344,7 +415,9 @@ a browser that signs in, moves around and reads what it stores.
 `tests/keys.mjs` presses the keys of a browser.
 `tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
-with a release build. Its `floating` case opens a project above the console.
+with a release build. Its `floating` case opens a project above the console
+and types on the software keyboard. Its `appearance` case checks the native
+radio groups and compares saved choices with the daemon's record.
 Check gestures, the keyboard and the system bars on a device. The optional
 [linkedReading case](../docs/development/testing.md#mobile-client) checks read
 receipts with a browser and the TUI on the same fixture daemon. Run it alone on
@@ -356,7 +429,12 @@ to stop the spinners. A running `Elapsed` still blocks it, so open such a
 screen without one or tap by position. `adb shell input text` goes around
 the keyboard. Press the keys that `uiautomator dump --windows` lists instead
 when a field or its focus changes. Pause between the keys and repeat the
-whole attempt, because a lost focus shows only in some of them.
+whole attempt, because a lost focus shows only in some of them. Also type
+a whole word without reading the screen between taps. A slow check after
+every letter can hide a lost edit in a sheet.
+For fixture text use `await typeText(value)` to send one key at a time.
+Check the focused field before submitting. Never retry a missed key or
+include a credential in a failure.
 
 Update the [user guide](../docs/guide/mobile.md) when a screen, message or
 requirement changes. The [release guide](../docs/development/mobile-release.md)

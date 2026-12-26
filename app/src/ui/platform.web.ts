@@ -2,6 +2,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useSyncExternalStore,
   type KeyboardEvent as Key,
   type MouseEvent,
   type RefObject,
@@ -9,6 +10,7 @@ import {
 import type {
   GestureResponderEvent,
   PressableProps,
+  ScrollViewInstance,
   TextInputInstance,
   TextProps,
   TextStyle,
@@ -21,8 +23,46 @@ import { store } from "./store";
 
 export const nativeDriver = false;
 
-// The page loads both faces. The system's fonts cover other scripts.
+// Keep the dialog at its initial size while the body moves above it.
+export const sheetFrame = (initial: number, room: number) =>
+  Math.min(initial, room);
+
+/** The browser may still have the scroll event queued when a view leaves. */
+export const scrollOffset = (list: ScrollViewInstance): number | undefined =>
+  (list.getScrollableNode() as unknown as HTMLElement | null)?.scrollTop;
+
+// Type for headings, body, and code. The system covers other scripts.
 export const sans: TextStyle = { fontFamily: "Geist, System" };
+export const display: TextStyle = {
+  fontFamily: '"Instrument Sans", Geist, System',
+};
+export const canBlur =
+  typeof CSS !== "undefined" &&
+  (CSS.supports("backdrop-filter", "blur(1px)") ||
+    CSS.supports("-webkit-backdrop-filter", "blur(1px)"));
+const media = matchMedia("(prefers-reduced-transparency: reduce)");
+const solid = store(media.matches);
+media.addEventListener("change", (event) => solid.set(event.matches));
+export const useSolidControls = () =>
+  useSyncExternalStore(solid.subscribe, solid.get, solid.get);
+
+// A single shallow blur on the shield keeps the content of a sheet sharp.
+export const veilFilter = (
+  canBlur
+    ? {
+        backdropFilter: "blur(4px)",
+        WebkitBackdropFilter: "blur(4px)",
+      }
+    : {}
+) as ViewStyle;
+export const backdrop = (
+  canBlur
+    ? {
+        backdropFilter: "saturate(155%) blur(18px)",
+        WebkitBackdropFilter: "saturate(155%) blur(18px)",
+      }
+    : {}
+) as ViewStyle;
 export const mono = '"Geist Mono", ui-monospace, Menlo, Consolas, monospace';
 
 // react-native-web passes these to the page. React Native's types omit them.
@@ -139,6 +179,11 @@ export const cut = {
 
 export const spoken: TextProps = { accessibilityLiveRegion: "polite" };
 
+// A browser needs a change in the text of the live region.
+export function announcement(text: string): TextProps {
+  return { children: text };
+}
+
 export const tabKeys = {
   onKeyDown(event: Key<HTMLElement>) {
     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[
@@ -160,32 +205,35 @@ export const tabKeys = {
 } as unknown as ViewProps;
 
 // A field keeps its key events to itself, so look at them before it.
-export const rowKeys = {
-  onKeyDownCapture(event: Key<HTMLElement>) {
-    const { currentTarget, key, nativeEvent } = event;
-    const target = event.target as HTMLElement;
-    if (nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
-    const all = [
-      ...currentTarget.querySelectorAll<HTMLElement>("input, button"),
-    ];
-    const step = { ArrowUp: -1, ArrowDown: 1 }[key];
-    if (step) {
-      event.preventDefault();
-      all.at((all.indexOf(target) + step) % all.length)?.focus();
-      return;
-    }
-    const field = all.find((node) => node.tagName === "INPUT");
-    if (!field) return;
-    if (target === field) {
-      if (key !== "Enter") return;
-      event.preventDefault();
-      all[all.indexOf(field) + 1]?.click();
-    } else if (/^([^ ]|Backspace)$/u.test(key)) {
-      // The letter goes where the focus is by then.
-      field.focus();
-    }
-  },
-} as unknown as ViewProps;
+const rowNavigation = (selector: string, ignoreOtherControls = false) =>
+  ({
+    onKeyDownCapture(event: Key<HTMLElement>) {
+      const { currentTarget, key, nativeEvent } = event;
+      const target = event.target as HTMLElement;
+      if (nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
+      const all = [...currentTarget.querySelectorAll<HTMLElement>(selector)];
+      if (ignoreOtherControls && !all.includes(target)) return;
+      const step = { ArrowUp: -1, ArrowDown: 1 }[key];
+      if (step) {
+        event.preventDefault();
+        all.at((all.indexOf(target) + step) % all.length)?.focus();
+        return;
+      }
+      const field = all.find((node) => node.tagName === "INPUT");
+      if (!field) return;
+      if (target === field) {
+        if (key !== "Enter") return;
+        event.preventDefault();
+        all[all.indexOf(field) + 1]?.click();
+      } else if (/^([^ ]|Backspace)$/u.test(key)) {
+        // The letter goes where the focus is by then.
+        field.focus();
+      }
+    },
+  }) as unknown as ViewProps;
+export const rowKeys = rowNavigation("input, button");
+// Leave the clear action and the scope selector out of the result order.
+export const resultKeys = rowNavigation('input, [role="list"] button', true);
 
 export const unfocusing = {
   onMouseDown: (event: MouseEvent) => event.preventDefault(),
@@ -193,6 +241,15 @@ export const unfocusing = {
 
 // Escape closes too, so the tab key can pass it by.
 export const veil: PressableProps = { tabIndex: -1 };
+
+/** The DOM keeps the edit while the sheet publishes its next drawing. */
+export function useFieldText(
+  value: string,
+  onChangeText: ((text: string) => void) | undefined,
+  _inside: boolean,
+) {
+  return { value, onChangeText };
+}
 
 // Later the focus could already be somewhere else, and be taken from there.
 export function useFirstFocus(
@@ -213,6 +270,7 @@ function drawn(node: HTMLElement) {
 const byId = (id: string) =>
   document.querySelector<HTMLElement>(`[data-testid="${CSS.escape(id)}"]`);
 const focusable = "input, textarea, a[href], [tabindex='0']";
+export const parked = { dataSet: { parked: "" } };
 export function useSurface(covered: boolean, above = false) {
   const node = useRef<HTMLElement>(null);
   const last = useRef<HTMLElement>(undefined);
@@ -232,7 +290,9 @@ export function useSurface(covered: boolean, above = false) {
       const first = above && surface.querySelector<HTMLElement>(focusable);
       const next =
         (last.current && drawn(last.current)) ?? (first || undefined);
-      if (next) focus(next);
+      // A field that has become the Write button must stay parked. A
+      // deliberate press, Tab or the writing shortcut can still focus it.
+      if (next && !next.hasAttribute("data-parked")) focus(next);
     }
     return () => surface.removeEventListener("focusin", remember);
   }, [covered]);

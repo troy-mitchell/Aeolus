@@ -281,8 +281,24 @@ async function scenario(options) {
   await item("status").waitFor();
 
   // An empty daemon says so in every group and in the search.
+  await item("console-intro").waitFor();
+  await capture("first-console");
+  await item("intro-new").click();
+  await item("project-cwd").waitFor();
+  await back();
+  await gone("project-cwd");
+  await item("intro-search").click();
+  await shows("No projects yet");
+  await back();
+  await gone("search");
   await drawer();
-  await shows("All caught up", item("project-list"));
+  for (const kind of ["needs", "unread"]) {
+    const group = item("summary-" + kind);
+    assert.match(await group.innerText(), /0$/);
+    await group.click();
+    await shows("All caught up", item("project-list"));
+    await group.click();
+  }
   await shows("No idle sessions", item("project-list"));
   await item("search-projects").click();
   await shows("No projects yet");
@@ -308,6 +324,12 @@ async function scenario(options) {
   assert.equal(await focused(), "project-text");
   await item("project-title").fill("Reader");
   await item("project-text").fill("select");
+  await item("level-high").click();
+  await item("architect-claude").click();
+  assert.equal(await item("level-high").getAttribute("aria-checked"), "true");
+  await item("architect-codex").click();
+  await item("architect-claude").click();
+  assert.equal(await item("level-high").getAttribute("aria-checked"), "false");
   await item("level-high").click();
   const answered = late();
   await item("create").click();
@@ -375,13 +397,18 @@ async function scenario(options) {
   await known.click();
   assert.equal(await item("project-cwd").inputValue(), f.dir + "/reader");
   assert.equal(await known.getAttribute("aria-pressed"), "true");
-  for (const adapter of ["claude", "codex"]) {
-    const [name, model] = (await item("architect-" + adapter).innerText())
-      .trim()
-      .split("\n")
-      .filter(Boolean);
-    assert.equal(name, adapter === "claude" ? "Claude" : "Codex");
-    assert.equal(model, tr("Default model"));
+  for (const adapter of ["codex", "claude"]) {
+    const option = item("architect-" + adapter);
+    assert.equal(
+      (await option.innerText()).trim(),
+      adapter === "claude" ? "Claude" : "Codex",
+    );
+    await option.click();
+    assert.equal(await option.getAttribute("aria-checked"), "true");
+    assert.equal(
+      await item("architect-model").innerText(),
+      tr("Default model"),
+    );
   }
   // A late receipt opens the project although the form was closed.
   await item("project-title").fill("Second");
@@ -406,7 +433,14 @@ async function scenario(options) {
   await item("notice-" + several.id).click();
   await item("answer-send").click();
   await shows("Choose an option or enter an answer");
+  const invalidAnswer = page.getByText(
+    tr("Choose an option or enter an answer"),
+    {
+      exact: true,
+    },
+  );
   for (const choice of [2, 1, 0, 2]) await item("choice-" + choice).click();
+  await invalidAnswer.waitFor({ state: "detached" });
   await capture("several");
   const deliver = late();
   // Both presses arrive before the first one is drawn.
@@ -446,6 +480,7 @@ async function scenario(options) {
   assert.deepEqual(sent(), []);
   await item("choice-1").click();
   assert.equal(await item("choice-1").getAttribute("aria-checked"), "false");
+  await invalidAnswer.waitFor({ state: "detached" });
   answer = undelivered;
   await item("answer-send").click();
   await shows("Response not confirmed");
@@ -582,11 +617,27 @@ async function scenario(options) {
   const { id: waiting } = await notice(choose, "question");
   await drawer();
   await item("group-inbox").click();
-  const sections = page.getByTestId(/^inbox-/);
+  const sections = item("inbox").getByTestId(/^inbox-/);
   await item("item-" + waiting).waitFor();
   assert.deepEqual(
     await sections.evaluateAll((all) => all.map((n) => n.dataset.testid)),
     ["inbox-needs", "inbox-unread"],
+  );
+  assert.equal(
+    await item("total-needs").innerText(),
+    String(
+      await item("inbox-needs")
+        .getByTestId(/^item-/)
+        .count(),
+    ),
+  );
+  assert.equal(
+    await item("total-unread").innerText(),
+    String(
+      await item("inbox-unread")
+        .getByTestId(/^item-/)
+        .count(),
+    ),
   );
   await capture("inbox");
   // A question names its answer. The row itself opens it as well.
@@ -677,6 +728,8 @@ async function scenario(options) {
       .getByText(tr(label), { exact: true })
       .waitFor();
   await delegates(true, "On");
+  await shows("Reasoning");
+  await page.getByText("high", { exact: true }).waitFor();
   await capture("settings");
   await toggle.click();
   await delegates(false, "Off");
@@ -721,6 +774,70 @@ async function scenario(options) {
   await back();
   await gone("delegation");
   sent();
+
+  // A manual appearance is scoped to this conversation, across devices.
+  await item("conversation").click();
+  await item("appearance").click();
+  await item("icon-auto").press("ArrowRight");
+  assert.equal(
+    await item("icon-mountain").getAttribute("aria-checked"),
+    "true",
+  );
+  await page.keyboard.press("Tab");
+  assert(
+    await item("color-auto").evaluate(
+      (node) => document.activeElement === node,
+    ),
+  );
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await item("color-amber").getAttribute("aria-checked"), "true");
+  await back();
+  await gone("appearance-save");
+  await delegates(true, "On");
+  assert.deepEqual(sent(), []);
+  await item("appearance").click();
+  assert.equal(await item("icon-auto").getAttribute("aria-checked"), "true");
+  await item("icon-radio").click();
+  await item("color-grape").click();
+  // The drawing must paint above the tile, including in a browser.
+  assert.equal(await item("icon-radio").locator("svg:has(rect)").count(), 1);
+  assert(await item("icon-radio").locator("svg > rect + g path").count());
+  await capture("appearance");
+  await page.setViewportSize({ width, height: 420 });
+  await item("color-grape").scrollIntoViewIfNeeded();
+  await item("icon-auto").scrollIntoViewIfNeeded();
+  const save = await item("appearance-save").boundingBox();
+  assert(save.y > 0 && save.y + save.height <= 420, "save stays in reach");
+  await page.setViewportSize({ width, height });
+  answer = refused("Appearance refused");
+  await item("appearance-save").click();
+  await page.getByText("Appearance refused").waitFor();
+  assert.equal(await item("icon-radio").getAttribute("aria-checked"), "true");
+  assert.equal(await item("color-grape").getAttribute("aria-checked"), "true");
+  assert.deepEqual(
+    sent().map((p) => p.appearance),
+    [{ icon: "radio", color: "grape" }],
+  );
+  await item("appearance-save").click();
+  await gone("appearance-save");
+  assert.deepEqual(
+    sent().map((p) => p.appearance),
+    [{ icon: "radio", color: "grape" }],
+  );
+  await back();
+  await item("conversation").click();
+  await item("appearance").click();
+  assert.equal(await item("icon-radio").getAttribute("aria-checked"), "true");
+  assert.equal(await item("color-grape").getAttribute("aria-checked"), "true");
+  await item("icon-auto").click();
+  await item("appearance-save").click();
+  await gone("appearance-save");
+  assert.deepEqual(
+    sent().map((p) => p.appearance),
+    [{ icon: null }],
+  );
+  await back();
+  await gone("delegation");
 
   // Jobs that are still running finish first.
   const busy = await create("Queue backoff", "develop");
@@ -768,6 +885,38 @@ async function scenario(options) {
   await matches("queue-back");
   assert.deepEqual(await dialog.boundingBox(), place);
   await item("result-subject-" + busy).waitFor();
+  if (phone) {
+    // An on-screen keyboard can take space from the layout while leaving
+    // window.innerHeight alone. Keep a result reachable below the filters.
+    assert(place.y >= 200, "search leaves part of the conversation in view");
+    await page.evaluate(() => {
+      document.getElementById("root").style.height = "420px";
+    });
+    await page.waitForFunction(() => {
+      const row = document.querySelector("[data-testid^=result-]");
+      const box = row?.getBoundingClientRect();
+      return (
+        box &&
+        box.y > 0 &&
+        box.bottom < 420 &&
+        row.contains(document.elementFromPoint(box.x + 15, box.y + 15))
+      );
+    });
+    await page.evaluate(() => {
+      document.getElementById("root").style.removeProperty("height");
+    });
+    await page.waitForFunction((y) => {
+      const dialog = [...document.querySelectorAll('[role="dialog"]')].at(-1);
+      return dialog?.getBoundingClientRect().y === y;
+    }, place.y);
+  }
+  await item("scope-messages").click();
+  await gone("result-subject-" + busy);
+  await item("scope-projects").click();
+  await item("result-subject-" + busy).waitFor();
+  await item("clear-search").click();
+  await shows("Recent projects");
+  assert.equal(await focused(), "search");
   await item("search").fill("no such text");
   await page.getByText("“no such text”").waitFor();
   await shows("Try part of a title, a directory or a message.");
@@ -837,7 +986,7 @@ async function scenario(options) {
           menu.top - button.bottom,
         ].map(Math.round);
       });
-    const below = [280, 0, 6];
+    const below = [300, 0, 6];
     assert.deepEqual(await spot(), below);
     // It follows its button and stays in a low window.
     await page.setViewportSize({ width: 1000, height: 260 });

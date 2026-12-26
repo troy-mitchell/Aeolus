@@ -4,9 +4,11 @@ import {
   agentName,
   inputClosed,
   modes,
+  reasoningLevel,
   releasable,
   sendBody,
   title,
+  workspaceLabel,
 } from "./model.js";
 import { stop } from "./run.js";
 import { tr } from "./text.js";
@@ -184,10 +186,6 @@ export function compose(state, id, online) {
       (state.features?.environment?.includes("requiresConsole") &&
         !run &&
         !ask));
-  const effort =
-    subject?.effortPreference?.adapter === subject?.adapter
-      ? subject?.effortPreference?.level
-      : state.profiles.find((p) => p.adapter === subject?.adapter)?.effort;
   const peers = subject?.workspacePeers ?? 0;
   return {
     placeholder: noInput
@@ -199,8 +197,8 @@ export function compose(state, id, online) {
       ? [
           agentName(subject.adapter),
           subject.model,
-          effort,
-          peers > 0 && tr("Other active sessions") + " " + peers,
+          reasoningLevel(state, subject),
+          workspaceLabel(peers),
         ]
           .filter(Boolean)
           .join(" · ")

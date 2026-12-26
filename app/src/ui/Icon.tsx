@@ -12,10 +12,19 @@ const elements = {
 } as const;
 
 // A browser would rather make it smaller than cut the text beside it.
-const fixed = { flexShrink: 0 };
+// Stay above an absolutely positioned glass layer in a browser too.
+const fixed = { flexShrink: 0, position: "relative" } as const;
 
 /** The shared models name an icon with a plain string. */
 export type IconId = IconName | (string & {});
+
+/** A 24-point drawing that can share an SVG with a colored ground. */
+export function Glyph({ name }: { name: IconId }) {
+  return icon(name).map(([tag, attributes], i) => {
+    const Element = elements[tag] as typeof Path;
+    return <Element key={i} {...attributes} />;
+  });
+}
 
 /** Decoration. Label the control around it. An unknown name draws the logo. */
 export const Icon = memo(function Icon(props: {
@@ -38,10 +47,7 @@ export const Icon = memo(function Icon(props: {
       strokeLinejoin="round"
       aria-hidden
     >
-      {icon(props.name).map(([tag, attributes], i) => {
-        const Element = elements[tag] as typeof Path;
-        return <Element key={i} {...attributes} />;
-      })}
+      <Glyph name={props.name} />
     </Svg>
   );
 });

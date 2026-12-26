@@ -7,8 +7,9 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { Animated, StyleSheet, View } from "react-native";
+import { Animated, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { identity } from "../../client/appearance.js";
 import { header, panelButton, windowTitle } from "../../client/navigation.js";
 import { tr } from "../../client/text.js";
 import { exists, same } from "../../client/trail.js";
@@ -25,10 +26,12 @@ import { Decision } from "./screens/Decision";
 import { DeleteConversation } from "./screens/DeleteConversation";
 import { Float } from "./screens/Float";
 import { History } from "./screens/History";
+import { Offline } from "./screens/Offline";
 import { Inbox } from "./screens/Inbox";
 import { JobMessage } from "./screens/JobMessage";
 import { Navigator, SearchButton } from "./screens/Navigator";
 import { NewProject } from "./screens/NewProject";
+import { Writing } from "./screens/PhoneDock";
 import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { Shortcuts, useEverywhere } from "./screens/Shortcuts";
@@ -44,6 +47,9 @@ import {
   type View as Session,
 } from "./session";
 import {
+  headerHeight,
+  touch,
+  SubjectMark,
   fold,
   IconButton,
   MenuPlace,
@@ -82,9 +88,11 @@ const sheets: {
 
 /** Header, side panels, the current page, what floats and the open sheets. */
 export function Shell() {
-  const { docked } = usePanels().left;
+  const {
+    left: { docked },
+  } = usePanels();
+  const [writing, setWriting] = useState(false);
   const place = useShown(!docked);
-  const chat = useSession((s) => s.page === "chat");
   const drawer = useSession((s) => s.drawer);
   const open = useSession((s) => s.sheets);
   const actions = useActions();
@@ -101,32 +109,35 @@ export function Shell() {
     <Panels
       left={<Navigator />}
       right={
-        chat && (
-          <Still still={still}>
-            <Activity />
-          </Still>
-        )
+        <Still still={still}>
+          <Activity />
+        </Still>
       }
       names={{ left: tr("Projects"), right: tr("Activity") }}
       open={drawer}
       onOpen={actions.drawer}
     >
       <Main>
-        <Header />
-        <Shown.Provider value={place}>
-          <Resumed.Provider value={place.returned}>
-            <Entering
-              key={place.page === "chat" ? "chat/" + place.subject : place.page}
-              aside={docked ? 0 : place.returned ? -SHIFT : SHIFT}
-              leaving={place.leaving}
-              below={floating}
-            >
-              <Still still={still}>
-                <Screen />
-              </Still>
-            </Entering>
-          </Resumed.Provider>
-        </Shown.Provider>
+        <Header writing={writing} />
+        <Offline />
+        <Writing.Provider value={setWriting}>
+          <Shown.Provider value={place}>
+            <Resumed.Provider value={place.returned}>
+              <Entering
+                key={
+                  place.page === "chat" ? "chat/" + place.subject : place.page
+                }
+                aside={docked ? 0 : place.returned ? -SHIFT : SHIFT}
+                leaving={place.leaving}
+                below={floating}
+              >
+                <Still still={still}>
+                  <Screen />
+                </Still>
+              </Entering>
+            </Resumed.Provider>
+          </Shown.Provider>
+        </Writing.Provider>
       </Main>
       {float && <Float {...float} />}
       {open.map((sheet) => (
@@ -266,7 +277,9 @@ function Main({ children }: { children: ReactNode }) {
   );
 }
 
-function Header() {
+const headerGap = 4;
+
+function Header({ writing }: { writing: boolean }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const panels = usePanels();
@@ -286,44 +299,113 @@ function Header() {
         }
       : undefined;
   useWindowTitle(useSession((s) => windowTitle(s.state, s.page, s.subject)));
+  const mark = useSession((s) => {
+    const match =
+      s.page === "chat" && s.state.subjects.find((row) => row.id === s.subject);
+    return match ? identity(match) : undefined;
+  });
+  const phone = panels.phone;
+  const secondary = page !== "chat";
+  const dock = phone && page === "chat" && !writing;
+  const large = panels.left.docked;
+  const search = fold && large && !panels.left.shown;
+  const compact = phone && writing && !away;
+  const edge = compact ? 4 : phone ? 10 : 6;
+  // Let the title and the usage share what is left after the menu, the
+  // panel buttons and search. Opening Write moves two buttons up here.
+  const { width } = useWindowDimensions();
+  const { left, right } = panels;
+  const buttons =
+    1 +
+    Number(!dock && !left.shown) +
+    Number(!dock && !right.shown) +
+    Number(!!search);
+  const room =
+    width -
+    (left.shown ? left.width : insets.left) -
+    (right.shown ? right.width : insets.right) -
+    2 * edge -
+    buttons * (touch + headerGap) -
+    headerGap;
   return (
-    <View style={[styles.header, { paddingTop: insets.top }]}>
+    <View
+      style={[
+        styles.header,
+        {
+          paddingHorizontal: edge,
+          paddingTop: insets.top,
+          minHeight:
+            insets.top + (large ? headerHeight.desktop : headerHeight.compact),
+        },
+      ]}
+    >
       {/* All else is a step from the console. Beside the list of projects
           nothing has gone away. */}
-      {away && !panels.left.docked ? (
+      {away && !panels.left.docked && !(secondary && phone) ? (
         <IconButton
           id="back"
+          glass
           label={page === "chat" ? projects.label : tr("Back")}
           icon="back"
           badge={badge}
           onPress={actions.back}
         />
       ) : (
-        <PanelButton
-          side="left"
-          id="projects"
-          label={projects.label}
-          shortcut={hint}
-          icon="menu"
-          badge={badge}
-          onDrawer={() => actions.drawer("left")}
+        !dock &&
+        !(secondary && phone) && (
+          <PanelButton
+            side="left"
+            id="projects"
+            label={projects.label}
+            shortcut={hint}
+            icon="menu"
+            badge={badge}
+            onDrawer={() => actions.drawer("left")}
+          />
+        )
+      )}
+      {mark && large && <SubjectMark mark={mark} size={40} />}
+      <View style={[styles.names, panels.left.shown && styles.aside]}>
+        <ConversationName
+          page={page}
+          subject={subject}
+          dock={dock}
+          compact={compact}
+        />
+      </View>
+      {page === "chat" && subject === "main" && (
+        <UsageStrip room={room} compact={compact} />
+      )}
+      {/* The panel has it while it is a drawer, and always in the app. */}
+      {search && <SearchButton compact />}
+      {page === "inbox" && !panels.right.shown && (
+        <IconButton
+          glass
+          id="header-history"
+          label={tr("Activity history")}
+          icon="history"
+          onPress={() => actions.show("History")}
         />
       )}
-      <View style={[styles.names, panels.left.shown && styles.aside]}>
-        <ConversationName page={page} subject={subject} />
-      </View>
-      {page === "chat" && subject === "main" && <UsageStrip />}
-      {/* The panel has it while it is a drawer, and always in the app. */}
-      {fold && panels.left.docked && <SearchButton />}
       <MenuPlace>
         <IconButton
+          glass
           id="more"
           label={tr("Actions")}
           icon="more"
           onPress={() => actions.show("Actions")}
         />
       </MenuPlace>
-      {page === "chat" && (
+      {secondary && large && (
+        <IconButton
+          glass
+          id="close-page"
+          icon="close"
+          label={tr("Back")}
+          onPress={actions.back}
+        />
+      )}
+      {!dock && (!secondary || panels.right.docked) && (
         <PanelButton
           side="right"
           id="activity"
@@ -346,8 +428,8 @@ const useStyles = themed(() => ({
   header: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 6,
+    gap: headerGap,
   },
   names: { flex: 1, minWidth: 0, alignItems: "flex-start" },
-  aside: { paddingLeft: 9 },
+  aside: { paddingLeft: 1 },
 }));

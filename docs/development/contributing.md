@@ -21,6 +21,11 @@ A daemon with Web access enabled gets its browser client
 it after changing `app/`, `client/` or `ui/`. The browser suite needs
 `pnpm build:web` first, and the Node tests need no build.
 
+For a browser or Android change, start with the
+[shared design](client-design.md). Compare the rendered screens at
+phone and desktop widths, then check native input and system navigation
+with the [Android scenarios](testing.md#mobile-client).
+
 The default tests use fixtures. See [getting started](../guide/getting-started.md)
 before launching a configured client. Use disposable directories for
 integration work. Running a project architect may modify files with the

@@ -291,6 +291,22 @@ const cases = {
       await item(line).click();
       await ui.floats("Field notes");
       await of("highlight").waitFor();
+      // The preview keeps the project mark next to its title. Only a slim
+      // line points out the target, leaving selection and links available.
+      const tile = await ui.float
+        .locator("svg:has([id^=mark])")
+        .first()
+        .boundingBox();
+      const heading = await of("float-title").boundingBox();
+      assert(tile && tile.x + tile.width <= heading.x + 1);
+      const lineStyle = await of("highlight").evaluate((node) => {
+        const { width, pointerEvents, backgroundColor } =
+          getComputedStyle(node);
+        return [parseFloat(width), pointerEvents, backgroundColor];
+      });
+      assert(lineStyle[0] > 0 && lineStyle[0] <= 4);
+      assert.equal(lineStyle[1], "none");
+      assert.notEqual(lineStyle[2], "rgba(0, 0, 0, 0)");
       const top = async (id) => (await of(id).boundingBox()).y;
       const down = (await top("entry-reply-notes58")) - (await top("entries"));
       assert(down >= 0 && down < 500, "at the beginning of the reply: " + down);
@@ -365,6 +381,12 @@ const cases = {
       await ui.of("draft").waitFor();
       await ui.title("Console");
       assert.equal(await item("create").count(), 0);
+      // Finish the turn before another client measures the console. A reply
+      // that arrives after it leaves adds a line for what is new on return.
+      await ui
+        .of("entries")
+        .getByText("ok Check the parser", { exact: true })
+        .waitFor();
       await ui.end();
     }
     ok("a new project floats, too");
@@ -379,7 +401,9 @@ const cases = {
       assert.equal(await page.evaluate(() => location.hash), "#project/notes");
       const wide = width >= 800;
       assert.equal(await item("back").count(), wide ? 0 : 1);
-      assert.equal(await item("projects").count(), 0);
+      // A phone keeps Projects in its dock and Back above the project.
+      assert.equal(await item("projects").count(), width < 600 ? 1 : 0);
+      assert.equal(await item("dock-chat").count(), width < 600 ? 1 : 0);
       await ui.search("release", "other");
       await ui.title("Release checks");
       assert.equal(await ui.float.count(), 0);
@@ -400,6 +424,14 @@ const cases = {
       const list = item("entries").first();
       const line = "open-reply-notes57";
       const wide = width >= 800;
+      // Earlier cases can add enough turns to leave this one offscreen.
+      // Record the reader's position after bringing the link into view.
+      const pane = await list.boundingBox();
+      const link = item(line);
+      const offset = (await link.boundingBox()).y - pane.y;
+      await ui.scroll(list, offset - pane.height / 3);
+      const hit = await link.boundingBox();
+      assert(hit.y >= pane.y && hit.y + hit.height <= pane.y + pane.height);
       const before = await ui.place(list);
       const ways = {
         close: () => item("close").click(),
@@ -475,16 +507,43 @@ const cases = {
       await ui.projects();
       await item("subject-notes").click();
       await ui.floats("Field notes");
-      await of("earlier").click();
-      await ui.scroll(of("entries"), -1700);
-      await of("draft").fill(text);
-      await of("draft").evaluate((field) => field.setSelectionRange(6, 9));
-      const place = await ui.place(of("entries"));
       const top = (list) =>
         list
           .getByTestId(/^entry-/)
           .first()
           .getAttribute("data-testid");
+      if (motion) await of("earlier").click();
+      else {
+        // The press can arrive before the scroll event. The new page goes
+        // above the old first row, without taking the reader to either end.
+        const first = await of("earlier").evaluate((button) => {
+          const list = button.closest("[data-testid=entries]");
+          list.scrollTop = 0;
+          const row = list.querySelector("[data-testid^=entry-]");
+          const top =
+            row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+          button.click();
+          return { row: row.dataset.testid, top };
+        });
+        await until(
+          async () => (await top(of("entries"))) !== first.row,
+          "an earlier page",
+        );
+        // A request can now fill the space above the reply.
+        const after = await of(first.row).evaluate(
+          (row) =>
+            row.getBoundingClientRect().top -
+            row.closest("[data-testid=entries]").getBoundingClientRect().top,
+        );
+        assert(
+          Math.abs(after - first.top) <= 1,
+          `earlier messages moved ${first.row} from ${first.top} to ${after}`,
+        );
+      }
+      await ui.scroll(of("entries"), -1700);
+      await of("draft").fill(text);
+      await of("draft").evaluate((field) => field.setSelectionRange(6, 9));
+      const place = await ui.place(of("entries"));
       const oldest = await top(of("entries"));
       if (!motion) await ui.shot("draft");
       // The full one needs several frames to find its place. Make them slow.
@@ -959,6 +1018,55 @@ const cases = {
       await ui.end();
     }
     ok("pictures");
+  },
+
+  /** Near the end, the next message can move the console. A keyboard
+   * that belongs to another conversation cannot. */
+  async keyboard() {
+    const id = fresh("typing");
+    long(
+      data,
+      id,
+      18,
+      Array.from({ length: 18 }, (_, i) => i),
+    );
+    const ui = await client("keyboard");
+    const { page, item } = ui;
+    const list = item("entries");
+    await ui.knows(id);
+    const gap = () =>
+      list.evaluate((n) => n.scrollHeight - n.clientHeight - n.scrollTop);
+    // Earlier turns can leave an unread card above the end.
+    await ui.scroll(list, await list.evaluate((n) => n.scrollHeight));
+    await until(async () => (await gap()) <= 1, "at the end");
+    await ui.scroll(list, -30);
+    const before = await gap();
+    assert(before > 5 && before < 55, "near but off the end: " + before);
+    const viewport = await list.elementHandle();
+    const top = () => viewport.evaluate((n) => n.scrollTop);
+    const y = await top();
+    const actions = await ui.actions();
+    await actions.evaluate((actions, id) => actions.peek(id), id);
+    await ui.floats("Field notes");
+    await ui.of("draft").focus();
+    for (const height of [512, 844]) {
+      await page.setViewportSize({ width: 390, height });
+      await ui.rest(350);
+      assert(
+        Math.abs((await top()) - y) <= 1,
+        "the covered list moved at " + height,
+      );
+    }
+    // The first Escape returns from writing to reading in this project.
+    assert(await ui.of("draft").evaluate((n) => n === document.activeElement));
+    await page.keyboard.press("Escape");
+    assert(await ui.float.isVisible());
+    assert(await ui.of("draft").evaluate((n) => n !== document.activeElement));
+    await page.keyboard.press("Escape");
+    await ui.landed();
+    assert(Math.abs((await gap()) - before) <= 1, "return to the same line");
+    await ui.end();
+    ok("typing above a console near the end leaves it in place");
   },
 
   /**

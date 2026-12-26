@@ -1,9 +1,11 @@
 // The components of every screen. They know nothing about Aeolus state.
-export { Button, CompactButton, IconButton } from "./Button";
-export { Card, Fold, Section } from "./Card";
+export { Button, ButtonBadge, CompactButton, IconButton } from "./Button";
+export { Card, Fold, Group, Section } from "./Card";
 export { Options, Segments, Switch, Tabs } from "./Choice";
-export { Field } from "./Field";
+export { Field, useFieldLineHeight } from "./Field";
 export { AgentMark, Icon } from "./Icon";
+export { Brand, SubjectMark } from "./SubjectMark";
+export { Frost, Glass, Sky } from "./Surfaces";
 export { useBottom, useKeyboard } from "./insets";
 export { CopyButton, Emphasis, Markdown } from "./Markdown";
 export { Meter, Shares } from "./Meter";
@@ -17,6 +19,7 @@ export {
   Overlays,
   Sheet,
   toast,
+  commandNotice,
   useCovered,
   useFloating,
   withdraw,
@@ -26,7 +29,7 @@ export { PanelButton, Panels, usePanels } from "./Panels";
 export { currentRow, fold, tabKeys, tabStop, useTip } from "./platform";
 export { Press, useFeedback } from "./Press";
 export { Fact, Row, Rows } from "./Row";
-export { bar, column, radius, side, touch, type } from "./sizes";
+export { bar, column, headerHeight, radius, side, touch, type } from "./sizes";
 export { Badge, Dot, Elapsed, Spinner } from "./Status";
 export { store } from "./store";
 export { Span, Text, type TextProps } from "./Text";

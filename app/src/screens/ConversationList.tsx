@@ -13,7 +13,6 @@ import {
   Animated,
   Easing,
   ScrollView,
-  StyleSheet,
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
@@ -21,15 +20,25 @@ import {
   type ScrollViewInstance,
 } from "react-native";
 import { lasting, type Spot } from "../../../client/position.js";
+import { divider as dayLabel } from "../../../client/text.js";
+import { usePlace } from "../place";
+import { docked } from "../ui/sizes";
 import type { Exposure } from "../../../client/reading.js";
-import { Appear, column, side, themed, useReducedMotion } from "../ui";
+import {
+  Appear,
+  column,
+  side,
+  themed,
+  useFloating,
+  useReducedMotion,
+  Text,
+} from "../ui";
 import { move } from "../ui/motion";
-import { nativeDriver } from "../ui/platform";
+import { nativeDriver, scrollOffset as offset } from "../ui/platform";
 import {
   complete,
   holdAlways,
   holdChild,
-  offset,
   selecting,
 } from "./ConversationDevice";
 import { keyed } from "./ConversationKeys";
@@ -78,6 +87,8 @@ type Goal = {
   y?: number;
   still?: number;
   tries?: number;
+  /** Its row was not mounted in the last frame. */
+  late?: boolean;
 };
 
 /** A row, and how far below the upper edge of the screen it is. */
@@ -121,6 +132,7 @@ export type ListHandle = {
  */
 export function ConversationList(props: {
   rows: RowModel[];
+  previousAt?: number;
   /** Above the rows. */
   head: ReactNode;
   /** An entry to show. A new `seq` asks again. */
@@ -140,6 +152,8 @@ export function ConversationList(props: {
   const { rows, shown } = props;
   const styles = useStyles();
   const window = useWindowDimensions();
+  const { floating, subject } = usePlace();
+  const behind = useFloating() && !floating && subject === "main";
   const still = useReducedMotion();
   const list = useRef<ScrollViewInstance>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -184,6 +198,9 @@ export function ConversationList(props: {
     let frame: number | undefined;
     let landing: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
+    // Render the visible part first. The browser can fill in the rest
+    // for Find and selection once the list has faded in.
+    let opening = complete > 0 && !still && !latest.current.instant;
     let gone = false;
     /** The rows that fade in, from draw() until they are mounted. */
     let fresh = new Set<string>();
@@ -211,8 +228,9 @@ export function ConversationList(props: {
      */
     const due = () => Math.abs(content - Math.max(size(), height)) > BLANK;
     /** Whether to follow the end from here. The report would lead there. */
-    const close = (y: number) =>
-      end() - y < (brought || (held !== undefined && due()) ? 1 : NEAR);
+    const close = (y: number, viewport = height) =>
+      Math.max(0, size() - viewport) - y <
+      (brought || (held !== undefined && due()) ? 1 : NEAR);
     /** The upper edge of the screen in the content. */
     function position() {
       if (goal?.key !== undefined) return want(goal);
@@ -354,10 +372,30 @@ export function ConversationList(props: {
       goal ??= {};
       chase();
     }
+    /**
+     * Android holds the first child on the screen while rows mount. Where the
+     * row of a goal is still missing that is the room below, and the row then
+     * pushes it to the end together with the reader. A command also overtakes
+     * what is drawn in the same frame. So mount the row and wait one more frame.
+     */
+    function awaits(goal: Goal) {
+      const i = goal.key === undefined ? undefined : at.index(goal.key);
+      if (i === undefined || offset(list.current!) !== undefined) return false;
+      const late = goal.late;
+      goal.late = !covers(mounted(), { first: i, end: i + 1 });
+      if (!goal.late) return !!late;
+      if (!late) redraw();
+      goal.tries = (goal.tries ?? 0) + 1;
+      return goal.tries <= 90;
+    }
     function chase() {
       if (frame !== undefined) cancelAnimationFrame(frame);
       frame = undefined;
       if (!goal || goal.animated || gone) return;
+      if (awaits(goal)) {
+        frame = requestAnimationFrame(chase);
+        return;
+      }
       y = offset(list.current!) ?? y;
       const to = want(goal);
       const there = Math.abs(y - to) <= 1;
@@ -385,7 +423,17 @@ export function ConversationList(props: {
       if (!settled) {
         settled = true;
         if (latest.current.instant) visible.setValue(1);
-        else move(visible, 1, "appear");
+        else
+          move(visible, 1, "appear", () => {
+            if (!opening || gone) return;
+            opening = false;
+            if (
+              rows?.length &&
+              rows.length <= complete &&
+              !covers(mounted(), { first: 0, end: rows.length })
+            )
+              redraw();
+          });
       }
       check();
       latest.current.onMove();
@@ -402,10 +450,32 @@ export function ConversationList(props: {
      * turn() comes first.
      */
     function look() {
-      if (Math.abs(breadth() - width) >= 1) return;
-      const now = offset(list.current!) ?? y;
-      if (Math.abs(now - y) > 1) line = undefined;
+      const view = list.current;
+      if (!view) return;
+      const bounds = view.getBoundingClientRect();
+      if (Math.abs(bounds.width - width) >= 1) return;
+      const now = offset(view) ?? y;
+      const by = now - y;
       y = now;
+      if (Math.abs(by) <= 1) return;
+      line = undefined;
+      // A page can be hidden before its scroll event. Once we take the
+      // offset here the event sees no movement, so decide whether to keep
+      // following now. A pending change in row heights has its own shift.
+      if (settled && !shift) travel(by, bounds.height || height);
+    }
+    function travel(by: number, viewport: number) {
+      if (goal || keeping) return;
+      if (Math.abs(by) > 1) {
+        held = undefined;
+        brought = false;
+        line = undefined;
+      }
+      // Clearing a tall draft grows the list. Compare the offset and the
+      // viewport from the same measurement so that a clamp to the new end
+      // does not look like a reader scrolling up.
+      if (!line && close(y, viewport)) follow(true);
+      else if (by < -1) follow(false);
     }
     /**
      * The children of the scroll view, if all that was drawn is there. Android
@@ -485,7 +555,6 @@ export function ConversationList(props: {
 
     return {
       touched,
-      look,
       /** While rendering: which rows to mount and which one to hold. */
       draw(next_: RowModel[]) {
         const { shown } = latest.current;
@@ -543,7 +612,9 @@ export function ConversationList(props: {
         }
         start = undefined;
         const range =
-          rows.length > complete ? wanted() : { first: 0, end: rows.length };
+          opening || rows.length > complete
+            ? wanted()
+            : { first: 0, end: rows.length };
         next = { range, anchor: anchor() };
         const { first, end } = range;
         const i = next.anchor
@@ -556,12 +627,14 @@ export function ConversationList(props: {
           // Without rows the head fills the screen.
           floor: rows.length ? floor : 0,
           hold: 2 + i,
+          viewport: settled ? height : 0,
         };
       },
       /** After React has committed what draw() returned. */
       commit(hold: number) {
         const view = list.current!;
         if (!views()) return;
+        look();
         const { range } = next;
         fresh.clear();
         const turned = turn();
@@ -572,7 +645,7 @@ export function ConversationList(props: {
           anchor: next.anchor,
         };
         tell();
-        holdChild(view, hold);
+        holdChild(view, hold, follows);
         const now = offset(view);
         if (now !== undefined) {
           y = now;
@@ -622,16 +695,7 @@ export function ConversationList(props: {
         y = to;
         const by = y + shift - before;
         if (turned) back();
-        else if (!goal && !keeping) {
-          if (Math.abs(by) > 1) {
-            held = undefined;
-            brought = false;
-            line = undefined;
-          }
-          if (!line && close(to)) follow(true);
-          // Only the reader leaves the end. A keyboard does not.
-          else if (by < -1) follow(false);
-        }
+        else travel(by, nativeEvent.layoutMeasurement.height || height);
         check();
         latest.current.onMove();
       },
@@ -801,9 +865,8 @@ export function ConversationList(props: {
     };
   }
 
-  const { range, above, below, floor, hold } = live.draw(rows);
+  const { range, above, below, floor, hold, viewport } = live.draw(rows);
   useLayoutEffect(() => {
-    live.look();
     live.commit(hold);
   });
   useLayoutEffect(() => live.open(), [live]);
@@ -815,7 +878,17 @@ export function ConversationList(props: {
   }, [marked]);
 
   return (
-    <Animated.View style={[styles.list, { opacity: visible }]}>
+    // A keyboard in the floating project resizes the whole window. Keep the
+    // console's measured viewport until it is visible again. Even without a
+    // new message, following a shorter viewport would snap a reader who is
+    // near the end to the very last line.
+    <Animated.View
+      style={[
+        styles.list,
+        { opacity: visible },
+        behind && viewport > 0 && { minHeight: viewport, maxHeight: viewport },
+      ]}
+    >
       <ScrollView
         ref={list}
         testID="entries"
@@ -840,6 +913,9 @@ export function ConversationList(props: {
             <Slot
               key={row.key}
               row={row}
+              paired={pair(row, rows[at + 1]) || pair(rows[at - 1], row)}
+              paper={!!floating || window.width < docked.left}
+              day={dayAt(rows, at, props.previousAt)}
               divided={at > 0 && spacing(rows[at - 1], row).divided}
               after={after}
               marked={marked?.key === row.key ? marked.seq : undefined}
@@ -856,7 +932,33 @@ export function ConversationList(props: {
   );
 }
 
+/** An activity card between two messages does not start another day. */
+function dayAt(rows: RowModel[], at: number, previousAt?: number) {
+  const here = rows[at];
+  if (here.kind !== "message" || !here.entry.at) return "";
+  for (let i = at - 1; i >= 0; i--) {
+    const earlier = rows[i];
+    if (earlier.kind === "message" && earlier.entry.at)
+      return dayLabel(here.entry.at, earlier.entry.at);
+  }
+  return dayLabel(here.entry.at, previousAt);
+}
+
+// Two independent targets share a surface only when both parts of a
+// folded turn are on the page. A page can start or end with either part.
+function pair(a?: RowModel, b?: RowModel) {
+  return (
+    a?.kind === "message" &&
+    a.folded &&
+    b?.kind === "folded" &&
+    a.turn?.key === b.turn.key
+  );
+}
+
 const Slot = memo(function Slot(props: {
+  paired: boolean;
+  paper: boolean;
+  day: string;
   row: RowModel;
   divided: boolean;
   after: number;
@@ -880,13 +982,27 @@ const Slot = memo(function Slot(props: {
         <Highlight key={marked} still={props.still} bottom={after} />
       )}
       <Appear still={known}>
-        <ConversationRow row={row} divided={props.divided} />
+        {!!props.day && (
+          <View style={styles.day}>
+            <View style={styles.hair} />
+            <Text kind="small" tone="mid">
+              {props.day}
+            </Text>
+            <View style={styles.hair} />
+          </View>
+        )}
+        <ConversationRow
+          row={row}
+          paired={props.paired}
+          paper={props.paper}
+          divided={props.divided && !props.day}
+        />
       </Appear>
     </View>
   );
 });
 
-/** Fades out behind the entry that was opened. */
+/** A slim locator beside the opened entry. Leave the text selectable. */
 function Highlight(props: { still: boolean; bottom: number }) {
   const styles = useStyles();
   const opacity = useRef(new Animated.Value(1)).current;
@@ -903,18 +1019,21 @@ function Highlight(props: { still: boolean; bottom: number }) {
     <Animated.View
       testID="highlight"
       pointerEvents="none"
-      style={[
-        StyleSheet.absoluteFill,
-        styles.highlight,
-        props.still && styles.bar,
-        { opacity, bottom: props.bottom },
-      ]}
+      style={[styles.highlight, { opacity, bottom: props.bottom }]}
     />
   );
 }
 
 const useStyles = themed((c) => ({
   list: { flex: 1 },
+  day: {
+    minHeight: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 10,
+  },
+  hair: { height: 1, backgroundColor: c.line, flex: 1 },
   content: {
     flexGrow: 1,
     width: "100%",
@@ -926,9 +1045,11 @@ const useStyles = themed((c) => ({
   row: { width: "100%" },
   tail: { height: TAIL },
   highlight: {
-    marginHorizontal: -8,
-    borderRadius: 8,
-    backgroundColor: c.active,
+    position: "absolute",
+    top: 0,
+    left: -9,
+    width: 3,
+    borderRadius: 2,
+    backgroundColor: c.live,
   },
-  bar: { borderLeftWidth: 2, borderLeftColor: c.accent },
 }));

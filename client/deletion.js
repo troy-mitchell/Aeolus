@@ -1,6 +1,7 @@
 // The confirmation before a conversation is deleted: what goes, what stays
 // and what became of the request. The daemon decides both lists. The terminal
 // lists the same facts in the same order in tui/src/view/delete.rs.
+import { identity } from "./appearance.js";
 import { resting } from "./archive.js";
 import { agentName } from "./model.js";
 import { number, tr } from "./text.js";
@@ -22,6 +23,7 @@ import { number, tr } from "./text.js";
  * @typedef {{ key: "gone" | "kept", label: string, rows: Fact[] }} Group
  *
  * @typedef {object} View
+ * @property {import("./appearance.js").Identity} [mark]
  * @property {string} title
  * @property {string} directory
  * @property {string} [alert] Why it cannot go on, or what just happened.
@@ -260,6 +262,7 @@ export function deletion(id) {
       const ready = step === "ready" && !preview?.blocked;
       const offer = ready || step === "sending";
       return {
+        mark: subject && identity(subject),
         title: preview?.title ?? subject?.title ?? "",
         directory: preview?.cwd ?? subject?.cwd ?? "",
         alert: alert(online),

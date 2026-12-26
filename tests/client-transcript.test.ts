@@ -4,11 +4,29 @@ import { readFileSync } from "node:fs";
 // @ts-expect-error Shared modules run directly without a compilation step.
 import * as web from "../client/transcript.js";
 // @ts-expect-error Shared modules run directly without a compilation step.
-import { date, language, translations } from "../client/text.js";
+import * as clock from "../client/text.js";
+const { date, language, translations, divider, stamp } = clock;
 
 translations(JSON.parse(readFileSync("ui/zh-CN.json", "utf8")));
 after(() => language("en"));
 
+test("short local times and dividers follow local calendar dates and the interface language", (t) => {
+  t.after(() => language("en"));
+  const today = +new Date(2026, 0, 1, 0, 4);
+  const last = +new Date(2025, 11, 31, 23, 58);
+  assert.equal(stamp(today), "00:04");
+  assert.equal(stamp(undefined), "");
+  assert.equal(stamp(NaN), "");
+  assert.equal(divider(today, undefined, today), "Today");
+  assert.equal(divider(today, today - 1, today), "");
+  assert.equal(divider(today, last, today), "Today");
+  assert.equal(divider(last, undefined, today), "Yesterday");
+  assert.match(divider(+new Date(2025, 10, 20), undefined, today), /2025/);
+  assert.equal(divider(undefined, last, today), "");
+  language("zh-CN");
+  assert.equal(divider(today, last, today), "今天");
+  assert.equal(divider(last, undefined, today), "昨天");
+});
 function snapshot(change: object = {}): any {
   return {
     mainstage: true,
@@ -334,16 +352,25 @@ test("a folded turn shows a short excerpt and hides what must be read first", ()
 
 test("a turn names its project once, at the request", () => {
   const state = folded();
+  const chosen = { icon: "plane", color: "mint" };
+  state.subjects[0].appearance = chosen;
   const talk = web.transcript();
+  const [short] = talk.view(state, "main").rows;
+  assert.deepEqual(short.source.mark, chosen);
   talk.toggle("entry:ask");
   const [ask, reply] = talk.view(state, "main").rows;
   assert.deepEqual(ask.source, {
     label: "atlas · Parser",
+    title: "Parser",
+    mark: chosen,
     open: { id: "p", entry: "ask" },
   });
   assert.equal(reply.source, undefined);
   state.subjects = [];
-  assert.equal(talk.view(state, "main").rows[0].source.label, "Subject");
+  const lost = talk.view(state, "main").rows[0].source;
+  assert.equal(lost.label, "Subject");
+  assert.equal(lost.title, "Subject");
+  assert.equal(lost.mark, undefined);
   // A request that names none leaves the link to the first row with one.
   state.exchanges = [{ id: "x", text: "Both", status: "done" }];
   state.entries.push({ ...state.entries[1], id: "second" });
@@ -396,6 +423,26 @@ test("paging never splits a turn or drops a row the reader still sees", () => {
   assert.equal(page[0].turn.key, "entry:e60");
 });
 
+test("a partial page checks the preceding message before drawing a date", () => {
+  const at = +new Date(2026, 5, 1, 2, 15);
+  const entries = Array.from({ length: 42 }, (_, i) => ({
+    id: "e" + i,
+    subject: "p",
+    role: "You",
+    text: "Row " + i,
+    at: at + i,
+  }));
+  const talk = web.transcript();
+  const state = snapshot({ entries });
+  const visible = talk.view(state, "p");
+  assert.equal(visible.rows[0].key, "e6");
+  assert.equal(visible.previousAt, at + 5);
+  assert.equal(divider(visible.rows[0].entry.at, visible.previousAt), "");
+  entries[5].at = at - 86400000;
+  assert(divider(visible.rows[0].entry.at, talk.view(state, "p").previousAt));
+  talk.earlier();
+  assert.equal(talk.view(state, "p").previousAt, undefined);
+});
 test("opening an entry pages back to it and unfolds its turn once", () => {
   const entries = Array.from({ length: 80 }, (_, i) => ({
     id: "e" + i,

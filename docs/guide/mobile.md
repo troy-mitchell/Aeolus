@@ -65,6 +65,9 @@ as the daemon uses it.
 | **Port** | The port of the listener. The default is 8769. Port 80 does not work. |
 | **Access token** | The contents of `web.token` |
 
+On a narrow screen the port can move below the address. The eye button
+reveals the token for checking. Hide it before sharing your screen.
+
 Select **Connect**. The app saves the connection after the daemon has
 accepted the token. It keeps the token in the Android Keystore and opens the
 console directly the next time.
@@ -90,12 +93,17 @@ new token on your other devices.
 
 ## Find your way
 
-The button on the left of the header opens your projects, the one on the
-right the current work, with a dot while something runs. A swipe from either
-side does the same. The same button, a tap beside the panel or a swipe back
-closes it. A tablet or a phone on its side can show the panels permanently.
-The left button also shows how many decisions and unread replies wait for you.
-The number is amber while a decision is among them and gray for replies alone.
+The bottom bar opens **Projects**, **Console** and **Activity**. The dot on
+Activity means work is running. Tap the selected panel tab again or swipe
+back to close it. The round button beside the bar offers **New** in
+Projects and **History** in Activity. In a conversation it opens the
+composer. While writing, both panels are available from the header.
+A swipe from either edge opens that panel too. A tablet or a phone on its
+side can show the panels permanently.
+The **Projects** or **Back** button shows the number of decisions and
+unread replies. The number is amber while a decision is among them and
+gray for replies alone. On a short screen, **Usage**, **Settings** and
+the theme switch share one row.
 
 A project that you select on the console opens above it. A strip of the console
 stays visible at the top. You read and write there as in the full view. Tap the
@@ -104,17 +112,21 @@ phone to return. The console is where you left it. **Open fully**, the arrow in
 the heading, gives the project the whole screen at the same line and with your
 draft.
 
-A project in the full view, the inbox and the settings have an arrow in place
-of the left button. It leads back to where you were, and so does the back
-action of the phone. Swipe from the left edge to open your projects there. The
-back action closes what is open first and passes the places you came from. On
-the console it leaves the app. A page to which you return continues where you
+In a full project the back arrow replaces the left button. In the inbox and
+settings it floats below the page on a phone. Both the arrow and the
+phone's back action return you to where you were. Swipe from the left edge
+to open your projects there. Back closes the topmost sheet or panel first.
+On the console it leaves the app. A page to which you return continues where you
 left it, and so does [a conversation](#read-and-write-in-a-conversation).
 
 **Settings** also holds the appearance and the language. The app follows the
 phone's light or dark mode and the daemon's language until you choose.
 
 ## Use the console
+
+On an empty console, start with **New project**, look for previous work
+with **Search** or tap **Write**. A disabled console shows its setup
+instructions instead.
 
 The console shows the same messages as the terminal and the browser. A
 message from another client appears by itself. Your own stands there as soon as
@@ -128,6 +140,9 @@ and the text do not glide, but both stay up to date.
 
 The app closes its connection in the background and reads the current state
 when you return. It sends no notifications.
+If the connection drops while the app is open, it tries again automatically.
+Tap **Reconnect** to check sooner. This reads the current state without
+sending your draft or repeating a previous command.
 
 ## Read and write in a conversation
 
@@ -142,9 +157,10 @@ place while the work continues below. The number on the round button counts the
 new messages there. Tap it once for the first of them and again for the end.
 **Earlier messages** at the top loads more.
 
-On the console, the turns of your projects are folded to two lines: the
-request, and the result or the current state. Tap the request or the arrow to
-unfold or fold the turn. Tap the result to read the whole reply in its project.
+On the console, a project card shows your request above its result or
+current state. Tap the project icon or the request to expand the turn.
+Tap the arrow to fold it again. Tap the result to open the full reply in
+its project.
 **Fold all** and **Unfold all** in **Actions** change every turn and keep your
 place. The name beside the request opens the same message in its project.
 
@@ -165,10 +181,16 @@ A reply that you open from
 the inbox counts right away. A failure counts only that way, or when you
 select **Mark read**.
 
-Touch and hold a text to select a part of it. The button beside a message
+Your messages appear on the right. Replies stay in a card with the
+author, project link and any actions. Times use the phone's local clock.
+A new day has a divider. Touch and hold text to select a part of it. The button beside a message
 or in a code block copies all of it. Links open in your browser.
 
 ### Send a message
+
+Tap **Write** and type. The down arrow folds the composer. **Draft**
+brings the text back without sending it. In a project, tap the recipient
+below the message field to resume writing at the same cursor position.
 
 Each conversation keeps its own draft on the phone, even if the app ends or
 you sign out. Enter starts a new line. The button beside the text sends it, and
@@ -219,21 +241,23 @@ The panel on the left holds every conversation.
 
 | Group | What it lists |
 | --- | --- |
-| **Inbox** | Questions, marked with a question mark, and unread replies, marked with a dot. Select the heading for the [whole list](#work-through-the-inbox). |
+| **Inbox** | Tap **Needs you** or **Unread** to expand that group. Select the heading for the [whole list](#work-through-the-inbox). |
 | **Running** | Work in progress |
 | **Waiting** | Queued or blocked work. The group appears only when there is some. |
 | **Idle** | Everything else, the latest first |
 | **Archived** | [Archived conversations](#archive-a-conversation). Press the heading to show or hide them. The group appears only when there are some. |
 
-Select a question to answer it, and any other row to open its conversation.
+Select a project by name to open its conversation. Select the question
+mark beside it to answer a question, or the blue dot to go to a reply.
+These shortcuts keep the project in its group while a notice is pending.
 A minus sign means that [delegation is off](delegation.md#turn-delegation-off-for-one-conversation).
 A half-filled circle means that executor jobs still have to finish.
 
-The two buttons at the top start a search and a new project. The search
-begins with the projects you used last. Type to look for the title and
-directory of a project and for the text of a message. It marks what it found
-and opens the project or the message you select. Archived conversations come
-last. Only their title and directory are searched.
+Use **New** in the bottom bar to start a project. **Search** begins with
+your recent projects. Type to search titles, directories and messages.
+Choose **Projects** or **Messages** to narrow the results. The highlight
+marks the match. Clear the field to return to recent projects. Archived
+conversations come last. Only their title and directory are searched.
 
 **New project** asks for a directory on the computer, not on the phone, and
 for a first message. Below the field you can select a directory that already
@@ -277,9 +301,19 @@ panels on the left and right show all of it.
 ### Settings of a conversation
 
 Tap the name of the project in the header. It shows the directory, the
-architect and the model. **Delegation** decides whether its architect may
+architect and the model. **Reasoning** shows the level selected for that
+architect in this conversation or its configured default when available.
+**Delegation** decides whether its architect may
 hand work to executors. The switch changes after the daemon has saved it and
 is disabled while the app is offline.
+
+Open **Conversation icon** to preview an icon and a color beside the
+conversation title. Go back to discard the preview. Tap **Save appearance**
+to keep the choice on this daemon for both the app and the
+browser. Select **Automatic** separately for either field to undo a choice.
+The suggested icon comes from the title request. Older conversations keep
+a stable default without a model call. The same icon identifies the
+conversation in the archive, search results and deletion screen.
 
 The button with the three dots opens **Actions**. What concerns the open
 project stands first, below its name, directory and model. **Rotate session**
@@ -323,13 +357,18 @@ the result as far as they are known. The details follow the attempt while it
 runs. If another attempt replaces it, a note says so. Close the details and
 open the current card. **Open conversation** leads to the request that the
 attempt works on.
+**Run details** can show elapsed time, tools that finished (including
+failures) and reported output tokens. Missing numbers stay blank.
 
 **Activity history**, the clock at the top of the panel, lists the latest 20
-runs. **Earlier runs** at its end adds more. The same list is in the menu of
+runs grouped by local date. **Earlier runs** at its end adds more.
+Use **Search activity** to find a project, task or agent in all known runs
+of the current view, including runs outside the first page. The same list is in the menu of
 the header. Press a run to open its details. At their lower edge you can stop
 a task, review an interrupted one, or amend, redirect or stop a
 [delegated job](web.md#inspect-a-batch). The app names what it is about to
 stop and asks first. **Back** changes nothing.
+Before sending, check the project, job and task shown above **Instructions**.
 A message to a job stays on the phone until the daemon has accepted it,
 even if you close the sheet. If a job has changed in the meantime, the
 daemon refuses the message. Open the action again and send it once more.
@@ -337,19 +376,29 @@ daemon refuses the message. Open the action again and send it once more.
 The two bars in the header of the console show
 [what is left](web.md#see-what-is-left): the upper one for the architects, the
 lower one for the executor accounts, each with its average. A phone narrower
-than 360 points shows the bars without numbers.
+than 360 points shows the bars without numbers. You can still tap them
+for the figures. Writing moves the panel buttons to the top, so the
+title shrinks and the bars drop the numbers when space is tight.
 
 Press them, or **Usage** in the panel on the left, for the details: one row for
 each architect and account. Press a row for all its periods and budgets. The
 time in it reads this one again, and **Refresh all** reads everything. The app
 checks by itself while the console or the details are visible and the app is in
 front. If such a check fails, the last numbers stay.
+
+The ring in **Overview** names a single source and limit. A second window
+and a daily budget can appear below it. Select **Architects** or **Executors**
+to narrow the list when both are present. Tap **Compact list** to compare
+all sources without the ring. Tap **Show overview** to bring it back.
+Neither action refreshes usage.
 [Inspect architect quota](cli.md#inspect-architect-quota) explains the
 numbers. The bars and the entry are missing if the daemon reads no usage.
 
 ## Settings
 
-Open **Settings** at the bottom of the projects panel.
+Open **Settings** at the bottom of the projects panel. Use the floating
+arrow at the lower left or the system Back action to return. On a tablet
+the return control is in the header.
 
 **General** holds what belongs to this device and its connection.
 
@@ -360,7 +409,7 @@ Open **Settings** at the bottom of the projects panel.
   if only the address changes. **Cancel** stops a running check. If the check
   fails, the message says why and the saved connection stays in use.
 - **Sign out** asks first.
-- **Remembered devices** lists the browsers that
+- Open **Remembered devices** under **Connection** to list the browsers that
   [stay signed in](web.md#remember-a-browser). Select **Revoke** to end the
   access of one. **Not confirmed** means that the answer was lost. Select
   **Retry**. The app holds the token itself and is not in this list.
@@ -374,8 +423,11 @@ empty.
 
 **Environment** shows the local checks of the running daemon and the command
 that repairs a problem. A dot marks the tab when something needs attention.
-Run the command on the computer. An older daemon has no such tab.
+Run the command on the computer. **Refresh** requests a new check. If it
+fails, the last results keep their timestamp and show a warning. An older
+daemon has no such tab.
 
-**About** shows the version of the daemon, not of the app. It opens the
-matching source and the license. **Third-party licenses** has that of the
-icons.
+**About** shows the daemon version and links to the matching source.
+**Open source license** reads the license from that daemon. Scroll through
+the text and long-press to select it. **Third-party licenses**
+lists the icons and the bundled fonts.

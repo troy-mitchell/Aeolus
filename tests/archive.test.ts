@@ -438,6 +438,35 @@ test("a conversation that was hidden by hand has no reason and can return or go"
   assert.deepEqual(archived(d), []);
 });
 
+test("the archive retains only known appearance fields across a restore", async (t) => {
+  const d = deletionFixture(t);
+  const { db } = d.f;
+  const s = quiet(d, "Trace", 2, d.newProject("icons"));
+  db.put("subjects", {
+    ...s,
+    titleIcon: "chip",
+    appearance: { icon: "flask", color: "teal", future: secret },
+  });
+  assert.equal((await change(d, "archive", s.id)).status, 202);
+  const [tile] = archived(d);
+  assert.equal(tile.titleIcon, "chip");
+  assert.deepEqual(tile.appearance, { icon: "flask", color: "teal" });
+  assert(!JSON.stringify(tile).includes(secret));
+  assert.equal((await change(d, "restore", s.id)).status, 202);
+  assert.deepEqual(db.snapshot().subjects[0].appearance, tile.appearance);
+
+  db.put("subjects", {
+    ...db.subject(s.id),
+    titleIcon: secret,
+    appearance: { icon: secret, color: secret },
+  });
+  assert.equal((await change(d, "archive", s.id)).status, 202);
+  const [unknown] = archived(d);
+  assert(!("appearance" in unknown));
+  assert(!("titleIcon" in unknown));
+  assert(!JSON.stringify(unknown).includes(secret));
+});
+
 test("clients archive and restore once and an archived conversation can be deleted", async (t) => {
   const d = deletionFixture(t);
   const { f } = d;
@@ -641,6 +670,9 @@ test(
     const [kept, back] = ["Kept", "Back"].map((title) =>
       quiet(d, `${title} ${secret}`, 60, cwd),
     );
+    // The older writer knows neither the suggested mark nor the override.
+    const appearance = { icon: "radio", color: "grape" } as const;
+    d.f.db.put("subjects", { ...back, titleIcon: "flask", appearance });
     week(d, Date.now() - 8 * day);
     assert.equal(archived(d).length, 2);
     const dir = mkdtempSync("/tmp/aeolus-archive-old-");
@@ -697,6 +729,9 @@ test(
     assert.match(out.refused, /Restore it first/);
     assert.deepEqual(ids(out.after.subjects), [shown.id, back.id]);
     assert.deepEqual(ids(out.now.subjects), [shown.id, back.id]);
+    const restored = out.now.subjects[1];
+    assert.equal(restored.titleIcon, "flask");
+    assert.deepEqual(restored.appearance, appearance);
     assert.deepEqual(ids(out.now.archived), [kept.id]);
   },
 );

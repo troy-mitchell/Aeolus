@@ -11,12 +11,13 @@ import { themed } from "./theme";
 /** `hovered` is a mouse above it. The app never reports one. */
 export type PressState = { pressed: boolean; hovered: boolean };
 /** What a control shows at rest: nothing, a tint or a solid color. */
-export type Fill = "none" | "tint" | "solid";
+export type Fill = "none" | "tint" | "solid" | "selected";
 
 /** The answer of a control to a mouse, a finger and a key. */
 export function useFeedback(fill: Fill = "none") {
   const styles = useStyles();
   return ({ pressed, hovered }: PressState) => {
+    if (fill === "selected") return pressed && styles.faded;
     if (fill === "solid")
       return pressed ? styles.faded : hovered && styles.lighter;
     if (pressed || (hovered && fill === "tint")) return styles.pressed;

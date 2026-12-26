@@ -58,6 +58,7 @@ test(
     });
     // The names of public files, whether or not this checkout has a build.
     assert(files.includes("/lucide-license.txt"), String(files));
+    assert(files.includes("/instrument-license.txt"), String(files));
     for (const name of files)
       assert.equal((await fetch(origin + name)).status, 200, name);
     assert.equal((await fetch(origin + "/v1/environment")).status, 401);
@@ -154,7 +155,13 @@ test(
       receipt,
     );
     assert.ok(Number((await next)[0]) > initial.state.throughSeq);
-    const local = await f.until((s) => s.runs[0]?.status === "completed");
+    // The fixture's unavailable Fast endpoint settles the title after
+    // completion. That event advances the revision even when the title
+    // stays the same. Compare all encodings of one settled snapshot.
+    const local = await f.until(
+      (s) =>
+        s.runs[0]?.status === "completed" && s.subjects[0]?.naming === "failed",
+    );
     const full = (encoding: string) =>
       fetch(origin + "/v1/snapshot", {
         headers: { ...headers, "accept-encoding": encoding },

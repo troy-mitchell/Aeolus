@@ -361,9 +361,9 @@ export async function setup(
       await once(p, "exit");
     }
   };
-  const restart = async (whileStopped?: () => void) => {
+  const restart = async (whileStopped?: () => void | Promise<void>) => {
     await stop();
-    whileStopped?.();
+    await whileStopped?.();
     p = launch(dir + "/project");
     await until(() => true);
   };

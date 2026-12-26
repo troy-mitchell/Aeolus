@@ -1,6 +1,6 @@
 import { tr } from "../../../client/text.js";
 import { useActions } from "../session";
-import { Button } from "../ui";
+import { Icon, Row } from "../ui";
 
 /** Asks first, because the way back needs the token. */
 export function SignOut(props: {
@@ -20,11 +20,12 @@ export function SignOut(props: {
       void signOut();
   }
   return (
-    <Button
+    <Row
       id="sign-out"
-      kind="danger"
+      tone="red"
+      trailing={<Icon name="right" tone="muted" size={16} />}
       icon="logout"
-      label={tr("Sign out")}
+      title={tr("Sign out")}
       onPress={() => void leave()}
     />
   );

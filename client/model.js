@@ -64,6 +64,22 @@ export function agentName(name) {
 export function folder(cwd) {
   return cwd?.split("/").filter(Boolean).at(-1);
 }
+/**
+ * The selected level for this architect. A preference for a previous
+ * architect does not follow a handoff to a different one.
+ * @param {State} state
+ * @param {Subject} [subject]
+ */
+export function reasoningLevel(state, subject) {
+  if (!subject?.adapter) return;
+  if (subject.effortPreference?.adapter === subject.adapter)
+    return subject.effortPreference.level;
+  return state.profiles?.find((p) => p.adapter === subject.adapter)?.effort;
+}
+/** @param {number} [peers] */
+export function workspaceLabel(peers = 0) {
+  return peers > 0 ? tr("Other active sessions") + " " + peers : undefined;
+}
 /** @param {State} state @param {string} id */
 export function title(state, id) {
   return id === "main"
@@ -741,7 +757,6 @@ export function timeRows(run) {
 export function workspaceGroups(state) {
   const [needs, unread, running] = attention(state);
   const busy = new Set(running.map((r) => r.subject));
-  const pending = new Set(needs.map((i) => i.subject));
   const waiting = new Map();
   for (const r of state.runs) {
     if (
@@ -759,18 +774,15 @@ export function workspaceGroups(state) {
     waiting.set(r.subject, r);
   }
   const inbox = [...needs, ...unread];
-  const linked = new Set(inbox.map((i) => i.subject));
   const idle = state.subjects
-    .filter((s) => !busy.has(s.id) && !waiting.has(s.id) && !linked.has(s.id))
+    .filter((s) => !busy.has(s.id) && !waiting.has(s.id))
     .reverse();
   return {
     inbox,
     needs,
     unread,
     running: [...running].reverse(),
-    waiting: [...waiting.values()]
-      .filter((r) => !pending.has(r.subject))
-      .reverse(),
+    waiting: [...waiting.values()].reverse(),
     idle,
   };
 }

@@ -99,7 +99,7 @@ test("one row at most is current, and never outside the chat", () => {
   const at = (page: string, id: string) =>
     current(web.sidebar(state, page, id));
   assert.deepEqual(at("chat", "one"), ["subject-one"]);
-  assert.deepEqual(at("chat", "two"), ["notice-note-two"]);
+  assert.deepEqual(at("chat", "two"), ["subject-two"]);
   assert.deepEqual(at("chat", "three"), ["subject-three"]);
   assert.deepEqual(at("chat", "main"), []);
   assert.deepEqual(at("inbox", "one"), []);
@@ -119,6 +119,66 @@ test("one row at most is current, and never outside the chat", () => {
   );
 });
 
+test("a project keeps its place and a separate shortcut as its inbox changes", () => {
+  const request = notice("one", { needs: true, questionId: "Q", id: "first" });
+  const state = snapshot({
+    inbox: [
+      notice("one"),
+      request,
+      notice("two"),
+      notice("gone", { muted: true }),
+    ],
+    runs: [run("one", { status: "waiting" })],
+  });
+  const [inbox, , waiting, idle] = web.sidebar(state, "chat", "one");
+  assert.deepEqual(
+    inbox.counts.map((c: any) => [c.key, c.count]),
+    [
+      ["needs", "1"],
+      ["unread", "2"],
+    ],
+  );
+  assert.deepEqual(waiting.rows[0].open, { id: "one" });
+  assert.equal(waiting.rows[0].shortcut.question, request);
+  assert.deepEqual(
+    idle.rows.map((r: any) => [r.open.id, r.shortcut?.key]),
+    [
+      ["three", undefined],
+      ["two", "notice-note-two"],
+    ],
+  );
+  state.inbox = [notice("one")];
+  const [newInbox, , same] = web.sidebar(state, "chat", "one");
+  assert.equal(same.rows[0].key, waiting.rows[0].key);
+  assert.equal(same.rows[0].shortcut.key, "notice-note-one");
+  assert.equal(newInbox.counts[0].count, "0");
+});
+
+test("console decisions, further replies and removed projects have a direct inbox target", () => {
+  const state = snapshot({
+    inbox: [
+      notice("one"),
+      notice("gone"),
+      notice("main", { needs: true }),
+      notice("one", { id: "second" }),
+    ],
+  });
+  const groups = web.sidebar(state, "chat", "main");
+  const ids = (expanded?: string) =>
+    web.withInbox(groups, expanded)[0].data.map((row: any) => row.key);
+  assert.deepEqual(ids(), [
+    "notice-note-main",
+    "notice-note-gone",
+    "notice-second",
+  ]);
+  assert.deepEqual(ids("unread"), [
+    "notice-note-main",
+    "peek-notice-note-one",
+    "notice-note-gone",
+    "notice-second",
+  ]);
+  assert.deepEqual(ids("needs"), ids());
+});
 test("projects with the same title show their folder", () => {
   const state = snapshot();
   state.subjects[2].title = "Project one";
@@ -290,11 +350,17 @@ test("the header and the menu describe the open conversation", () => {
   assert.deepEqual(web.header(state, "chat", "two"), {
     title: "Project two",
     crumb: "two",
+    peers: undefined,
     hint: "/work/two",
     configurable: true,
     working: false,
     turn: undefined,
   });
+  state.subjects[1].workspacePeers = 2;
+  assert.equal(
+    web.header(state, "chat", "two").peers,
+    "Other active sessions 2",
+  );
   // The mark on the activity button. The console shows the work of all.
   const busy = snapshot({ runs: [run("one")] });
   const working = (page: string, id: string) =>
@@ -319,6 +385,7 @@ test("the header and the menu describe the open conversation", () => {
     assert.deepEqual(web.header(state, page, id), {
       title,
       crumb: undefined,
+      peers: undefined,
       hint: title,
       configurable: false,
       working: false,
@@ -341,7 +408,10 @@ test("the header and the menu describe the open conversation", () => {
     ["configure", "rotate", "history"],
     without("history"),
   ]);
-  const { title, detail, hint } = web.menu(state, "chat", "two")[0];
+  state.subjects[1].appearance = { icon: "chip", color: "grape" };
+  const { title, detail, hint, mark } = web.menu(state, "chat", "two")[0];
+  assert.deepEqual(mark, state.subjects[1].appearance);
+  assert.equal(web.menu(state, "chat", "main")[0].mark, undefined);
   assert.deepEqual(
     [title, detail, hint],
     ["Project two", "two · Claude", "/work/two · Claude"],
@@ -387,6 +457,25 @@ test("the header and the menu describe the open conversation", () => {
   );
 });
 
+test("conversation settings follow the level chosen for their current architect", () => {
+  const state = snapshot({
+    profiles: [
+      { adapter: "claude", effort: "medium" },
+      { adapter: "codex", effort: "low" },
+    ],
+  });
+  const level = () =>
+    web.facts(state, "one").rows.find((r: any) => r.key === "reasoning")?.text;
+  assert.equal(level(), "medium");
+  const [one] = state.subjects;
+  one.effortPreference = { adapter: "claude", level: "high" };
+  assert.equal(level(), "high");
+  one.adapter = "codex";
+  assert.equal(level(), "low");
+  state.profiles = [];
+  assert.equal(level(), undefined);
+});
+
 test("history holds the open conversation or everything, the latest first", () => {
   const state = snapshot({
     runs: [
@@ -410,6 +499,42 @@ test("history holds the open conversation or everything, the latest first", () =
   );
 });
 
+test("history filters before paging and groups the matches by local date", () => {
+  const at = new Date(2026, 3, 2, 8, 5).getTime();
+  const prior = new Date(2026, 3, 1, 17, 0).getTime();
+  const state = snapshot({
+    runs: [
+      run("one", { id: "yesterday", text: "Check calendar", ended: prior }),
+      run("missing", { id: "old", started: NaN }),
+      run("main", { id: "undated" }),
+      run("two", { id: "early", started: at, executor: "atlas" }),
+      run("one", { id: "late", started: at + 60000, architect: "claude" }),
+    ],
+  });
+  const find = (q: string, limit = 20, id = "main") =>
+    web.history(state, "chat", id, limit, q, at);
+  const rows = find("");
+  assert.deepEqual(
+    rows.map((r: any) => [r.day, r.time]),
+    [
+      ["Today", "08:06"],
+      ["", "08:05"],
+      ["Date unknown", ""],
+      ["", ""],
+      ["Yesterday", "17:00"],
+    ],
+  );
+  assert.deepEqual(rows[0].mark, rows[4].mark);
+  assert.equal(rows[3].mark, undefined);
+  assert.equal(find(" CalENdar ", 1)[0].key, "yesterday");
+  assert.equal(find("PROJECT TWO")[0].day, "Today");
+  assert.equal(find("atlas")[0].key, "early");
+  assert.equal(find("Claude")[0].key, "late");
+  assert.equal(find("project one").length, 2);
+  assert.deepEqual(find("calendar", 20, "two"), []);
+  assert.deepEqual(find("no match"), []);
+});
+
 test("a card names its client, its clock and what the attempt does", () => {
   const now = 1000000;
   const card = (change: object, page = "chat", id = "one") =>
@@ -427,7 +552,9 @@ test("a card names its client, its clock and what the attempt does", () => {
   assert.deepEqual([plain.since, plain.elapsed], [1000, undefined]);
   assert(card({}, "chat", "main"));
   assert.equal(card({}, "chat", "two"), undefined);
-  assert.equal(card({}, "inbox"), undefined);
+  for (const page of ["inbox", "settings", "usage"]) {
+    assert.equal(card({}, page, "two").title, "Project one");
+  }
   assert.equal(card({ started: undefined }).since, undefined);
   // A corrected command has a clock of its own, which stops at its answer.
   const interruptTimeline = {

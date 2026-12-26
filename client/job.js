@@ -1,4 +1,4 @@
-import { jobAction } from "./model.js";
+import { agentName, jobAction, title } from "./model.js";
 import { add } from "./progress.js";
 import { flatten } from "./markdown.js";
 import { excerpt, number, tr } from "./text.js";
@@ -20,6 +20,12 @@ import { excerpt, number, tr } from "./text.js";
  * @property {string} goal
  * @property {string} state What the state of its run does not say
  * @property {Line[]} facts
+ */
+
+/**
+ * The recipient as it was when the message action was offered. One
+ * architect can have several jobs with the same executor.
+ * @typedef {{ detail: string, task: string, queued: boolean }} Recipient
  */
 
 /** @param {string} [reason] */
@@ -181,7 +187,20 @@ export function jobActions(state, run) {
     const name = run.member?.name ?? "";
     const ask =
       hint && limit
-        ? { input: { title: name, hint, limit } }
+        ? {
+            input: { title: name, hint, limit },
+            recipient: {
+              detail: [
+                title(state, run.subject),
+                agentName(run.executor),
+                run.category,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              task: run.text,
+              queued: run.status === "queued",
+            },
+          }
         : { danger: true, confirm: stopping(name, true, run.text) };
     return [{ key, label, ...ask, request: { path, body } }];
   });

@@ -26,7 +26,7 @@ the project's final result.
 - Bind console follow-ups to their original question even after other turns complete. Keep internal decision payloads out of inference.
 - Retain full reports in the ledger. Read a visible architect reply on demand against the pre-turn snapshot. Validate its conversation before and after inference. A report reader may return text only. Pass bounded conclusions, direct replies and relevant references to inference.
 - Scope console preferences and skill selection to one exchange. Validate the exact name and exchange ID. Exclude skill loading from the second call, summaries and titles.
-- Keep title generation independent of routing. Use bounded visible evidence and discard late suggestions after a manual change.
+- Keep title generation independent of routing. Use bounded visible evidence and discard late suggestions after a manual name change. Validate the optional icon in the same answer, accept legacy plain titles and never overwrite a user's appearance choice or backfill an icon.
 - Share in-flight compaction. Advance the settled prefix and late-event cursor only on a valid summary and matching version.
 - Report the phase of a turn through `live.ts` and pass `thinking()` to each
   model request of a turn. Live data stays in memory. Never write it to the

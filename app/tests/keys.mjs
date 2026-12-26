@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { shortcuts } from "../../client/keys.js";
+import { dark, light } from "../../client/theme.js";
 import {
   leave,
   reload,
@@ -910,12 +911,13 @@ const cases = {
       const list = item("entries").first();
       const at = ui.on;
       const { answered } = ui;
-      // Everything in the panel to press in a line of its own.
+      // Every project, count, notice and page. On a phone the Console
+      // button is in the dock but still starts the list of projects.
       const rows = () =>
         item("panel-left").evaluate((panel) =>
           [...panel.querySelectorAll("button")]
             .map((node) => node.dataset.testid)
-            .filter((id) => !/^(hide|search|new|theme)/.test(id)),
+            .filter((id) => !/^(hide|search|new|theme|left-)/.test(id)),
         );
       const tabs = () =>
         item("panel-left").evaluate((panel) =>
@@ -931,7 +933,16 @@ const cases = {
       await at("main-link");
       const all = await rows();
       const tabbed = await tabs();
-      assert.deepEqual(all.slice(0, 2), ["main-link", "group-inbox"]);
+      if (phone) {
+        assert.equal(all.at(-1), "main-link");
+        all.unshift(all.pop());
+      }
+      assert.deepEqual(all.slice(0, 4), [
+        "main-link",
+        "group-inbox",
+        "summary-needs",
+        "summary-unread",
+      ]);
       assert.deepEqual(all.slice(-2), ["usage-link", "settings-link"]);
       assert(all.includes("subject-notes") && all.includes("subject-other"));
       for (const [down, up] of [
@@ -1055,6 +1066,10 @@ const cases = {
         await shown(page);
         await page.evaluate(() => document.activeElement.blur());
         await item("new-project").focus();
+        for (const id of ["hide-projects", "search-projects"]) {
+          await page.keyboard.press("Tab");
+          await ui.on(id);
+        }
         await page.keyboard.press("Tab");
         await at("main-link");
         for (const key of "jk") assert.equal(await answered(key), false);
@@ -1078,11 +1093,14 @@ const cases = {
       const choose = async (from, id) => {
         await page.keyboard.press("e");
         await ui.on(from);
-        const below = await item(id).evaluate(
-          (row) =>
-            document.activeElement.getBoundingClientRect().top <
-            row.getBoundingClientRect().top,
-        );
+        const below =
+          from === "main-link" ||
+          (id !== "main-link" &&
+            (await item(id).evaluate(
+              (row) =>
+                document.activeElement.getBoundingClientRect().top <
+                row.getBoundingClientRect().top,
+            )));
         for (let i = 0; i < 40 && (await ui.focused()) !== id; i++)
           await page.keyboard.press(below ? "j" : "k");
         await ui.on(id);
@@ -1191,6 +1209,10 @@ const cases = {
         await item("draft").waitFor();
         await shown(page);
         await item("new-project").focus();
+        for (const id of ["hide-projects", "search-projects"]) {
+          await page.keyboard.press("Tab");
+          await ui.on(id);
+        }
         await page.keyboard.press("Tab");
         await page.keyboard.press("Tab");
         await ui.on("group-inbox");
@@ -1403,7 +1425,8 @@ const cases = {
         await page.keyboard.press("j");
       }
     };
-    // A task ends. Its row goes, and the inbox has one for the same project.
+    // A task ends. Its row moves to Idle and keeps the focus. The
+    // adjacent notice has a separate key and a separate action.
     const { subject } = run;
     await reach("subject-" + subject);
     await item("subject-" + subject)
@@ -1415,19 +1438,28 @@ const cases = {
     );
     const { id: ended } = inbox.find((i) => i.subject === subject);
     await item("notice-" + ended).waitFor();
-    await ui.gone("subject-" + subject);
+    await at("subject-" + subject);
+    await page.keyboard.press("j");
     await at("notice-" + ended);
     assert(await framed());
 
-    // An answer arrives and is read: another row of the same project.
+    // An answer arrives. The summary can show it in the inbox too.
     await reach("subject-notes");
     data.notice("reply-notes59", "notes", "notes59");
     await item("notice-reply-notes59").waitFor();
+    await at("subject-notes");
+    await page.keyboard.press("j");
     await at("notice-reply-notes59");
     assert(await framed());
-    assert.equal(await item("subject-notes").count(), 0);
+    await reach("summary-unread");
+    await page.keyboard.press("Enter");
+    await item("peek-notice-reply-notes59").waitFor();
+    await reach("peek-notice-reply-notes59");
+    assert(await framed());
+    await reach("notice-reply-notes59");
     await f.api("inbox/reply-notes59/read", {});
-    await item("subject-notes").waitFor();
+    await ui.gone("notice-reply-notes59");
+    await ui.gone("peek-notice-reply-notes59");
     await at("subject-notes");
 
     // The project goes: the next row, from which the keys go on.
@@ -1442,7 +1474,8 @@ const cases = {
     assert(await framed());
     await page.keyboard.press("k");
     await until(
-      async () => /^(subject|group|notice)-/.test(await ui.focused()),
+      async () =>
+        /^(subject|group|notice|peek|summary)-/.test(await ui.focused()),
       "a row of the list",
     );
     assert.notEqual(await ui.focused(), after);
@@ -1804,9 +1837,18 @@ const cases = {
     await page.keyboard.press("Escape");
     await ui.gone("key-search");
 
-    const off = async () => {
+    // Depending on the earlier reads the console may reopen on its
+    // first row, where k has no previous message. Exercise the same
+    // movement from the end on both sides of the switch.
+    const consoleEnd = async () => {
       await item("main-link").click();
       await ui.title("Console");
+      await shown(page);
+      await ui.wheel(1e5);
+      assert(Math.abs((await ui.place()).left) <= 1);
+    };
+    const off = async () => {
+      await consoleEnd();
       await tips(false);
       const before = [await ui.focused(), (await ui.place()).top];
       for (const key of "jkzinue?") await page.keyboard.press(key);
@@ -1839,12 +1881,9 @@ const cases = {
     await off();
     await settings();
     await item("keys").click();
-    await item("main-link").click();
-    await ui.title("Console");
-    await shown(page);
-    // The presses above can have left the console at its first message, above
-    // which there is nothing to mark.
-    await ui.wheel(1e5);
+    assert.equal(await item("keys").getAttribute("aria-checked"), "true");
+    await consoleEnd();
+    await tips(true);
     await page.keyboard.press("k");
     await until(ui.framed, "a marked message with the keys on again");
     await ui.end();
@@ -1940,13 +1979,13 @@ const cases = {
           ui.item(id).getAttribute("title"),
         ),
       );
-    /** Go to the last message, which is on its way, and return its row. */
-    const pending = async (ui) => {
+    /** Reach the message on its way and return its row. */
+    const pending = async (ui, step = "j") => {
       await ui.page.keyboard.press("Escape");
       await ui.wheel(1e5);
       const own = async () => (await ui.focused())?.startsWith("pending:");
       for (let i = 0; i < 20 && !(await own()); i++) {
-        await ui.page.keyboard.press("j");
+        await ui.page.keyboard.press(step);
         await ui.still();
       }
       assert(await own(), "on " + (await ui.focused()));
@@ -2012,7 +2051,10 @@ const cases = {
     const entry = await ui.focused();
     const mark = page.locator("[data-stop]");
     assert.equal(await mark.count(), 1);
-    assert.match(await mark.innerText(), /^Look at the tests/);
+    assert.match(
+      await mark.innerText(),
+      /^You\n\d{2}:\d{2}\nLook at the tests(?:\n|$)/,
+    );
     // Also if the user writes the next one by then.
     passed = Promise.withResolvers();
     await page.keyboard.press("i");
@@ -2029,7 +2071,10 @@ const cases = {
     );
     await ui.on("draft");
     await page.keyboard.press("Escape");
-    assert.match(await mark.innerText(), /^Look at the notes/);
+    assert.match(
+      await mark.innerText(),
+      /^You\n\d{2}:\d{2}\nLook at the notes(?:\n|$)/,
+    );
     await until(ui.framed, "the focus on the message");
     assert.notEqual(await ui.focused(), entry);
 
@@ -2081,7 +2126,9 @@ const cases = {
     await waits.on("draft");
     // The tab key leads from the message to its button, which gives the text
     // and the focus back to the field.
-    await pending(waits);
+    // A direct input belongs before the work card and the earlier queued
+    // follow-ups, which can fill the viewport. Walk back from the end.
+    await pending(waits, "k");
     for (let i = 0; i < 4 && (await waits.focused()) !== "action-edit"; i++)
       await waits.page.keyboard.press("Tab");
     await waits.on("action-edit");
@@ -2123,6 +2170,17 @@ const cases = {
           await ui.still();
         }
         await ui.at("ask-notes58");
+        const frame = await page.evaluate(
+          () =>
+            getComputedStyle(document.activeElement.lastElementChild, "::after")
+              .borderLeftColor,
+        );
+        const green = (theme === "dark" ? dark : light).green;
+        const rgb = green
+          .slice(1)
+          .match(/../g)
+          .map((part) => parseInt(part, 16));
+        assert.equal(frame, "rgb(" + rgb.join(", ") + ")");
         await ui.shot("console");
         await ui.full("notes", "Field notes");
         await ui.wheel(1e5);
@@ -2143,6 +2201,27 @@ const cases = {
         await ui.rest(400);
         await ui.shot("sheet");
         assert.equal(await sideways(), 0);
+        // A long chord stays intact and the labels have room to wrap.
+        const keys = await page
+          .locator("[data-testid^=key-]")
+          .evaluateAll((rows) =>
+            rows.map((row) => {
+              const text = row.firstElementChild.getBoundingClientRect();
+              const cap = row.lastElementChild;
+              const box = cap.getBoundingClientRect();
+              return [
+                text.right,
+                box.left,
+                box.right,
+                cap.scrollWidth <= cap.clientWidth + 1,
+              ];
+            }),
+          );
+        assert(keys.length > 0);
+        for (const [end, start, right, fits] of keys) {
+          assert(end < start && right <= width && fits);
+          assert(Math.abs(right - keys[0][2]) <= 1, "aligned key caps");
+        }
         await page.keyboard.press("Escape");
         await ui.gone("key-next");
         await page.keyboard.press("e");
@@ -2155,6 +2234,11 @@ const cases = {
         await item("settings-link").click();
         await item("keys").waitFor();
         await item("keys").scrollIntoViewIfNeeded();
+        const link = await item("shortcuts").boundingBox();
+        assert(
+          link.height >= 44 &&
+            link.width >= (await item("keys").boundingBox()).width,
+        );
         await ui.rest(400);
         await ui.shot("settings");
         await ui.end();

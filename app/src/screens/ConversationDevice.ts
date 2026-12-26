@@ -13,16 +13,16 @@ import {
 import { tr } from "../../../client/text.js";
 import type { Cursor } from "./ConversationVisits";
 
-/** How far a list is scrolled, if that is known without waiting for an event. */
-export const offset = (_list: ScrollViewInstance): number | undefined =>
-  undefined;
-
 /**
  * Hold the child at `index` in place while the content of a scroll view
  * changes. React Native does it in the same frame as the change, through
  * maintainVisibleContentPosition.
  */
-export const holdChild = (_list: ScrollViewInstance, _index: number) => {};
+export const holdChild = (
+  _list: ScrollViewInstance,
+  _index: number,
+  _follows: boolean,
+) => {};
 /**
  * Hold it also when a row changes by itself, as in a browser when a font
  * arrives after the text. Here a text has its height at once. `changed` has to
@@ -135,7 +135,7 @@ export const useRoom = (_floating?: boolean) => ({ above: 16, below: 10 });
 /** The composer's border while something in it has the focus. */
 export const useFrame = (): ViewStyle | undefined => undefined;
 /**
- * Whether a mouse or the focus is on a row, which then shows its time.
+ * Whether a mouse or the focus is on a row, which then shows its copy action.
  * Undefined where nothing can rest on it. Spread `events` on the row.
  */
 export const useNear = (): { near?: boolean; events: ViewProps } => near;

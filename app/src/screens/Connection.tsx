@@ -1,9 +1,7 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Keyboard,
-  Platform,
-  Pressable,
   View,
   type TextInputInstance,
 } from "react-native";
@@ -14,18 +12,19 @@ import { useActions, useSession, type Problem } from "../session";
 import {
   Appear,
   Button,
-  Card,
   Dot,
-  Fact,
   Field,
-  IconButton,
-  radius,
-  Section,
+  Group,
+  Row,
+  Rows,
+  Icon,
   Text,
   themed,
-  touch,
   useBack,
 } from "../ui";
+import { TokenField } from "./TokenField";
+import { TokenHint } from "./Welcome";
+import { Devices } from "./Devices";
 import { SignOut } from "./SignOut";
 
 // The daemon refuses its own address only if it was entered differently.
@@ -53,6 +52,7 @@ export function ConnectionForm(props: {
   onCancel?: () => void;
 }) {
   const saved = useSession((s) => s.connection);
+  const styles = useStyles();
   const { connect, cancel } = useActions();
   const [host, setHost] = useState(saved?.host ?? "");
   const [port, setPort] = useState(String(saved?.port ?? 8769));
@@ -113,37 +113,45 @@ export function ConnectionForm(props: {
   const place = problem && places[problem];
   return (
     <View style={{ gap: 14 }}>
-      <Field
-        {...plain}
-        id="host"
-        label={tr("Address")}
-        placeholder="100.64.0.1"
-        keyboardType="numbers-and-punctuation"
-        editable={!checking}
-        value={host}
-        onChangeText={edit(setHost)}
-        // A port may still grow while it is typed. Fast typing and a paste
-        // look the same, so both wait until the field is left.
-        onBlur={() => split(host)}
-        returnKeyType="next"
-        submitBehavior="submit"
-        onSubmitEditing={() => portInput.current?.focus()}
-        error={place === "host" ? text : undefined}
-      />
-      <Field
-        {...plain}
-        id="port"
-        ref={portInput}
-        label={tr("Port")}
-        keyboardType="number-pad"
-        editable={!checking}
-        value={port}
-        onChangeText={edit(setPort)}
-        returnKeyType="next"
-        submitBehavior="submit"
-        onSubmitEditing={() => tokenInput.current?.focus()}
-        error={place === "port" ? text : undefined}
-      />
+      <View style={styles.address}>
+        <View style={styles.host}>
+          <Field
+            {...plain}
+            icon="globe"
+            id="host"
+            label={tr("Address")}
+            placeholder="100.64.0.1"
+            keyboardType="numbers-and-punctuation"
+            editable={!checking}
+            value={host}
+            onChangeText={edit(setHost)}
+            // A port may still grow while it is typed. Fast typing and a paste
+            // look the same, so both wait until the field is left.
+            onBlur={() => split(host)}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => portInput.current?.focus()}
+            error={place === "host" ? text : undefined}
+          />
+        </View>
+        <View style={styles.port}>
+          <Field
+            {...plain}
+            id="port"
+            large
+            ref={portInput}
+            label={tr("Port")}
+            keyboardType="number-pad"
+            editable={!checking}
+            value={port}
+            onChangeText={edit(setPort)}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => tokenInput.current?.focus()}
+            error={place === "port" ? text : undefined}
+          />
+        </View>
+      </View>
       <TokenField
         input={tokenInput}
         editable={!checking}
@@ -160,12 +168,14 @@ export function ConnectionForm(props: {
       {!!problem && !!props.kept && <Text kind="small">{props.kept}</Text>}
       <Button
         id="connect"
+        large
         kind="primary"
         wide
         label={checking ? tr("Connecting…") : tr("Connect")}
         busy={checking}
         onPress={() => void submit()}
       />
+      <TokenHint />
       {(checking || props.onCancel) && (
         <Button
           id="cancel"
@@ -180,78 +190,6 @@ export function ConnectionForm(props: {
   );
 }
 
-function TokenField(props: {
-  input: RefObject<TextInputInstance | null>;
-  value: string;
-  editable: boolean;
-  onChangeText: (text: string) => void;
-  onSubmit: () => void;
-  error?: string;
-}) {
-  const styles = useStyles();
-  const [shown, setShown] = useState(false);
-  const [focused, setFocused] = useState(false);
-  return (
-    <View style={styles.field}>
-      <Text kind="label">{tr("Access token")}</Text>
-      <View
-        style={[
-          styles.box,
-          focused && styles.focused,
-          !!props.error && styles.wrong,
-          !props.editable && styles.disabled,
-        ]}
-      >
-        <Pressable
-          accessible={false}
-          tabIndex={-1}
-          style={styles.input}
-          onPress={() => props.input.current?.focus()}
-        >
-          <Field
-            {...plain}
-            bare
-            id="token"
-            label={tr("Access token")}
-            ref={props.input}
-            secureTextEntry={!shown}
-            // Keeps Android keyboards from learning the visible token.
-            keyboardType={
-              shown && Platform.OS === "android"
-                ? "visible-password"
-                : "default"
-            }
-            importantForAutofill="no"
-            textContentType="none"
-            editable={props.editable}
-            value={props.value}
-            onChangeText={props.onChangeText}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            returnKeyType="go"
-            onSubmitEditing={props.onSubmit}
-          />
-        </Pressable>
-        <IconButton
-          id="show-token"
-          small
-          icon={shown ? "hide" : "show"}
-          label={shown ? tr("Hide token") : tr("Show token")}
-          onPress={() => setShown(!shown)}
-        />
-      </View>
-      {!!props.error && (
-        <Text kind="small" tone="red" accessibilityRole="alert">
-          {props.error}
-        </Text>
-      )}
-      <Text kind="small">
-        {tr("Read web.token in the daemon state directory.")}
-      </Text>
-    </View>
-  );
-}
-
 /** Settings → Connection */
 export function Connection() {
   const styles = useStyles();
@@ -260,72 +198,53 @@ export function Connection() {
   const [editing, setEditing] = useState(false);
   useBack(editing, () => setEditing(false));
   return (
-    <Section title={tr("Connection")}>
-      <View>
-        <Fact label={tr("Address")}>
-          {saved ? saved.host + ":" + saved.port : "—"}
-        </Fact>
-        <Fact label={tr("State")}>
-          <Dot tone={online ? "green" : "red"} />
-          <Text kind="small" testID="connection-state">
-            {online ? tr("Connected") : tr("Offline")}
-          </Text>
-        </Fact>
-      </View>
+    <Group title={tr("Connection")}>
+      <Rows>
+        <Devices />
+        <Row
+          id={editing ? undefined : "edit-connection"}
+          title={tr("Edit connection")}
+          icon="cable"
+          onPress={editing ? undefined : () => setEditing(true)}
+          detail={saved ? saved.host + ":" + saved.port : "—"}
+          trailing={
+            <View style={styles.state}>
+              <Dot tone={online ? "green" : "red"} />
+              <Text kind="small" testID="connection-state">
+                {online ? tr("Connected") : tr("Offline")}
+              </Text>
+              {!editing && <Icon name="right" tone="muted" size={16} />}
+            </View>
+          }
+        />
+      </Rows>
       {editing ? (
         <Appear style={styles.edit}>
-          <Card>
-            <Text kind="heading" style={styles.heading}>
-              {tr("Edit connection")}
-            </Text>
-            <ConnectionForm
-              kept={tr("The saved connection stays in use.")}
-              onCancel={() => setEditing(false)}
-            />
-          </Card>
+          <ConnectionForm
+            kept={tr("The saved connection stays in use.")}
+            onCancel={() => setEditing(false)}
+          />
         </Appear>
       ) : (
-        <View style={styles.actions}>
-          <Button
-            id="edit-connection"
-            label={tr("Edit connection")}
-            onPress={() => setEditing(true)}
-          />
-          <SignOut
-            note={tr(
-              "This device forgets the token. Drafts stay here for the same daemon.",
-            )}
-          />
+        <View style={styles.line}>
+          <Rows>
+            <SignOut
+              note={tr(
+                "This device forgets the token. Drafts stay here for the same daemon.",
+              )}
+            />
+          </Rows>
         </View>
       )}
-    </Section>
+    </Group>
   );
 }
 
 const useStyles = themed((c) => ({
-  field: { gap: 6 },
-  // Like a Field, with room for the button.
-  box: {
-    minHeight: touch,
-    flexDirection: "row",
-    alignItems: "stretch",
-    paddingLeft: 8,
-    borderWidth: 1,
-    borderColor: c.edge,
-    borderRadius: radius.control,
-    backgroundColor: c.soft,
-  },
-  input: { flex: 1, minWidth: 0, justifyContent: "center" },
-  focused: { borderColor: c.accent },
-  wrong: { borderColor: c.red },
-  disabled: { opacity: 0.6 },
+  address: { flexDirection: "row", gap: 10, flexWrap: "wrap" },
+  host: { flexGrow: 3, flexBasis: 151 },
+  port: { flexGrow: 1, flexBasis: 78 },
   edit: { width: "100%", maxWidth: 430 },
-  heading: { paddingBottom: 4 },
-  // Signing out is far from what is pressed more often.
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    gap: 8,
-  },
+  line: { borderTopColor: c.line, borderTopWidth: 1 },
+  state: { flexDirection: "row", alignItems: "center", gap: 6 },
 }));

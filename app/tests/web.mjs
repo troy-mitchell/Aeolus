@@ -67,6 +67,41 @@ async function soon(check) {
     }
 }
 
+/** A live preference change keeps the same button, with a solid surface. */
+async function transparency(control, driver, scheme) {
+  const layer = await control.evaluateHandle((node) =>
+    [...node.querySelectorAll("*")].find((el) =>
+      getComputedStyle(el).backdropFilter.includes("blur("),
+    ),
+  );
+  const surface = () =>
+    layer.evaluate((el) => {
+      if (!el?.isConnected) return;
+      const style = getComputedStyle(el);
+      return [style.backdropFilter, style.backgroundColor];
+    });
+  const before = await surface();
+  assert(before, "navigation must draw its frosted layer");
+  for (const value of ["reduce", "no-preference"]) {
+    await driver.send("Emulation.setEmulatedMedia", {
+      features: [
+        { name: "prefers-color-scheme", value: scheme },
+        { name: "prefers-reduced-motion", value: "reduce" },
+        { name: "prefers-reduced-transparency", value },
+      ],
+    });
+    await soon(async () => {
+      const now = await surface();
+      if (value === "no-preference") assert.deepEqual(now, before);
+      else {
+        assert.equal(now?.[0], "none");
+        assert.match(now[1], /^rgb\(/);
+      }
+    });
+  }
+  await layer.dispose();
+}
+
 /** Groups of choices look like one control in every width and font size. */
 async function choices(page, item, phone, capture) {
   const levels = ["Default · high", "low", "medium", "high", "xhigh", "max"];
@@ -537,6 +572,15 @@ try {
     const address = "http://" + served.listen + "/";
     await page.goto(address);
     await item(`language-${language}`).click();
+    assert.equal(await item("sky").locator("radialGradient").count(), 3);
+    await page.evaluate(() => document.fonts.ready);
+    assert(
+      await page.evaluate(() =>
+        document.fonts.check('600 22px "Instrument Sans"'),
+      ),
+    );
+    const touch = await page.context().newCDPSession(page);
+    await transparency(item("left"), touch, scheme);
     // Also a name of one letter leaves room for a finger, in every font. The
     // lines of a card are lower, because all of a line answers a press.
     const small = await page
@@ -555,7 +599,6 @@ try {
       );
     if (phone) assert.deepEqual(small, []);
     await capture("components");
-    const touch = await page.context().newCDPSession(page);
     // Some builds of Chrome deliver the last move of a swipe during the next.
     const late = (clientX, clientY) =>
       page.evaluate(
@@ -602,6 +645,21 @@ try {
       await drawer.waitFor({ state: "hidden" });
       await item(side).click();
       await drawer.waitFor();
+      assert.equal(
+        await drawer
+          .getByTestId("sky-" + side)
+          .locator("radialGradient")
+          .count(),
+        3,
+      );
+      const ids = await page
+        .locator("radialGradient")
+        .evaluateAll((nodes) => nodes.map((node) => node.id));
+      assert.equal(
+        new Set(ids).size,
+        ids.length,
+        "each gradient belongs to one surface",
+      );
       await capture(side);
       await page.keyboard.press("Escape");
       await drawer.waitFor({ state: "hidden" });

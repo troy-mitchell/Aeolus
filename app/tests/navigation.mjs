@@ -188,14 +188,15 @@ const cases = {
       await ui.choose("settings-link");
       await item("settings").waitFor();
       if (phone) {
-        // One button leads back, at the place of the one it replaces.
+        // Secondary pages have a single, reachable back control.
         assert.equal(await item("projects").count(), 0);
         const back = await item("back").boundingBox();
-        assert(back.x < 12 && back.width >= 44 && back.height >= 44);
+        assert(back.x <= 18 && back.width >= 44 && back.height >= 44);
+        assert(back.y > page.viewportSize().height / 2);
         await item("back").click();
       } else {
         assert.equal(await item("back").count(), 0);
-        await ui.back();
+        await item("close-page").click();
       }
       await ui.title("Field notes");
       await ui.settled();
@@ -237,29 +238,40 @@ const cases = {
 
       // A page continues where it was, too.
       await page.setViewportSize({ width, height: 420 });
-      await ui.choose("settings-link");
       const top = () => item("settings").evaluate((n) => n.scrollTop);
-      // The page hears of it with a frame and takes a moment to note it.
-      await item("settings").evaluate(
-        (n) =>
-          new Promise((done) => {
-            n.addEventListener("scroll", () => done(), { once: true });
-            n.scrollTop = 120;
-          }),
-      );
-      await page.waitForTimeout(150);
-      if (phone) await ui.back();
-      else await ui.choose("main-link");
-      await ui.gone("settings");
-      if (phone) await page.goForward();
-      else await ui.back();
-      await item("settings").waitFor();
-      await page.waitForFunction(
-        () =>
-          document.querySelector("[data-testid=settings]").scrollTop === 120,
-      );
-      if (phone) await ui.back();
-      else await ui.choose("main-link");
+      // Check both a normal scroll and Back before the page hears of it.
+      for (const report of [true, false]) {
+        await ui.choose("settings-link");
+        assert.equal(await top(), 0);
+        await item("settings").evaluate((n, report) => {
+          const heard = new Promise((done) => {
+            n.addEventListener(
+              "scroll",
+              (event) => {
+                if (!report) event.stopImmediatePropagation();
+                done();
+              },
+              { capture: true, once: true },
+            );
+          });
+          n.scrollTop = 120;
+          if (report) return heard;
+        }, report);
+        assert.equal(await top(), 120);
+        if (phone) await ui.back();
+        else await ui.choose("main-link");
+        await ui.gone("settings");
+        if (phone) await page.goForward();
+        else await ui.back();
+        await item("settings").waitFor();
+        await page.waitForFunction(
+          () =>
+            document.querySelector("[data-testid=settings]").scrollTop === 120,
+        );
+        if (phone) await ui.back();
+        else await ui.choose("main-link");
+        await ui.gone("settings");
+      }
       await ui.choose("settings-link");
       assert.equal(await top(), 0);
       await ui.close();
@@ -556,7 +568,7 @@ const cases = {
     ok("escape stays and signing out forgets the place");
   },
 
-  /** The header and the drawer keep one button at one place. */
+  /** Keep the dock in reach on all three views and the header in reach when writing. */
   async header() {
     const ui = await client("header");
     const { page, item } = ui;
@@ -567,15 +579,23 @@ const cases = {
     const open = await spot("projects");
     await item("projects").click();
     await item("hide-projects").waitFor();
-    assert.deepEqual(await spot("hide-projects"), open);
+    assert(open[1] > 720);
+    assert.deepEqual(await spot("left-projects"), open);
+    const close = await spot("hide-projects");
+    assert(
+      close[0] > 300 && close[1] < 50 && Math.min(...close.slice(2)) >= 44,
+    );
+    assert((await spot("settings-link"))[1] + 44 < open[1]);
     await page.screenshot({ path: screenshots + "/navigation-drawer.png" });
     await page.touchscreen.tap(open[0] + 22, open[1] + 22);
     await item("panel-left").waitFor({ state: "hidden" });
 
     // Inside a project the way back has its place.
     await ui.choose("subject-notes");
-    assert.equal(await item("projects").count(), 0);
-    assert.deepEqual(await spot("back"), open);
+    assert.deepEqual(await spot("projects"), open);
+    const back = await spot("back");
+    assert(back[0] < 24 && back[1] < 60 && Math.min(...back.slice(2)) >= 44);
+    assert.equal(await item("projects-badge").count(), 0);
 
     // The name opens the settings, with room for a finger.
     const name = await item("conversation").boundingBox();
@@ -602,13 +622,141 @@ const cases = {
     });
     await page.getByLabel("Show activity", { exact: true }).waitFor();
     await ui.close();
-    ok("each button of the header has one place and says what it does");
+    ok("the dock keeps its place and each button says what it does");
+  },
+  /** A phone keyboard can shrink only the visual viewport, then pan it. */
+  async viewport() {
+    const ui = await client("viewport");
+    const { page, item } = ui;
+    const field = item("draft");
+    await field.tap();
+    await field.fill("Keep this draft");
+    const editor = await field.elementHandle();
+    const fit = (values, event = "resize") =>
+      page.evaluate(
+        async ([values, event]) => {
+          const viewport = window.visualViewport;
+          for (const [key, value] of Object.entries(values))
+            Object.defineProperty(viewport, key, { configurable: true, value });
+          viewport.dispatchEvent(new Event(event));
+          await new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r)),
+          );
+          const view = document.getElementById("root").getBoundingClientRect();
+          return [view.left, view.top, view.width, view.height];
+        },
+        [values, event],
+      );
+    assert.deepEqual(await fit({ height: 420, scale: 1 }), [0, 0, 390, 420]);
+    const area = [0, 65, 390, 420];
+    assert.deepEqual(await fit({ offsetTop: 65 }, "scroll"), area);
+    const box = await field.boundingBox();
+    assert(box.y >= 65 && box.y + box.height <= 485);
+    // Do not shrink the layout during pinch zoom or in a hidden tab.
+    assert.deepEqual(
+      await fit({ height: 210, scale: 2, offsetTop: 128 }),
+      area,
+    );
+    assert.deepEqual(await fit({ height: 0, scale: 1 }), area);
+    assert.deepEqual(
+      await fit({ height: 844, offsetTop: 0 }),
+      [0, 0, 390, 844],
+    );
+    assert(await editor.evaluate((el) => el === document.activeElement));
+    assert.equal(await field.inputValue(), "Keep this draft");
+    await ui.close();
+    ok("the visual viewport keeps the editor in reach without fighting zoom");
+  },
+
+  async typing() {
+    for (const width of [320, 390, 595]) {
+      const ui = await client("typing", { width });
+      const { page, item } = ui;
+      const bounds = async (id) => {
+        const box = await item(id).boundingBox();
+        assert(box, id);
+        assert(
+          box.width >= 44 &&
+            box.height >= 44 &&
+            box.x >= 0 &&
+            box.x + box.width <= width &&
+            box.y + box.height <= 844,
+          id,
+        );
+        return box;
+      };
+      const draft = item("draft");
+      const pencil = await bounds("draft");
+      assert.equal(pencil.height, pencil.width, "Write stays round");
+      const tab = await bounds("activity");
+      assert(pencil.x > tab.x + tab.width && pencil.y <= tab.y);
+      await bounds("projects");
+      await bounds("to-console");
+      const editor = await draft.elementHandle();
+      const metrics = (el) => [el.placeholder, getComputedStyle(el).lineHeight];
+      const beforeFocus = await editor.evaluate(metrics);
+      await draft.tap();
+      await item("composer-actions").waitFor();
+      assert(await editor.evaluate((el) => document.activeElement === el));
+      assert.deepEqual(await editor.evaluate(metrics), beforeFocus);
+      assert((await bounds("projects")).y < 60);
+      // A long project name can wrap inside the hint. Some engines let
+      // that text grow past the editor's limit even when it is invisible.
+      const capped = await editor.evaluate((el) => {
+        const hint = el.placeholder;
+        el.placeholder = "A long project name ".repeat(40);
+        const fits =
+          el.clientHeight <= parseFloat(getComputedStyle(el).maxHeight);
+        el.placeholder = hint;
+        return fits;
+      });
+      assert(capped, "the hint cannot take the room for the conversation");
+      await draft.fill("draft in Console");
+      await item("composer-actions").tap();
+      await item("dock-chat").waitFor();
+      assert.equal(await draft.inputValue(), "");
+      assert.equal(await draft.getAttribute("aria-label"), "Continue draft");
+      await ui.choose("subject-notes");
+      await ui.title("Field notes");
+      await draft.tap();
+      assert.equal(await draft.inputValue(), "");
+      await draft.fill("private notes");
+      await item("composer-actions").tap();
+      await item("back").tap();
+      await ui.title("Console");
+      await draft.tap();
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-testid=draft]")?.value ===
+          "draft in Console",
+      );
+      await ui.choose("subject-notes");
+      await ui.title("Field notes");
+      await draft.tap();
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-testid=draft]")?.value ===
+          "private notes",
+      );
+      await ui.close();
+    }
+    ok(
+      "narrow docks fit, one tap focuses the field and minimizing never moves drafts",
+    );
   },
 
   /** The drawer closes before the next conversation keeps the phone busy. */
   async motion() {
     const ui = await client("motion", { motion: true });
     const { page, item } = ui;
+    const settledDock = (tab) =>
+      page.waitForFunction((tab) => {
+        const dock = document.querySelector('[data-testid="dock-' + tab + '"]');
+        const layer = dock?.firstElementChild?.firstElementChild;
+        return (
+          layer && getComputedStyle(layer).backdropFilter.includes("blur(")
+        );
+      }, tab);
     /** What is painted while `change` runs, from the press on. */
     const frames = async (change) => {
       await page.evaluate(() => {
@@ -624,11 +772,17 @@ const cases = {
         requestAnimationFrame(function sample() {
           const panel = at("panel-left");
           const list = at("entries") ?? at("settings");
+          const glass = at("dock-left")?.firstElementChild?.firstElementChild;
+          const paint = glass && getComputedStyle(glass);
           window.painted.push({
+            blur: paint?.backdropFilter,
+            shadow: paint?.boxShadow,
             time: performance.now(),
             title: at("title").textContent,
             row: list?.querySelector("[data-testid^=entry-]")?.dataset.testid,
             settings: !!at("settings"),
+            older: !!at("entry-ask-notes50"),
+            last: !!at("entry-reply-notes59"),
             shown: visible(list),
             x: list?.getBoundingClientRect().x,
             drawer: panel?.checkVisibility()
@@ -665,7 +819,7 @@ const cases = {
     // From one project to another. From the console one would float.
     await ui.choose("subject-other");
     await ui.drawer();
-    await page.waitForTimeout(500);
+    await settledDock("left");
     const chosen = await frames(() => item("subject-notes").click());
     const named = chosen.findIndex((p) => p.title === "Field notes");
     const drawn = chosen.findIndex((p) => p.row?.includes("notes"));
@@ -675,8 +829,16 @@ const cases = {
       chosen.slice(named, drawn).map((p) => Math.round(p.drawer)),
     );
     assert(steps.size >= places(chosen, 4), "the drawer moves: " + [...steps]);
-    // Its way is seen from the beginning, also with few frames a second.
+    // Keep the rim and tint. Sampling the backdrop or blurring shadows
+    // for each new position can cost the whole slide on a phone.
     const open = chosen[named].drawer;
+    const sliding = chosen.filter((p) => p.drawer > 2 && p.drawer < open - 2);
+    assert(sliding.length > 0);
+    for (const p of sliding) {
+      assert.equal(p.blur, "none", "a moving dock samples no background");
+      assert.equal(p.shadow, "none", "a moving dock casts no shadow");
+    }
+    // Its way is seen from the beginning, also with few frames a second.
     const start = chosen.findIndex((p) => p.drawer < open - 1);
     const early = chosen.filter(
       (p, i) => i >= start && p.time < chosen[start].time + 30,
@@ -691,16 +853,22 @@ const cases = {
     assert(chosen[drawn].drawer < 40, "and is gone: " + chosen[drawn].drawer);
     // It fades in from the right and ends at its place.
     const rising = chosen.slice(drawn);
+    // Show the newest reply first. The older request is well offscreen.
+    assert(rising[0].last && !rising[0].older);
+    // Keep the browser's own search and selection across this history.
+    await item("entry-ask-notes50").waitFor({ state: "attached" });
+    assert(Math.abs((await ui.place()).left) <= 1, "the end stays in place");
     const levels = new Set(rising.map((p) => p.shown.toFixed(1)));
     assert(levels.size >= places(rising, 3), "it fades in: " + [...levels]);
     assert.equal(rising.at(-1).shown, 1);
     assert.equal(rising.at(-1).x, 0);
     assert(Math.max(...rising.map((p) => p.x)) > 2);
 
-    // The same for a press beside it.
-    await ui.drawer();
-    await page.waitForTimeout(500);
-    const closed = await frames(() => page.touchscreen.tap(370, 500));
+    // The same for a second press on the current tab.
+    await item("projects").click();
+    await settledDock("left");
+    const closed = await frames(() => item("left-projects").tap());
+    await settledDock("chat");
     const slid = new Set(closed.map((p) => Math.round(p.drawer)));
     assert(slid.size >= places(closed, 5), "the drawer closes: " + [...slid]);
     assert.equal(closed.at(-1).drawer, 0);
@@ -732,6 +900,61 @@ const cases = {
     ok("the drawer closes, then the next place appears");
   },
 
+  async docking() {
+    const ui = await client("docking", { motion: true });
+    const { page, item } = ui;
+    const fit = async (width) => {
+      await page.setViewportSize({ width, height: width < 800 ? 844 : 390 });
+      // The browser can already report the new width while the open
+      // drawer still belongs to the previous frame. The app commits
+      // its root width with its columns. Only then measure their edges.
+      await page.waitForFunction(
+        (width) => document.getElementById("root").clientWidth === width,
+        width,
+      );
+      for (const [side, dock] of [
+        ["left", 800],
+        ["right", 1110],
+      ]) {
+        const panel = item("panel-" + side);
+        if (width < dock) {
+          await panel.waitFor({ state: "hidden" });
+          continue;
+        }
+        await panel.waitFor();
+        await shown(page);
+        assert.notEqual(await panel.getAttribute("role"), "dialog");
+        const box = await panel.boundingBox();
+        assert(box && box.width > 0 && box.height > 0);
+        assert(
+          Math.abs(side === "left" ? box.x : box.x + box.width - width) < 1,
+          side + " stays on screen",
+        );
+        const control = side === "left" ? "new-project" : "hide-activity";
+        await panel.getByTestId(control).click({ trial: true });
+      }
+    };
+    // First let the closed drawer take its place. Repeat with it open,
+    // then check both edges of the layout with two permanent panels.
+    await ui.drawer();
+    await page.keyboard.press("Escape");
+    await item("panel-left").waitFor({ state: "hidden" });
+    await fit(800);
+    await fit(799);
+    await ui.drawer();
+    await fit(844);
+    await fit(1109);
+    await item("activity").click();
+    await item("panel-right").waitFor();
+    await fit(1110);
+    await fit(390);
+    await fit(1360);
+    await ui.close();
+    ok(
+      "open and closed drawers dock at the edges and leave when the window narrows",
+    );
+  },
+
   /** What waits for the user shows in every tab, whatever is open there. */
   async waiting() {
     const phone = await client("waiting");
@@ -758,7 +981,7 @@ const cases = {
           return [x, y, width, height];
         };
         const [button, badge] = ["", "-badge"].map(
-          (part) => at("projects" + part) ?? at("back" + part),
+          (part) => at("back" + part) ?? at("projects" + part),
         );
         return {
           label: button.ariaLabel,
@@ -771,8 +994,8 @@ const cases = {
       });
     const before = new Map();
     for (const ui of names.keys()) before.set(ui, await look(ui));
-    const amber = "rgb(162, 91, 7)";
-    const gray = "rgb(104, 104, 110)";
+    const amber = "rgb(136, 77, 6)";
+    const gray = "rgb(91, 93, 102)";
     /** Every tab says this and nothing in its header has moved. */
     async function all(text, badge, color) {
       for (const [ui, name] of names) {

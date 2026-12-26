@@ -36,8 +36,6 @@ const observers = new WeakMap<HTMLElement, ResizeObserver>();
 
 const scroller = (list: ScrollViewInstance) =>
   list.getScrollableNode() as unknown as HTMLElement;
-export const offset = (list: ScrollViewInstance): number | undefined =>
-  scroller(list).scrollTop;
 const top = (node: HTMLElement, child: Element) =>
   child.getBoundingClientRect().top -
   node.firstElementChild!.getBoundingClientRect().top;
@@ -72,9 +70,15 @@ function observe(node: HTMLElement) {
     observers.get(node)?.observe(child);
 }
 
-export function holdChild(list: ScrollViewInstance, index: number) {
+export function holdChild(
+  list: ScrollViewInstance,
+  index: number,
+  follows: boolean,
+) {
   const node = scroller(list);
-  adjust(node);
+  // A render can beat the scroll event too. Once the reader leaves the
+  // end, compensate for rows added above, without pulling them back down.
+  adjust(node, follows);
   remember(node, index);
   observe(node);
 }

@@ -640,6 +640,21 @@ const cases = {
     assert.equal(await button.getAttribute("aria-expanded"), "false");
     assert.equal(await button.getAttribute("aria-label"), "Expand turn");
     await ui.shot("folded");
+    const request = item("entry-ask-notes999");
+    const result = item("entry-reply-notes999");
+    const projectLink = request.getByRole("link", { name: /Field notes/ });
+    await projectLink.waitFor();
+    assert.equal(await projectLink.innerText(), "Field notes");
+    const [tile, link] = await Promise.all([
+      button.boundingBox(),
+      request.getByRole("link").boundingBox(),
+    ]);
+    assert(
+      tile.width >= 44 && tile.height >= 44 && tile.x + tile.width <= link.x,
+    );
+    const above = await request.boundingBox();
+    const below = await result.boundingBox();
+    assert(Math.abs(above.y + above.height - below.y) <= 1, "one surface");
     // At the end, where the list would otherwise follow the new text. React
     // draws on a message to itself, which takes some frames on a busy page.
     for (const late of [0, 120]) {
@@ -717,8 +732,7 @@ const cases = {
     assert(x - (await ui.list.boundingBox()).x < 24, "left " + x);
     ok("the mark of a turn does not move");
 
-    // A turn of the console itself has no source. Its mark is beside the
-    // first line, not above it.
+    // The first line is the byline on an open message, the preview when folded.
     data.exchange("own", "Which checks are open?", "None of them.");
     data.entries({
       id: "reply-own",
@@ -731,7 +745,10 @@ const cases = {
     await own.waitFor();
     const beside = async (label) => {
       await rest();
-      const words = page.getByText("Which checks are open?", { exact: true });
+      const words =
+        (await own.getAttribute("aria-expanded")) === "true"
+          ? item("entry-ask-own").getByText("You", { exact: true })
+          : page.getByText("Which checks are open?", { exact: true });
       const [mark, line, row] = await Promise.all([
         own.boundingBox(),
         words.boundingBox(),
@@ -756,7 +773,12 @@ const cases = {
       "the turn folds",
     );
     assert.equal(await beside("the folded mark"), open);
-    ok("the mark of a turn without a source needs no line");
+    ok("the turn control stays beside the byline or preview");
+    // The fixture sends this last reply while the previous press may
+    // still hold the list. Bring it into view before measuring the press.
+    // An automatic scroll by the driver would be part of the sample.
+    await wheel(1000);
+    await until(async () => (await place()).left <= 1, "the last reply");
     // Its result leads nowhere, so it unfolds the turn and is what stays.
     await still("entry-reply-own", "a press on the text", () =>
       item("entry-reply-own").getByText("None of them.").click(),
@@ -924,15 +946,17 @@ const cases = {
     assert.equal(await height(), folded);
     ok("the end stays at the end while all turns unfold and fold");
 
-    // In the middle the first request on the screen keeps its place.
-    await wheel(-300);
-    const request = await ui.list.evaluate((list) => {
-      const { top } = list.getBoundingClientRect();
-      return [...list.querySelectorAll('[data-testid^="fold-"]')].find(
-        (n) => n.getBoundingClientRect().top >= top,
-      ).dataset.testid;
-    });
-    assert.notEqual(request, first);
+    // Put the start of the row just below the edge. Depending on the
+    // font, padding and row height a fixed wheel delta could put either
+    // half of a card there. They have independent anchors.
+    const align = async (id) => {
+      await wheel((await ui.top(id)) - 12);
+      await until(async () => Math.abs((await ui.top(id)) - 12) <= 1, id);
+    };
+    const ask = "entry-ask-notes992";
+    const request = "fold-ask-notes992";
+    await align(ask);
+    assert((await ui.top(first)) < 0, "the list is away from the beginning");
     await still(request, "unfolding all", () => all("unfold"));
     assert.equal(await open(request), "true");
     await ui.shot("unfolded");
@@ -940,6 +964,14 @@ const cases = {
     assert.equal(await open(request), "false");
     await ui.shot("folded");
     ok("the request on the screen stays while all turns unfold and fold");
+
+    const answer = "entry-reply-notes992";
+    await align(answer);
+    await still(answer, "unfolding at the result", () => all("unfold"));
+    assert.equal(await open(request), "true");
+    await still(answer, "folding at the result", () => all("fold"));
+    assert.equal(await open(request), "false");
+    ok("a folded result at the edge keeps its place too");
 
     // Deep in a reply only its request remains, which is then at the top.
     await all("unfold");
@@ -1555,7 +1587,12 @@ const cases = {
     const name = fresh("arrival");
     const reply_ = `[data-testid="entry-reply-${name}"]`;
     fades(
-      await opacity(reply_, () => add(id, name, reply(name, 2))),
+      await opacity(reply_, async () => {
+        add(id, name, reply(name, 2));
+        // Start the settling interval when the client has the row. A
+        // database write can be a whole snapshot interval ahead of it.
+        await page.locator(reply_).waitFor({ state: "attached" });
+      }),
       "a message at the end",
     );
     assert((await ui.place()).left <= 1);
@@ -1967,18 +2004,23 @@ const cases = {
     assert((await near.place()).left > 60);
     const place = await near.stored(id);
     // In a high window nothing is left below the line, so it moves down.
+    let height;
     for (let i = 0; i < 2; i++) {
       await near.turn(1360, 1300);
       await near.rest();
       assert(Math.abs((await near.place()).left) <= 1);
       assert.deepEqual(await near.stored(id), place);
+      // Measure where the line landed in this font and column. Leave
+      // half the 60-point follow distance below it in the shorter window.
+      const [clamped, tall] = await near.part(last);
+      height = 1300 - Math.round((part - clamped) * tall) - 30;
       const again = () => near.turn(420);
       await kept(near, last, part, again, "in a lower window again");
       assert.deepEqual(await near.stored(id), place);
     }
-    await kept(near, last, part, () => near.turn(1360), "near the end");
+    await kept(near, last, part, () => near.turn(1360, height), "near the end");
     const { left } = await near.place();
-    assert(left > 0 && left < 60, "the end is near: " + left);
+    assert(Math.abs(left - 30) <= 2, "the end is near: " + left);
     // The browser reports a scroll position again, which nobody has changed.
     await near.list.evaluate((n) => n.dispatchEvent(new Event("scroll")));
     await near.rest();
@@ -2000,6 +2042,16 @@ const cases = {
       for (const width of series) await end.turn(width);
     });
     assert.equal((await end.stored(id)).end, true);
+    assert.equal(await end.item("latest").count(), 0);
+    // Leave before the browser can deliver the scroll. Neither a later
+    // event nor a late measurement should undo the choice to leave the end.
+    const away = await end.stored(id, 240);
+    assert.equal(away.end, false, "left the end before the scroll event");
+    await end.rest();
+    assert.equal((await end.stored(id)).end, false);
+    assert.equal(await end.item("latest").count(), 1);
+    assert.equal((await end.stored(id, -240)).end, true);
+    await end.rest();
     assert.equal(await end.item("latest").count(), 0);
     await end.close();
     ok("a reader at the end stays there at every width");
@@ -2748,45 +2800,38 @@ const cases = {
     const b = await project("Parser limits");
     forget();
 
+    await draft.focus();
     assert.equal(
       await draft.getAttribute("placeholder"),
       "Ask anything across your projects…",
     );
     assert(await send.isDisabled(), "nothing to send");
-    // The recipient begins where the text above it does.
-    const [field, recipient] = await Promise.all([
-      draft.evaluate((node) => {
-        const { paddingLeft, borderLeftWidth } = getComputedStyle(node);
-        return (
-          node.getBoundingClientRect().x +
-          parseFloat(paddingLeft) +
-          parseFloat(borderLeftWidth)
-        );
-      }),
-      send
-        .locator("..")
-        .evaluate((line) => line.firstElementChild.getBoundingClientRect().x),
-    ]);
-    assert(Math.abs(field - recipient) <= 1, `${recipient}, not ${field}`);
-    // The room beside the button belongs to the field, to its upper edge.
-    const writes = () =>
-      draft.evaluate((node) => node === document.activeElement);
-    const blank = async () => {
-      const { x, y } = await send.boundingBox();
-      await page.mouse.click(x - 40, y + 4);
-    };
-    await draft.blur();
-    await blank();
-    assert(await writes(), "The press did not begin to write");
-    await page.keyboard.type("For it");
-    await draft.press("Home");
-    await blank();
-    await page.keyboard.type("Not ");
-    assert.equal(await value(), "Not For it");
-    assert.deepEqual(sent(), []);
+    // The field expands between two distinct, reachable controls.
+    const field = await draft.boundingBox();
+    const leading = await item("composer-actions").boundingBox();
+    const arrow = await send.boundingBox();
+    assert(
+      leading.x + leading.width <= field.x && field.x + field.width <= arrow.x,
+    );
+    assert(leading.width >= 44 && arrow.width >= 44 && field.width > 145);
+    assert.equal(await item("title").innerText(), "Console");
     await draft.fill("For the console");
     await ui.open(a);
     assert.equal(await value(), "");
+    // The second line of a project composer focuses the field without
+    // moving the insertion point, even before there are any send modes.
+    await draft.focus();
+    await draft.blur();
+    const recipient = item("compose-recipient");
+    await recipient.click();
+    assert((await recipient.boundingBox()).height >= 44);
+    assert(await draft.evaluate((node) => node === document.activeElement));
+    await page.keyboard.type("For it");
+    await draft.press("Home");
+    await recipient.click();
+    await page.keyboard.type("Not ");
+    assert.equal(await value(), "Not For it");
+    assert.deepEqual(sent(), []);
     await draft.fill("For the compiler");
     await ui.open(b);
     await draft.fill("For the parser");
@@ -2811,15 +2856,27 @@ const cases = {
 
     // Grow to a limit. The text above follows the end or stays.
     await ui.open("notes");
+    await draft.focus();
     const { height } = await draft.boundingBox();
     await draft.press("Enter");
     await draft.press("Enter");
     assert.equal(await value(), "\n\n");
     assert((await draft.boundingBox()).height > height + 30);
     assert.deepEqual(sent(), []);
-    await ui.pinned("a growing draft", () =>
-      draft.fill(Array.from({ length: 30 }, (_, i) => "Line " + i).join("\n")),
-    );
+    const tall = Array.from({ length: 30 }, (_, i) => "Line " + i).join("\n");
+    await ui.pinned("a growing draft", () => draft.fill(tall));
+    // A larger viewport clamps the scroll offset. A scroll event for the
+    // clamp can reach the list before its next layout event.
+    await ui.pinned("a draft that shrinks and grows again", async () => {
+      for (let i = 0; i < 5; i++) {
+        await draft.fill("");
+        await ui.rest(80);
+        await draft.press("Enter");
+        await draft.press("Enter");
+        await draft.fill(tall);
+        await ui.rest(100);
+      }
+    });
     assert((await draft.boundingBox()).height < 844 / 3);
     assert((await place()).height > 844 / 2);
     await ui.shot("limit");
@@ -2977,6 +3034,7 @@ const cases = {
     await page.reload();
     await ui.settled();
     await ui.open(b);
+    await draft.focus();
     assert.equal(
       await draft.getAttribute("placeholder"),
       "This client no longer accepts input · End turn and send · Queue",
@@ -3089,8 +3147,30 @@ const cases = {
       await ui.rest(200);
       assert.equal(await question.count(), 0);
       await ui.open(id);
+      // Returning to a running conversation keeps Stop in reach even
+      // beside a collapsed editor. A second Stop would be ambiguous.
+      await stop.waitFor();
+      if (width < 600) {
+        // The project can restore the focus saved before leaving it.
+        if (await item("composer-actions").isVisible())
+          await item("composer-actions").click();
+        await item("dock-chat").waitFor();
+      }
+      assert.equal(await stop.count(), 1);
+      const bounds = await stop.boundingBox();
+      assert(bounds.x >= 0 && bounds.x + bounds.width <= width);
+      assert(Math.min(bounds.width, bounds.height) >= 44);
       await stop.click();
       await question.waitFor();
+      if (width < 600) {
+        await answer("dismiss");
+        await question.waitFor({ state: "detached" });
+        await item("dock-chat").waitFor();
+        assert.equal(await stop.count(), 1);
+        assert.deepEqual(sent("/cancel"), []);
+        await stop.click();
+        await question.waitFor();
+      }
       await answer("confirm");
       await until(() => sent("/cancel").length, "stopped");
       const [{ path, body }] = sent("/cancel");
@@ -3098,6 +3178,18 @@ const cases = {
       assert.equal(body.expectedAttempt, run.attempt);
       assert.equal(body.expectedStatus, "running");
       await f.until((s) => !s.runs.some((r) => r.status === "running"));
+      await stop.waitFor({ state: "detached" });
+      if (width < 600) {
+        // Returning from the confirmation must not focus the old field
+        // and reopen the editor without a press.
+        await item("dock-chat").waitFor();
+        assert.equal(
+          await draft.evaluate((n) => n === document.activeElement),
+          false,
+        );
+        assert.equal(await send.count(), 0);
+        await draft.tap();
+      }
       await send.waitFor();
       assert(await send.isDisabled());
       assert.equal(sent("/cancel").length, 1);
@@ -3107,17 +3199,23 @@ const cases = {
   },
 
   async layouts() {
-    const id = await project("Notes review");
-    const shown = (await f.api()).entries
-      .filter((e) => e.subject === id)
-      .at(-1);
-    data.text(shown.id, reply("shown", 6));
     for (const width of [390, 1360])
       for (const [theme, language] of [
         ["light", "en"],
         ["dark", "zh-CN"],
       ]) {
         const name = `layout-${width}-${theme}`;
+        // A visit can send a read receipt before the browser closes. The
+        // next viewport needs its own unread reply, even on a slow machine.
+        const id = await project("Notes review");
+        const snapshot = await f.api();
+        const shown = snapshot.entries.filter((e) => e.subject === id).at(-1);
+        assert(
+          snapshot.inbox.some(
+            (row) => row.subject === id && row.kind === "unread",
+          ),
+        );
+        data.text(shown.id, reply("shown", 6));
         const ui = await client(name, { width, theme, language });
         await ui.shot("console");
         // Nobody has read the reply yet, also when the view before took long.

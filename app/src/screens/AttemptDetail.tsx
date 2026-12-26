@@ -11,7 +11,9 @@ import { tr } from "../../../client/text.js";
 import { useActions, useSession, type Sheets } from "../session";
 import {
   CompactButton,
-  Elapsed,
+  Brand,
+  Icon,
+  SubjectMark,
   Emphasis,
   Markdown,
   Sheet,
@@ -21,6 +23,7 @@ import {
   type,
   useTip,
 } from "../ui";
+import { RunMeasurements } from "./RunMeasurements";
 import { Origin } from "./Origin";
 import { JobName, RunActions, useDetails } from "./RunCard";
 import { Lines, LineView, still, Subagents, useRepaint } from "./RunCardLines";
@@ -39,16 +42,15 @@ export function AttemptDetail(
     return { ...run, id, attempt } as Run;
   });
   // Nothing can be done about an attempt that was replaced.
-  const { title, actions } = useSession((s) => {
+  const { actions } = useSession((s) => {
     const now = details(s.state, shown);
     return {
-      title: now.title,
       actions: now.notice === undefined ? now.actions : [],
     };
   });
   return (
     <Sheet
-      title={title}
+      title={tr("Run details")}
       onClose={close}
       steady
       footer={
@@ -93,13 +95,14 @@ function Details({ shown }: { shown: Run }) {
   return (
     <>
       <Origin open={here === view.place.id ? undefined : view.place}>
-        <RunMark mark={head.mark} size={16} />
-        <Text testID="attempt" kind="heading" style={styles.state}>
+        {view.mark ? <SubjectMark mark={view.mark} size={39} /> : <Brand size={39} />}
+        <View style={styles.origin}>
+        <Text kind="heading" lines={2}>{view.title}</Text>
+        <Text testID="attempt" kind="label">
           {head.agent} · <Span style={styles[head.mark]}>{view.status}</Span>
         </Text>
-        {head.clock && (
-          <Elapsed since={head.clock.since} elapsed={head.clock.ms} />
-        )}
+        </View>
+        <RunMark mark={head.mark} size={16} />
       </Origin>
       <JobName name={view.job} category={view.category} />
       {!!view.state && <Text kind="small">{view.state}</Text>}
@@ -123,6 +126,7 @@ function Details({ shown }: { shown: Run }) {
         </>
       )}
       <Lines lines={view.live} />
+      <RunMeasurements readings={view.readings} />
       <Subagents view={view.children} />
       {view.jobs && <CardRows part={view.jobs} onOpen={open} />}
       <Text kind="heading">{tr("Request")}</Text>
@@ -132,7 +136,7 @@ function Details({ shown }: { shown: Run }) {
         {tools && <LineView line={tools} />}
       </View>
       {(!!note || events.length > 0) && (
-        <Text kind="heading">{tr("Activity history")}</Text>
+        <Text kind="heading">{tr("Recent activity")}</Text>
       )}
       {!!note && <Text kind="small">{note}</Text>}
       {events.map((event) => (
@@ -207,9 +211,19 @@ function useHistory(shown: Run) {
   return view;
 }
 
+const events = {
+  completed: ["check", "green"],
+  failed: ["alert", "red"],
+  started: ["clock", "accent"],
+  subagent: ["branch", "violet"],
+  progress: ["pulse", "green"],
+  other: ["more", "muted"],
+} as const;
+
 const EventRow = memo(function EventRow({ event }: { event: Event }) {
   const styles = useStyles();
   const { time, date, text, nodes, state } = event;
+  const [icon, tone] = events[event.kind];
   return (
     <View
       accessible
@@ -221,16 +235,22 @@ const EventRow = memo(function EventRow({ event }: { event: Event }) {
       <Text {...useTip(date)} kind="small" style={styles.time}>
         {time}
       </Text>
+      <View style={styles.dot}>
+        <Icon name={icon} tone={tone} size={15} />
+      </View>
       <Text style={styles.text}>
         {nodes ? <Emphasis nodes={nodes} /> : text}
       </Text>
-      {!!state && <Text kind="small">{state}</Text>}
+      {!!state && (
+        <Text kind="small" style={styles.state}>
+          {state}
+        </Text>
+      )}
     </View>
   );
 });
 
 const useStyles = themed((c) => ({
-  state: { flex: 1 },
   running: { color: c.green },
   waiting: { color: c.amber },
   alert: { color: c.amber },
@@ -242,7 +262,10 @@ const useStyles = themed((c) => ({
   facts: { gap: 6 },
   // As high as all of the text, also while only its start shows.
   whole: { flexShrink: 0 },
-  event: { flexDirection: "row", alignItems: "baseline", gap: 10 },
-  time: { fontVariant: ["tabular-nums"] },
+  origin: { flex: 1, gap: 2 },
+  event: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  dot: { marginTop: 3 },
+  time: { fontVariant: ["tabular-nums"], marginTop: 2 },
+  state: { maxWidth: "27%", textAlign: "right", marginTop: 2 },
   text: { flex: 1 },
 }));

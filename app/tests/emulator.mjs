@@ -2,14 +2,16 @@
 // Usage from the checkout root, with the daemon's dependencies installed:
 //   ANDROID_SERIAL=emulator-5580 node app/tests/emulator.mjs APK SCREENSHOTS
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
 import { setTimeout as wait } from "node:timers/promises";
+import { promisify } from "node:util";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
+import { keyboardKeys, screenNodes, typeText } from "./android-input.mjs";
 
 const id = "io.github.troymitchell.aeolus";
 const [apk, screenshots] = process.argv.slice(2);
@@ -18,32 +20,34 @@ assert.match(process.env.ANDROID_SERIAL ?? "", /^emulator-/);
 const adb = (...args) =>
   execFileSync("adb", args, { encoding: "utf8", maxBuffer: 64 << 20 });
 const shell = (...args) => adb("shell", ...args);
+const run = promisify(execFile);
 
-/** On the screen. "--windows" adds the keyboard. */
-function nodes(...options) {
+/** On the screen. "--windows" adds the keyboard. Allow the proxy and the
+ * fixture router to answer while the emulator builds the accessibility tree. */
+async function nodes(...options) {
   let xml = "";
   // The dump fails while an animation runs.
   try {
-    xml = adb("exec-out", "uiautomator", "dump", ...options, "/dev/tty");
+    const args = ["exec-out", "uiautomator", "dump", ...options, "/dev/tty"];
+    xml = (await run("adb", args, { maxBuffer: 64 << 20 })).stdout;
   } catch {}
-  return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, source]) => {
-    const node = Object.fromEntries(
-      [...source.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]),
-    );
+  return screenNodes(xml).map((node) => {
     const [x1, y1, x2, y2] = (node.bounds ?? "").match(/\d+/g).map(Number);
     return { ...node, x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, height: y2 - y1 };
   });
 }
-async function find(label, check, seconds = 30, ...options) {
+async function inspect(label, read, seconds = 30, ...options) {
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {
-    const node = nodes(...options).find(check);
-    if (node) return node;
+    const result = read(await nodes(...options));
+    if (result) return result;
     await wait(250);
   }
   capture("failure");
   assert.fail("Not on screen: " + label);
 }
+const find = (label, check, seconds) =>
+  inspect(label, (screen) => screen.find(check), seconds);
 const field = (name) => find(name, (n) => n["resource-id"] === name);
 const text = (value, seconds) => find(value, (n) => n.text === value, seconds);
 const status = (value) =>
@@ -56,7 +60,7 @@ async function gone(name, seconds = 10) {
   const is = typeof name === "string" ? (id) => id === name : name;
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {
-    const list = nodes();
+    const list = await nodes();
     if (list.length && !list.some((n) => is(n["resource-id"] ?? ""))) return;
     await wait(250);
   }
@@ -66,9 +70,20 @@ async function gone(name, seconds = 10) {
 const back = () => shell("input", "keyevent", "4");
 async function type(name, value) {
   await tap(name);
-  await wait(500);
+  const here = (n) => n["resource-id"] === name && n.focused === "true";
+  await find(name + " focus", here);
   shell("input", "keyevent", "123", ...Array(70).fill("67"));
-  if (value) shell("input", "text", value.replaceAll(" ", "%s"));
+  if (!value) return;
+  // The edit and the next key can race on a busy emulator. Wait for the
+  // field again and never report the credential as part of a failure.
+  await find(name + " after clearing", here);
+  await typeText(value);
+  await find(
+    name + " input",
+    (n) =>
+      here(n) &&
+      (name === "token" ? n.text.length === value.length : n.text === value),
+  );
 }
 function capture(name) {
   const png = execFileSync("adb", ["exec-out", "screencap", "-p"], {
@@ -177,7 +192,7 @@ try {
   await type("token", token);
   await tap("connect");
   await status("Connected");
-  const classes = new Set(nodes().map((n) => n.class));
+  const classes = new Set((await nodes()).map((n) => n.class));
   assert(classes.has("android.widget.EditText"));
   assert(classes.has("android.widget.TextView"));
   // A web view names itself here even when R8 renamed the class around it.
@@ -246,8 +261,7 @@ try {
   await field("draft");
   step("the arrow in the header leads back as well");
 
-  // "input text" goes around the keyboard, so press its keys instead. The
-  // composer has the letters in the same places.
+  // "input text" goes around the keyboard, so press its keys instead.
   const keyboard = async (shown) => {
     for (let i = 0; i < 80; i++) {
       const state = shell("dumpsys", "input_method");
@@ -257,35 +271,44 @@ try {
     capture("failure");
     assert.fail("Keyboard shown is not " + shown);
   };
-  await tap("draft");
-  await keyboard(true);
-  const keys = [];
-  for (const letter of "ok")
-    keys.push(
-      await find(
-        "key " + letter,
-        (n) => n["content-desc"]?.toLowerCase() === letter,
-        30,
-        "--windows",
-      ),
+  // Android can report the keyboard before its window arrives. Use the
+  // keys of this field on this opening. Never repeat a missed press.
+  const keys = (name, word) =>
+    inspect(
+      "keyboard for " + name,
+      (screen) => keyboardKeys(screen, name, word),
+      30,
+      "--windows",
     );
+  const enterLetters = async (name) => {
+    await keyboard(true);
+    for (const [i, letter] of [..."ok"].entries()) {
+      const [{ x, y }] = await keys(name, letter);
+      shell("input", "tap", String(x), String(y));
+      const typed = "ok".slice(0, i + 1);
+      await find(
+        "typed text " + typed + " in " + name,
+        (n) =>
+          n["resource-id"] === name &&
+          (name === "search" ? n.text : n.text.toLowerCase()) === typed,
+      );
+    }
+  };
+  // The Write control becomes the composer under the first tap. Exercise
+  // its actual input connection before using the same keys for search.
+  await tap("draft");
+  await enterLetters("draft");
+  shell("input", "keyevent", "67", "67");
   back();
   await keyboard(false);
+  await field("dock-chat");
+  step("Write receives native keyboard input and returns to the dock");
   // Once is not enough. With React Native's own autoFocus the field stayed
   // empty in 13 of 20 openings.
   for (let i = 0; i < 5; i++) {
     await tap("more");
     await tap("action-search");
-    await keyboard(true);
-    for (const [n, { x, y }] of keys.entries()) {
-      shell("input", "tap", String(x), String(y));
-      // On a busy machine the keyboard itself misses a key that comes soon.
-      const typed = "ok".slice(0, n + 1);
-      await find(
-        "typed text " + typed,
-        (n) => n["resource-id"] === "search" && n.text === typed,
-      );
-    }
+    await enterLetters("search");
     back();
     await keyboard(false);
     back();
@@ -311,25 +334,50 @@ try {
   // The field still has the focus, only its keyboard is gone.
   await tap("create");
   await keyboard(true);
-  for (const [name, value] of [
-    ["project-cwd", "/nowhere"],
-    ["project-text", "Hello"],
-  ]) {
-    back();
-    await keyboard(false);
-    await tap(name);
-    await keyboard(true);
-    shell("input", "text", value);
+  // A sheet used to write the previous value back between native edits.
+  // Reading the screen after each tap gives it time to catch up and hides
+  // the loss. Type the whole word before reading, then check a clear.
+  const word = "aeolus";
+  for (let i = 0; i < 4; i++) {
+    const row = await keys("project-cwd", word);
+    shell(row.map(({ x, y }) => `input tap ${x} ${y}`).join(" && "));
+    const typed = await field("project-cwd");
+    assert.equal(typed.text, word);
+    assert.equal(typed.focused, "true");
+    shell("input", "keycombination", "113", "29");
+    shell("input", "keyevent", "67");
+    await find(
+      "empty directory",
+      (n) =>
+        n["resource-id"] === "project-cwd" &&
+        n.focused === "true" &&
+        (!n.text || n.text === "~/project"),
+    );
   }
+  step("continuous typing in a sheet preserves every letter and a clear");
+  back();
+  await keyboard(false);
+  // A burst of injected keys can leave a valid prefix of a missing path.
+  // Verify the directory again after the editor changes focus.
+  const missing = f.dir + "/missing";
+  const beforeProjects = (await f.api()).subjects.length;
+  await type("project-cwd", missing);
+  await keyboard(true);
+  back();
+  await keyboard(false);
+  await tap("project-text");
+  await enterLetters("project-text");
   // The answer comes at any moment of the drawing. On a busy machine the
   // keyboard stayed away in some of the attempts.
   for (let i = 0; i < 5; i++) {
     back();
     await keyboard(false);
+    assert.equal((await field("project-cwd")).text, missing);
     await tap("create");
     await text("This directory does not exist");
     await keyboard(true);
   }
+  assert.equal((await f.api()).subjects.length, beforeProjects);
   capture("8-form-refused");
   back();
   await keyboard(false);

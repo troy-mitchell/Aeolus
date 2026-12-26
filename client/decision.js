@@ -147,8 +147,8 @@ export function decisionForm(state, item) {
   const selected = new Set();
   let text = "",
     sending = false;
-  /** @type {string | undefined} */
-  let error;
+  /** @type {"answer" | "changed" | "delivery" | undefined} */
+  let problem;
   /** @param {string} action */
   function answer(action) {
     if (action === "approve" || action === "decline")
@@ -160,13 +160,20 @@ export function decisionForm(state, item) {
     const mode = action === "send" ? undefined : action;
     return choices.length ? { choices, mode } : { text, mode };
   }
+  // Only a local validation warning can be resolved by editing the answer.
+  function warning() {
+    if (problem === "answer" && !answer("send"))
+      return tr("Choose an option or enter an answer");
+    if (problem === "changed") return tr("Question changed. Open Inbox again.");
+    if (problem === "delivery") return tr("Response not confirmed");
+  }
   return {
     ...prompt,
     key: item.id + "." + item.questionId,
     view: () => ({
       selected: prompt.choices.map((_, i) => selected.has(i)),
       text,
-      error,
+      error: warning(),
       sending,
     }),
     /**
@@ -197,12 +204,8 @@ export function decisionForm(state, item) {
           i.subject === item.subject &&
           i.questionId === item.questionId,
       );
-      error = !body
-        ? tr("Choose an option or enter an answer")
-        : current
-          ? undefined
-          : tr("Question changed. Open Inbox again.");
-      if (error) return;
+      problem = !body ? "answer" : current ? undefined : "changed";
+      if (problem) return;
       sending = true;
       return {
         path: "inbox/" + item.id + "/answer",
@@ -211,7 +214,7 @@ export function decisionForm(state, item) {
     },
     fail() {
       sending = false;
-      error = tr("Response not confirmed");
+      problem = "delivery";
     },
   };
 }

@@ -256,7 +256,9 @@ reply is in the archive. `archive-console` lets a scripted model name an
 archived conversation through every tool and searches each recorded request
 for its messages and path. It rolls each answer back once, repeats it after a
 restart and answers it from two clients. Both suites open the state with
-v0.1.6, which needs the release tag. The daemon's fixed texts about the
+v0.1.6, which needs the release tag. After that version restores a conversation,
+the current reader must still see the suggested icon and both manual choices.
+The daemon's fixed texts about the
 archive and their translation are in `tests/fixtures/archive.json`. The Rust
 suite checks the terminal against it and `client-archive` the app.
 `archive-console` asks each question once and compares the daemon's lines with
@@ -509,6 +511,15 @@ on both a fresh database and an existing schema 11 graph. See the
 
 ### Mobile client
 
+Follow the [client design](client-design.md) on a narrow phone and a
+wide desktop. Check the light and dark skies, title face, corner radii
+and card spacing in the gallery. Inspect a conversation with a long name,
+a live run and a draft in each layout. Include an engine without backdrop
+blur. Check that text stays readable when it moves under the controls.
+Compare folded cards, the floating project and the full reader. Verify
+that the same mark survives a restore. Exercise both usage layouts with
+an empty limit, a failed refresh and several providers.
+
 Run `node --test tests/client-*.test.ts` from the root. The cases drive
 `client/` with a controlled clock, socket and responses, follow a real
 daemon through a restart and compare the smoke test's stub with the
@@ -583,6 +594,22 @@ AEOLUS_TEST_TAILNET=100.64.0.1 unshare --user --map-root-user --net sh -c '
   exec node app/tests/settings.mjs /absolute/app /absolute/screenshots'
 ```
 
+Wait for focus before injecting keys on an emulator. Send long inputs in
+short groups and check the address and port before connecting. Keep the token
+masked and check only the length of the entry before the daemon verifies it.
+Never print the token on a failed check.
+For soft keyboard input, find the key in the current window with the
+intended editor focused. Check each letter before pressing the next one.
+For a new project use a missing directory under the fixture home. Check
+the whole path again after typing the message and before each submission.
+A truncated path could name a real directory. Verify that the daemon
+created no project after the refusals.
+
+The connection scenario runs its proxy and its Fast fixture in the same
+process as the driver. Read the Android accessibility tree asynchronously
+while waiting for a response. Otherwise a slow screen dump can hold up the
+very request that the check is waiting for.
+
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
 client, one recorded send, the way back with the button in the header and with
@@ -595,11 +622,24 @@ Tailscale connection.
 `app/tests/conversation-emulator.mjs` takes the same arguments. It repeats
 the conversation scenario with the native scroll view, the keyboard, the back
 action, larger text and the dark mode. It returns to a line after the process
-has ended and stays at it when the phone turns. The `swiping` case opens the
-projects from the edge, also above a table. The `sending` case holds a message
-back and requires the empty field, the keyboard and an unmoved row. The
-`floating` case opens a project above the console, lets a draft grow above the
-keyboard, and closes it with the back action and a swipe. The `liveReading` case
+has ended and stays at it when the phone turns. On a phone at least 800
+points wide in landscape, `turning` also presses a control in the docked
+project list. The browser's `docking` case crosses both panel thresholds
+with open and closed drawers. The `swiping` case opens the
+projects from the edge, also above a table. The `writing` case opens Write,
+reopens a draft beside Send and follows one numbered line as the keyboard
+opens and closes. The `sending` case holds a message back and requires an
+empty field, an open keyboard, one visible status and a separate label for
+screen readers. Measure the gap to the previous reply with both edges in
+view so the keyboard cannot hide the reference point. The
+`floating` case opens a project above the console, presses two keys on the
+software keyboard, lets a draft grow above it and closes the project with
+the back action and a swipe. The `appearance` case checks the native radio
+groups, dismisses a preview, saves both choices, reopens the sheet and
+restores automatic choices. It compares the visible choices with the
+daemon's record and counts writes. The `license` case opens About, checks
+the start of the served license and scrolls to its last paragraph. Inspect
+both screenshots. The `liveReading` case
 in both conversation scripts holds a native client open after its public reply.
 Check one acknowledgement before exit and the same read entry afterwards.
 The browser case also checks a folded turn and a second connected reader.
@@ -678,6 +718,10 @@ node app/tests/build.mjs "$(mktemp -d)"
 ```
 
 Runtime discovers the browser model, catalog and HTTP transport tests.
+The [HTTP checks](../../tests/web.test.ts) compare plain, compressed and
+compact responses for the same revision. Wait for automatic naming to
+settle before comparing them. A failed title request also advances the
+event sequence after the run completes.
 The `tests/client-*.test.ts` files check the decisions of the
 [shared modules](../../client/AGENTS.md) without a page: rows and their
 order, both languages, exact requests, replaced attempts, lost responses

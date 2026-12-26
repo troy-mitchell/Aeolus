@@ -1,9 +1,10 @@
 import { memo, useMemo, useRef, useState, type ComponentRef } from "react";
-import { SectionList, View } from "react-native";
+import { SectionList, useWindowDimensions, View } from "react-native";
 import {
   links,
   pending,
   sidebar,
+  withInbox,
   type Group,
   type Link,
   type Session,
@@ -12,18 +13,19 @@ import { tr } from "../../../client/text.js";
 import { useHint } from "../keys";
 import { useActions, useSession, type Page } from "../session";
 import {
-  bar,
+  headerHeight,
   Chevron,
+  Brand,
+  Frost,
   currentRow,
   Dot,
-  fold,
   Icon,
   IconButton,
   PanelButton,
   Press,
   radius,
   Row,
-  Spinner,
+  SubjectMark,
   Text,
   themed,
   touch,
@@ -31,6 +33,7 @@ import {
   usePanels,
 } from "../ui";
 import { stands } from "../ui/motion";
+import { PhoneDock } from "./PhoneDock";
 import { line } from "../ui/platform";
 import { ListCell, useListKeys, useOpening } from "./NavigatorKeys";
 
@@ -43,19 +46,22 @@ export function Navigator() {
   const dark = useDark();
   const { drawer, go, open, setTheme, show } = useActions();
   const opening = useOpening();
-  const { docked } = usePanels().left;
+  const { phone, gutter, left } = usePanels();
+  const { docked } = left;
+  const { height, fontScale } = useWindowDimensions();
+  const short = height < 520;
   const inbox = useSession((s) => s.page === "inbox");
   const pages = useSession((s) => links(s.state, s.page, s.subject));
   const groups = useSession((s) => sidebar(s.state, s.page, s.subject));
   // The panel keeps this while it is closed, and nothing else does.
   const [archive, setArchive] = useState(false);
+  const [expanded, setExpanded] = useState<"needs" | "unread">();
   const sections = useMemo(
     () =>
-      groups.map((group) => ({
-        ...group,
-        data: group.key === "archived" && !archive ? [] : group.rows,
-      })),
-    [groups, archive],
+      withInbox(groups, expanded).map((group) =>
+        group.key === "archived" && !archive ? { ...group, data: [] } : group,
+      ),
+    [groups, expanded, archive],
   );
   const visit = (page: Page) =>
     opening({ page, subject: "main" }, () =>
@@ -78,51 +84,78 @@ export function Navigator() {
     folded.height = height;
     folded.opens = false;
   }
-  const link = ({ key, label, icon, current }: Link) => (
-    <Row
-      key={key}
-      id={key + "-link"}
-      icon={icon}
-      title={label}
-      selected={current}
-      low={docked}
-      onPress={() =>
-        key === "usage"
-          ? show("Usage")
-          : visit(key === "main" ? "chat" : (key as Page))
-      }
-    />
-  );
+  const link = ({ key, label, icon, current }: Link) => {
+    const onPress = () =>
+      key === "usage"
+        ? show("Usage")
+        : visit(key === "main" ? "chat" : (key as Page));
+    // Leave room for the list on a short screen, even with large text.
+    if (short && key !== "main")
+      return (
+        <Press
+          key={key}
+          id={key + "-link"}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          tip={label}
+          {...currentRow(current)}
+          onPress={onPress}
+          fill={current ? "selected" : "none"}
+          style={[styles.compact, current && styles.active]}
+        >
+          <Icon name={icon} tone="mid" />
+          {left.width >= 330 * fontScale && (
+            <Text lines={1} style={styles.shrink}>
+              {label}
+            </Text>
+          )}
+        </Press>
+      );
+    return (
+      <Row
+        key={key}
+        id={key + "-link"}
+        icon={icon}
+        title={label}
+        selected={current}
+        low={docked}
+        onPress={onPress}
+      />
+    );
+  };
   useListKeys(pages, sections);
   const [main, ...others] = pages;
   const settings = others.pop();
   return (
-    <View style={styles.panel}>
-      <View style={styles.brand}>
-        {/* Where the header has the button that opened the panel. */}
+    <View style={[styles.panel, { paddingHorizontal: gutter }]}>
+      <View style={[styles.brand, docked && styles.tall]}>
+        <View style={styles.name}>
+          {!phone && <Brand size={32} />}
+          <Text kind={phone ? "hero" : "title"} lines={1} style={styles.shrink}>
+            {phone ? tr("Projects") : "Aeolus"}
+          </Text>
+        </View>
+        {phone && <SearchButton compact />}
+        {!phone && (
+          <IconButton
+            glass
+            id="new-project"
+            label={tr("New project")}
+            icon="new"
+            onPress={() => show("NewProject")}
+          />
+        )}
         <PanelButton
           close
           side="left"
           id="hide-projects"
           label={tr("Hide sidebar")}
-          icon="menu"
+          icon={phone ? "close" : "menu"}
           onDrawer={() => drawer(undefined)}
         />
-        <View style={styles.name}>
-          <Icon name="wind" size={23} />
-          <Text kind="title" lines={1} style={styles.shrink}>
-            Aeolus
-          </Text>
-        </View>
-        {!(fold && docked) && <SearchButton />}
-        <IconButton
-          id="new-project"
-          label={tr("New project")}
-          icon="new"
-          onPress={() => show("NewProject")}
-        />
       </View>
-      {link(main)}
+      {!phone && <SearchButton />}
+      {!phone && link(main)}
       <SectionList
         ref={list}
         testID="project-list"
@@ -135,39 +168,102 @@ export function Navigator() {
         initialNumToRender={20}
         onContentSizeChange={reveal}
         renderSectionHeader={({ section }) => (
-          <Heading
-            group={section}
-            current={inbox}
-            low={docked}
-            unfolded={section.key === "archived" ? archive : undefined}
-            onPress={
-              section.key === "inbox"
-                ? () => visit("inbox")
-                : section.key === "archived"
-                  ? () => {
-                      folded.opens = !archive;
-                      setArchive(!archive);
-                    }
-                  : undefined
-            }
-            onHeight={(height) => {
-              folded.heading = height;
-            }}
-          />
+          <>
+            <Heading
+              group={section}
+              current={inbox}
+              low={docked}
+              unfolded={section.key === "archived" ? archive : undefined}
+              onPress={
+                section.key === "inbox"
+                  ? () => visit("inbox")
+                  : section.key === "archived"
+                    ? () => {
+                        folded.opens = !archive;
+                        setArchive(!archive);
+                      }
+                    : undefined
+              }
+              onHeight={(height) => {
+                folded.heading = height;
+              }}
+            />
+            {section.counts && (
+              <View style={!docked && styles.paper}>
+                {section.counts.map(({ key, count, label }) => {
+                  const tone = key === "needs" ? "amber" : "accent";
+                  return (
+                    <Press
+                      key={key}
+                      id={"summary-" + key}
+                      accessibilityRole="button"
+                      accessibilityLabel={label + " " + count}
+                      aria-expanded={expanded === key}
+                      style={[
+                        styles.summary,
+                        expanded === key && styles.active,
+                      ]}
+                      fill={expanded === key ? "selected" : "none"}
+                      onPress={() =>
+                        setExpanded(expanded === key ? undefined : key)
+                      }
+                    >
+                      <Icon
+                        name={key === "needs" ? "question" : "mail"}
+                        size={18}
+                        tone={tone}
+                      />
+                      <Text kind="label" style={styles.grow}>
+                        {label}
+                      </Text>
+                      <Text kind="label" tone={tone}>
+                        {count}
+                      </Text>
+                    </Press>
+                  );
+                })}
+              </View>
+            )}
+          </>
         )}
-        renderItem={({ item }) => <SessionRow session={item} low={docked} />}
+        renderItem={({ item, index, section }) => (
+          <View
+            style={
+              !docked && [
+                styles.grouped,
+                index === 0 && styles.first,
+                index === section.data.length - 1 && styles.last,
+              ]
+            }
+          >
+            <SessionRow session={item} low={docked} />
+          </View>
+        )}
         renderSectionFooter={({ section }) =>
-          section.rows.length ? null : (
+          section.key === "archived" ||
+          section.data.length ||
+          (section.counts && !expanded) ? null : (
             <Text kind="small" style={styles.empty}>
-              {section.empty}
+              {section.counts ? tr("All caught up") : section.empty}
             </Text>
           )
         }
       />
-      <View style={styles.foot}>
-        {others.map(link)}
+      <View
+        style={[
+          styles.foot,
+          !docked && styles.paper,
+          !docked && styles.separate,
+        ]}
+      >
+        {!short && others.map(link)}
         <View style={styles.line}>
-          <View style={styles.grow}>{settings && link(settings)}</View>
+          {short && others.map(link)}
+          {short ? (
+            settings && link(settings)
+          ) : (
+            <View style={styles.grow}>{settings && link(settings)}</View>
+          )}
           <IconButton
             id="theme"
             label={dark ? tr("Light") : tr("Dark")}
@@ -176,16 +272,53 @@ export function Navigator() {
           />
         </View>
       </View>
+      {phone && (
+        <PhoneDock
+          tab="left"
+          action={{
+            id: "new-project",
+            label: tr("New"),
+            hint: tr("New project"),
+            icon: "add",
+            onPress: () => show("NewProject"),
+          }}
+        />
+      )}
     </View>
   );
 }
 
 /** In the header if the docked panel can be hidden, otherwise in the panel. */
-export function SearchButton() {
+export function SearchButton({ compact = false }: { compact?: boolean }) {
   const { show } = useActions();
   const shortcut = useHint("search");
+  const styles = useStyles();
+  if (!compact)
+    return (
+      <Press
+        id="search-projects"
+        accessibilityRole="button"
+        accessibilityLabel={tr("Search")}
+        tip={shortcut ? `${tr("Search")} (${shortcut})` : tr("Search")}
+        onPress={() => show("Search")}
+        style={styles.search}
+        fill="solid"
+      >
+        <Frost thin />
+        <Icon name="search" size={16} tone="mid" />
+        <Text tone="mid" style={styles.grow}>
+          {tr("Search")}
+        </Text>
+        {shortcut && (
+          <Text tone="mid" kind="small">
+            {shortcut}
+          </Text>
+        )}
+      </Press>
+    );
   return (
     <IconButton
+      glass
       id="search-projects"
       label={tr("Search")}
       shortcut={shortcut}
@@ -215,7 +348,9 @@ function Heading(props: {
       <Text kind="small" tone={current ? "ink" : "muted"} style={styles.label}>
         {group.label}
       </Text>
-      <Text kind="small">{group.count}</Text>
+      {(!onPress || unfolded !== undefined) && (
+        <Text kind="small">{group.count}</Text>
+      )}
     </>
   );
   if (!onPress)
@@ -239,7 +374,7 @@ function Heading(props: {
       onLayout={({ nativeEvent: { layout } }) => {
         if (unfolded === false) props.onHeight(layout.height);
       }}
-      fill={current ? "tint" : "none"}
+      fill={current ? "selected" : "none"}
       style={[styles.heading, low && styles.low, current && styles.active]}
     >
       {content}
@@ -260,9 +395,19 @@ const SessionRow = memo(function SessionRow(props: {
   const { drawer, peek, show, state } = useActions();
   const opening = useOpening();
   const styles = useStyles();
-  const { key, title, label, hint, current, notice, ...row } = props.session;
-  const { archived, delegation, status, question, open: place } = row;
-  function press() {
+  const { key, title, current, notice, ...row } = props.session;
+  const { delegation, status, shortcut } = row;
+  const describe = (s: Session) =>
+    [
+      s.label,
+      s.status?.reason ?? s.status?.label,
+      s.archived,
+      s.notice?.text,
+      s.hint,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  function press({ question, archived, open: place }: Session) {
     if (archived !== undefined)
       return show("ArchivedConversation", { subject: place.id });
     if (!question)
@@ -275,39 +420,64 @@ const SessionRow = memo(function SessionRow(props: {
     else drawer();
   }
   return (
-    <Row
-      id={key}
-      title={title}
-      detail={notice?.text ?? status?.reason ?? archived}
-      label={[
-        label,
-        status?.reason ?? status?.label,
-        notice?.text ?? archived,
-        hint,
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-      selected={current}
-      low={props.low}
-      leading={notice && <NoticeMark mark={notice.mark} />}
-      trailing={
-        <>
-          {!!row.folder && (
-            <Text kind="small" lines={1} style={styles.folder}>
-              {row.folder}
-            </Text>
-          )}
-          {delegation && <Undelegated finishing={delegation.finishing} />}
-          {status &&
-            (status.waiting ? (
-              <Icon name="clock" size={15} tone="amber" />
+    <View style={styles.line}>
+      <View style={styles.grow}>
+        <Row
+          id={key}
+          title={title}
+          detail={
+            notice?.text ??
+            row.archived ??
+            status?.reason ??
+            (!props.low ? row.directory : undefined)
+          }
+          label={describe(props.session)}
+          selected={current}
+          low={props.low}
+          oneLine={props.low && !notice && !row.archived && !status?.reason}
+          leading={
+            notice ? (
+              <NoticeMark mark={notice.mark} />
             ) : (
-              <Spinner />
-            ))}
-        </>
-      }
-      onPress={press}
-    />
+              row.mark && (
+                <SubjectMark mark={row.mark} size={props.low ? 31 : 37} />
+              )
+            )
+          }
+          trailing={
+            <>
+              {!!row.folder && (props.low || notice) && (
+                <Text kind="small" lines={1} style={styles.folder}>
+                  {row.folder}
+                </Text>
+              )}
+              {delegation && <Undelegated finishing={delegation.finishing} />}
+              {status &&
+                (status.waiting ? (
+                  <Icon name="clock" size={15} tone="muted" />
+                ) : (
+                  <View style={styles.live}>
+                    <Dot tone="live" />
+                  </View>
+                ))}
+            </>
+          }
+          onPress={() => press(props.session)}
+        />
+      </View>
+      {shortcut?.notice && (
+        <Press
+          id={shortcut.key}
+          accessibilityRole="button"
+          accessibilityLabel={describe(shortcut)}
+          tip={describe(shortcut)}
+          onPress={() => press(shortcut)}
+          style={styles.shortcut}
+        >
+          <NoticeMark mark={shortcut.notice.mark} />
+        </Press>
+      )}
+    </View>
   );
 });
 
@@ -341,9 +511,51 @@ function Undelegated({ finishing }: { finishing: boolean }) {
 }
 
 const useStyles = themed((c) => ({
-  panel: { flex: 1, paddingHorizontal: 12 },
+  panel: { flex: 1 },
+  tall: { minHeight: headerHeight.desktop },
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    borderRadius: 24,
+    minHeight: touch,
+    paddingHorizontal: 15,
+    paddingVertical: 7,
+    marginBottom: 10,
+  },
+  grouped: {
+    backgroundColor: c.paper,
+    paddingVertical: 1,
+    paddingHorizontal: 5,
+  },
+  first: {
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+    paddingTop: 5,
+  },
+  last: {
+    borderBottomLeftRadius: radius.card,
+    borderBottomRightRadius: radius.card,
+    paddingBottom: 5,
+  },
+  live: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: c.positive,
+  },
+  separate: { marginTop: 10 },
+  paper: {
+    backgroundColor: c.paper,
+    borderRadius: radius.card,
+    paddingHorizontal: 6,
+    paddingBottom: 6,
+    borderTopWidth: 0,
+  },
   brand: {
-    minHeight: bar,
+    minHeight: headerHeight.compact,
     flexDirection: "row",
     alignItems: "center",
     marginHorizontal: -6,
@@ -354,10 +566,10 @@ const useStyles = themed((c) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
-    paddingLeft: 6,
+    paddingLeft: 8,
   },
   shrink: { flexShrink: 1 },
-  list: { flex: 1, marginTop: 4 },
+  list: { flex: 1, marginTop: 5 },
   rows: { paddingBottom: END },
   heading: {
     minHeight: touch,
@@ -368,10 +580,25 @@ const useStyles = themed((c) => ({
     paddingHorizontal: 11,
     borderRadius: radius.control,
   },
-  low: { minHeight: line },
-  label: { fontWeight: "500" },
-  active: { backgroundColor: c.active },
+  low: { minHeight: Math.max(36, line) },
+  label: { fontWeight: "600" },
+  active: { backgroundColor: c.selected },
   empty: { paddingHorizontal: 11, paddingBottom: 6 },
+  summary: {
+    minHeight: 46,
+    paddingHorizontal: 14,
+    alignItems: "center",
+    gap: 12,
+    flexDirection: "row",
+    borderRadius: radius.control,
+  },
+  shortcut: {
+    minHeight: touch,
+    width: touch,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: touch / 2,
+  },
   notice: { width: 16, alignItems: "center" },
   folder: { maxWidth: "40%" },
   off: { width: 14, textAlign: "center", fontWeight: "700" },
@@ -386,7 +613,16 @@ const useStyles = themed((c) => ({
     overflow: "hidden",
   },
   half: { height: "50%", backgroundColor: c.amber },
-  foot: { paddingTop: 6, borderTopWidth: 1, borderTopColor: c.line },
+  foot: { paddingTop: 9, borderTopWidth: 1, borderTopColor: c.line },
+  compact: {
+    flex: 1,
+    flexDirection: "row",
+    justifyContent: "center",
+    minHeight: touch,
+    alignItems: "center",
+    gap: 6,
+    borderRadius: radius.pill,
+  },
   line: { flexDirection: "row", alignItems: "center" },
   grow: { flex: 1 },
 }));

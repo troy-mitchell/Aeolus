@@ -1,15 +1,27 @@
 import { useEffect, useReducer, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { archivable } from "../../../client/archive.js";
+import { deletable } from "../../../client/deletion.js";
+import { identity } from "../../../client/appearance.js";
 import { refusal } from "../../../client/commands.js";
 import { delegationSwitch } from "../../../client/delegation.js";
-import { deletable } from "../../../client/deletion.js";
-import { configurable, facts } from "../../../client/navigation.js";
+import { configurable, facts, header } from "../../../client/navigation.js";
 import { tr } from "../../../client/text.js";
 import { newRequestId } from "../platform";
 import { useActions, useSession } from "../session";
-import { AgentMark, Button, Fact, Sheet, Switch, Text, themed } from "../ui";
+import {
+  AgentMark,
+  Button,
+  Dot,
+  SubjectMark,
+  Icon,
+  Sheet,
+  Switch,
+  Text,
+  themed,
+} from "../ui";
 import { useFirst } from "./ConversationDevice";
+import { Appearance } from "./Appearance";
 
 /** What a conversation runs with, whether it may delegate, and its end. */
 export function ConversationSettings(props: {
@@ -28,6 +40,8 @@ export function ConversationSettings(props: {
     change.observe(state);
     return {
       ...facts(state, subject),
+      mark: identity(state.subjects.find((s) => s.id === subject)!),
+      working: header(state, "chat", subject).working,
       delegation: change.describe(state, online),
       archivable: archivable(state, subject),
       deletable: deletable(state, subject),
@@ -51,22 +65,48 @@ export function ConversationSettings(props: {
   }
   return (
     <Sheet title={tr("Conversation settings")} onClose={close}>
+      <View style={styles.intro}>
+        <SubjectMark mark={view.mark} size={44} />
+        <View style={styles.name}>
+          <Text kind="heading" selectable>
+            {view.title}
+          </Text>
+          {view.rows
+            .filter((row) => row.key === "directory")
+            .map((row) => (
+              <Text kind="small" key={row.key} selectable>
+                {row.label} · {row.text}
+              </Text>
+            ))}
+        </View>
+        {view.working && (
+          <View style={styles.working}>
+            <Dot tone="live" />
+            <Text kind="small" tone="green">
+              {tr("Running")}
+            </Text>
+          </View>
+        )}
+      </View>
       <View style={styles.facts}>
-        <Text kind="label" style={styles.name}>
-          {view.title}
-        </Text>
-        {view.rows.map((row) => (
-          <Fact key={row.key} label={row.label}>
-            {row.key === "architect" ? (
-              <>
-                <AgentMark agent={row.actor} size={16} />
-                <Text kind="small">{row.text}</Text>
-              </>
-            ) : (
-              row.text
-            )}
-          </Fact>
-        ))}
+        {view.rows
+          .filter((row) => row.key !== "directory")
+          .map((row, i) => (
+            <View key={row.key} style={[styles.fact, i > 0 && styles.divider]}>
+              {row.key === "architect" ? (
+                <AgentMark agent={row.actor} />
+              ) : (
+                <Icon
+                  name={row.key === "model" ? "layers" : "brain"}
+                  tone="mid"
+                />
+              )}
+              <Text>{row.label}</Text>
+              <Text tone="mid" style={styles.value} selectable>
+                {row.text}
+              </Text>
+            </View>
+          ))}
       </View>
       <First>
         <Switch
@@ -84,6 +124,7 @@ export function ConversationSettings(props: {
           {tr(note)}
         </Text>
       )}
+      <Appearance key={subject} subject={subject} />
       {(view.archivable || view.deletable) && (
         <View style={styles.end}>
           {view.archivable && (
@@ -119,13 +160,27 @@ const First = ({ children }: { children: ReactNode }) => (
 );
 
 const useStyles = themed((c) => ({
-  facts: {
-    gap: 4,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: c.line,
+  intro: { flexDirection: "row", alignItems: "center", gap: 10 },
+  name: { flex: 1, minWidth: 0 },
+  working: {
+    backgroundColor: c.positive,
+    borderRadius: 18,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
   },
-  name: { fontWeight: "600" },
+  facts: { backgroundColor: c.raised, paddingHorizontal: 16, borderRadius: 20 },
+  fact: {
+    minHeight: 50,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 9,
+  },
+  divider: { borderTopWidth: 1, borderTopColor: c.line },
+  value: { flex: 1, minWidth: 0, textAlign: "right" },
   end: {
     gap: 8,
     paddingTop: 12,

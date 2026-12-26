@@ -4,7 +4,8 @@ import { refusal } from "../../../client/commands.js";
 import { deletable, deletion } from "../../../client/deletion.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
-import { Answers, Options, Sheet, Text, themed } from "../ui";
+import { Answers, Options, radius, Sheet, Text, themed } from "../ui";
+import { ConversationTarget } from "./Origin";
 
 /** What goes with a conversation and what stays, before it is deleted. */
 export function DeleteConversation(props: {
@@ -81,10 +82,11 @@ export function DeleteConversation(props: {
         />
       }
     >
-      <View>
-        <Text style={styles.name}>{view.title}</Text>
-        <Text kind="small">{view.directory}</Text>
-      </View>
+      <ConversationTarget
+        mark={view.mark}
+        title={view.title}
+        directory={view.directory}
+      />
       {!!alert && (
         <Text testID="delete-alert" tone="red" accessibilityRole="alert">
           {alert}
@@ -135,8 +137,13 @@ export function DeleteConversation(props: {
 }
 
 const useStyles = themed((c) => ({
-  name: { fontWeight: "600" },
-  group: { gap: 4 },
+  group: {
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    backgroundColor: c.paper,
+    borderRadius: radius.card,
+  },
   row: { flexDirection: "row", gap: 9 },
   dot: {
     width: 4,

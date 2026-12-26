@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -9,6 +10,7 @@ import { ScrollView, View, type ScrollViewInstance } from "react-native";
 import { Button } from "./Button";
 import { Icon, type IconId } from "./Icon";
 import { useBottom } from "./insets";
+import { scrollOffset } from "./platform";
 import { column, side } from "./sizes";
 import { Text } from "./Text";
 import { themed } from "./theme";
@@ -22,6 +24,8 @@ export function Page(props: {
   id?: string;
   /** Of the column, if it is not as wide as that of most pages. */
   width?: number;
+  /** A separate footer already covers the bottom inset. */
+  hasFooter?: boolean;
   children: ReactNode;
 }) {
   const styles = useStyles();
@@ -30,11 +34,16 @@ export function Page(props: {
   const list = useRef<ScrollViewInstance>(null);
   const resumed = useContext(Resumed);
   // Where to go once the content is high enough.
-  const [goal] = useState(() => {
-    const y = (resumed && places.get(id)) || 0;
-    places.delete(id);
-    return { y };
-  });
+  const [goal] = useState(() => ({ y: (resumed && places.get(id)) || 0 }));
+  const last = useRef(0);
+  useLayoutEffect(() => {
+    const view = list.current!;
+    return () => {
+      // Save while the view is still attached. A throttled event can arrive
+      // after the next visit and must not overwrite that visit's position.
+      places.set(id, scrollOffset(view) ?? last.current);
+    };
+  }, [id]);
   const height = useRef(0);
   // The content can be shorter now, or still wait for an answer.
   function resume(content: number) {
@@ -48,7 +57,7 @@ export function Page(props: {
       testID={id}
       scrollEventThrottle={64}
       onScroll={({ nativeEvent }) =>
-        places.set(id, nativeEvent.contentOffset.y)
+        (last.current = nativeEvent.contentOffset.y)
       }
       onScrollBeginDrag={() => (goal.y = 0)}
       onLayout={(event) => (height.current = event.nativeEvent.layout.height)}
@@ -57,7 +66,7 @@ export function Page(props: {
       contentContainerStyle={[
         styles.page,
         !!props.width && { maxWidth: props.width + 2 * side },
-        { paddingBottom: bottom + 36 },
+        { paddingBottom: props.hasFooter ? 16 : bottom + 36 },
       ]}
       keyboardShouldPersistTaps="handled"
     >

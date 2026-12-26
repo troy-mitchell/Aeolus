@@ -174,11 +174,17 @@ export function useListKeys(links: Link[], sections: Section[]) {
   const { waits } = useBackHandler();
   const rows = useMemo<Listed[]>(() => {
     const [main, ...others] = links.map(({ key }) => ({ id: key + "-link" }));
-    const projects = sections.flatMap(({ key, data }) => [
+    const projects = sections.flatMap(({ key, counts, data }) => [
       // The other headings are no buttons.
       ...(["inbox", "archived"].includes(key) ? [{ id: "group-" + key }] : []),
-      ...data.map(({ key, open }) => ({ id: key, project: open.id })),
+      ...(counts ?? []).map(({ key }) => ({ id: "summary-" + key })),
+      ...data.flatMap(({ key, open, shortcut }) => {
+        const row = { id: key, project: open.id };
+        return shortcut ? [row, { id: shortcut.key, project: open.id }] : [row];
+      }),
     ]);
+    // Console stays the first keyboard stop, even when its button is
+    // in the dock. The other dock actions have their own Tab stops.
     return [main, ...projects, ...others];
   }, [links, sections]);
   const link = links.find(({ current }) => current);

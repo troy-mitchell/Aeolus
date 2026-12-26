@@ -273,6 +273,15 @@ export function connection(
     pause();
     stop();
   }
+
+  // A user can ask to reconnect before the next retry. Retire the old
+  // stream and its timers first. A snapshot already on its way can finish,
+  // and no write is interrupted or repeated.
+  async function reconnectNow() {
+    if (closed || hidden || reading) return;
+    pause();
+    await update();
+  }
   void update();
-  return { api, update, close };
+  return { api, update, reconnectNow, close };
 }

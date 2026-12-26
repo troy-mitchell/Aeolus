@@ -1,14 +1,31 @@
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import {
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import {
   TextInput,
+  useWindowDimensions,
   View,
   type TextInputInstance,
   type TextInputProps,
 } from "react-native";
+import { Icon, type IconId } from "./Icon";
+import { useInSheet } from "./overlay";
 import * as platform from "./platform";
-import { radius, touch, type } from "./sizes";
+import { radius, touch } from "./sizes";
 import { Text } from "./Text";
 import { themed, useColors } from "./theme";
+
+const lineHeight = 23;
+
+/** Native text scales with the system. Layout dimensions do not. */
+export function useFieldLineHeight() {
+  const { fontScale } = useWindowDimensions();
+  return Math.ceil(lineHeight * Math.max(1, fontScale));
+}
 
 /**
  * A text field with its label. `multiline` grows with the text from
@@ -26,35 +43,64 @@ export function Field(
     hint?: string;
     error?: string;
     bare?: boolean;
+    /** A leading glyph and optional trailing action on a single line. */
+    large?: boolean;
+    icon?: IconId;
+    action?: ReactNode;
+    /** A compact message field opens in place on focus. */
+    launcher?: boolean;
     busy?: boolean;
     minLines?: number;
     maxLines?: number;
     ref?: Ref<TextInputInstance>;
   },
 ) {
-  const { id, label, hint, error, bare, busy, ...rest } = props;
+  const {
+    id,
+    label,
+    hint,
+    error,
+    bare,
+    launcher,
+    busy,
+    large,
+    icon,
+    action,
+    ...rest
+  } = props;
   const { minLines, maxLines, autoFocus, ref, ...input } = rest;
   const own = useRef<TextInputInstance>(null);
   useImperativeHandle(ref, () => own.current!, []);
   const laidOut = platform.useFirstFocus(own, !!autoFocus);
+  const inside = useInSheet();
+  const editor = platform.useFieldText(
+    input.value,
+    busy || input.editable === false ? undefined : input.onChangeText,
+    inside,
+  );
   const styles = useStyles();
   const colors = useColors();
   const [focused, setFocused] = useState(false);
-  const line = type.reading.lineHeight - 3;
+  const line = useFieldLineHeight();
   const around = bare ? 6 : 22;
+  const inset = !bare && !input.multiline && !!(icon || action);
+  const outline = [
+    focused && styles.focused,
+    !!error && styles.wrong,
+    (busy || input.editable === false) && styles.disabled,
+  ];
   const field = (
     <TextInput
       ref={own}
       testID={id}
       accessibilityLabel={label}
-      placeholderTextColor={colors.muted}
+      placeholderTextColor={launcher ? "transparent" : colors.muted}
       selectionColor={colors.accent}
       cursorColor={colors.accent}
       aria-busy={busy}
+      {...(launcher && platform.parked)}
       {...input}
-      onChangeText={(text) => {
-        if (!busy) input.onChangeText(text);
-      }}
+      {...editor}
       onLayout={(event) => {
         laidOut?.();
         input.onLayout?.(event);
@@ -73,13 +119,12 @@ export function Field(
         platform.field,
         bare
           ? styles.bare
-          : [
-              styles.boxed,
-              focused && styles.focused,
-              !!error && styles.wrong,
-              (busy || input.editable === false) && styles.disabled,
-            ],
-        // After the smallest height of a single line.
+          : inset
+            ? styles.inner
+            : [styles.boxed, large && styles.large, outline],
+        // Keep the text metrics and hint stable as the phone editor opens.
+        // Replacing empty native text on focus can invalidate Android's
+        // first input connection before its first commit reaches us.
         input.multiline && [
           platform.growing,
           styles.multiline,
@@ -88,6 +133,7 @@ export function Field(
             maxHeight: (maxLines ?? 8) * line + around,
           },
         ],
+        launcher && styles.launcher,
       ]}
     />
   );
@@ -95,7 +141,19 @@ export function Field(
   return (
     <View style={[styles.field, busy && styles.busy]}>
       <Text kind="label">{label}</Text>
-      {field}
+      {inset ? (
+        <View style={[styles.boxed, styles.group, outline]}>
+          {!!icon && (
+            <View pointerEvents="none">
+              <Icon name={icon} size={17} tone="muted" />
+            </View>
+          )}
+          {field}
+          {action}
+        </View>
+      ) : (
+        field
+      )}
       {!!error && (
         <Text kind="small" tone="red" accessibilityRole="alert">
           {error}
@@ -110,17 +168,29 @@ const useStyles = themed((c) => ({
   field: { gap: 6, paddingBottom: 4 },
   // Below 16 points iOS browsers zoom into a focused field.
   input: { minWidth: 0, fontSize: 16, color: c.ink },
-  multiline: { lineHeight: 23, textAlignVertical: "top" },
+  multiline: { lineHeight, textAlignVertical: "top" },
   boxed: {
     minHeight: touch,
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
     paddingVertical: 10,
     borderWidth: 1,
-    borderColor: c.edge,
+    borderColor: c.line,
     borderRadius: radius.control,
-    backgroundColor: c.soft,
+    backgroundColor: c.raised,
   },
+  large: { minHeight: 52, borderColor: "transparent" },
+  group: {
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    paddingRight: 5,
+    paddingVertical: 0,
+    borderColor: "transparent",
+  },
+  inner: { flex: 1, alignSelf: "stretch", paddingVertical: 10 },
   bare: { paddingHorizontal: 4, paddingVertical: 3 },
+  launcher: { minHeight: 66, maxHeight: 66, padding: 0 },
   focused: { borderColor: c.accent },
   wrong: { borderColor: c.red },
   disabled: { opacity: 0.6 },

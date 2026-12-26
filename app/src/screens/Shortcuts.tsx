@@ -3,7 +3,7 @@ import { shortcuts } from "../../../client/keys.js";
 import { tr } from "../../../client/text.js";
 import { seek, useShortcuts } from "../keys";
 import { useActions, useSession } from "../session";
-import { fold, Sheet, Text, themed, usePanels } from "../ui";
+import { fold, Group, Sheet, Text, themed, usePanels } from "../ui";
 import { mono } from "../ui/platform";
 
 /**
@@ -55,12 +55,13 @@ export function Shortcuts({ close }: { close: () => void }) {
           : tr("Single-key shortcuts are off. Turn them on in the settings.")}
       </Text>
       {shortcuts(single).map(({ key, title, rows }) => (
-        <View key={key} style={styles.group}>
-          <Text kind="label" accessibilityRole="header" style={styles.title}>
-            {title}
-          </Text>
-          {rows.map((row) => (
-            <View key={row.name} testID={"key-" + row.name} style={styles.row}>
+        <Group key={key} title={title}>
+          {rows.map((row, index) => (
+            <View
+              key={row.name}
+              testID={"key-" + row.name}
+              style={[styles.row, index > 0 && styles.divide]}
+            >
               <Text style={styles.label}>{row.label}</Text>
               <View style={styles.key}>
                 <Text kind="small" tone="ink" style={styles.letter}>
@@ -69,17 +70,17 @@ export function Shortcuts({ close }: { close: () => void }) {
               </View>
             </View>
           ))}
-        </View>
+        </Group>
       ))}
     </Sheet>
   );
 }
 
 const useStyles = themed((c) => ({
-  group: { gap: 4 },
-  title: { fontWeight: "600" },
+  divide: { borderTopColor: c.line, borderTopWidth: 1 },
   row: {
-    minHeight: 28,
+    minHeight: 39,
+    paddingVertical: 5,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -87,13 +88,15 @@ const useStyles = themed((c) => ({
   },
   label: { flexShrink: 1 },
   key: {
-    minWidth: 26,
+    minWidth: 30,
     alignItems: "center",
-    paddingHorizontal: 7,
-    paddingVertical: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderWidth: 1,
-    borderColor: c.edge,
-    borderRadius: 6,
+    borderBottomWidth: 2,
+    borderColor: c.line,
+    borderBottomColor: c.edge,
+    borderRadius: 8,
     backgroundColor: c.soft,
   },
   letter: { fontFamily: mono },
