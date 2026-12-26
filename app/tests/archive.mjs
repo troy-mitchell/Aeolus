@@ -13,7 +13,13 @@ import { DatabaseSync } from "node:sqlite";
 import { chromium } from "playwright-core";
 import { choice, spoken } from "../../client/archive.js";
 import { language, tr, translations } from "../../client/text.js";
-import { leave, reload, until, wheel } from "../../tests/browser-client.mjs";
+import {
+  leave,
+  reload,
+  settled as shown,
+  until,
+  wheel,
+} from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { database, long as conversation } from "./conversation-data.mjs";
@@ -257,6 +263,10 @@ async function scenario(options) {
       if (below === "drawer" && !phone) continue;
       await d.visit(id, "Field notes");
       await item("draft").fill("Read below " + below);
+      // The list leaves its end only for a hand. A drawer or a menu keeps the
+      // hand away, so a script goes on from there.
+      await shown(page);
+      await wheel(page, item("entries"), -400);
       await page.emulateMedia({ reducedMotion: "no-preference" });
       if (below === "drawer") await d.drawer();
       if (below === "menu") {
@@ -266,19 +276,29 @@ async function scenario(options) {
       await item("entries").evaluate((list, up) => {
         let step = 1;
         list.scrollTop -= up;
-        const moving = setInterval(() => {
-          if (!list.isConnected) return clearInterval(moving);
+        // Two steps within one frame would be none.
+        requestAnimationFrame(function move() {
+          if (!list.isConnected) return;
           list.scrollTop += step = -step;
-        }, 50);
+          requestAnimationFrame(move);
+        });
       }, up);
-      await page.waitForTimeout(700);
-      const [row, top] = await place();
+      // Without a frame for a while the list rests, and its place is written.
+      // Then go on to the next one.
+      let row, top;
+      for (let i = 0; i < 6; i++) {
+        await page.waitForTimeout(700);
+        [row, top] = await place();
+        if ((await written()) !== row) break;
+        await item("entries").evaluate((list) => (list.scrollTop -= 1500));
+      }
       assert.notEqual(await written(), row, "it still moves");
       if (below === "menu") await item("action-archive").click();
       else await f.api(`subjects/${id}/archive`, {});
       await d.heading(tr("Console"));
       await d.gone("entry-reply-notes39");
-      assert.equal(await written(), row, "archived below " + below);
+      // It is written as the screen goes, after its movement on a phone.
+      await until(async () => (await written()) === row, "the place: " + row);
       await page.emulateMedia({ reducedMotion: "reduce" });
       await look(d, id);
       await item("restore").click();
