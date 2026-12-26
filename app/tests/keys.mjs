@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { shortcuts } from "../../client/keys.js";
+import { dark, light } from "../../client/theme.js";
 import {
   leave,
   reload,
@@ -2163,6 +2164,17 @@ const cases = {
           await ui.still();
         }
         await ui.at("ask-notes58");
+        const frame = await page.evaluate(
+          () =>
+            getComputedStyle(document.activeElement.lastElementChild, "::after")
+              .borderLeftColor,
+        );
+        const green = (theme === "dark" ? dark : light).green;
+        const rgb = green
+          .slice(1)
+          .match(/../g)
+          .map((part) => parseInt(part, 16));
+        assert.equal(frame, "rgb(" + rgb.join(", ") + ")");
         await ui.shot("console");
         await ui.full("notes", "Field notes");
         await ui.wheel(1e5);
