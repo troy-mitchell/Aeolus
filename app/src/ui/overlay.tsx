@@ -100,18 +100,30 @@ const margin = 8;
  * before the former drawing ends. The sheets of that one belong to a session
  * that is over, so each drawing has a list of its own.
  */
-const drawing = () => store<Layer[]>([]);
+const drawing = () =>
+  Object.assign(store<Layer[]>([]), {
+    corner: store<Corner | undefined>(undefined),
+  });
 type Layers = ReturnType<typeof drawing>;
 /** The newest one, for a question that no component asks. */
 let latest = drawing();
 const Above = createContext(latest);
 /** What a toast offers beside its text, for example "Undo". */
-type Offer = { label: string; run: () => void };
+type Offer = {
+  label: string;
+  run: () => void;
+  /** Withdraw an action that no longer applies, even on another device. */
+  watch?: (withdraw: () => void) => () => void;
+};
 type Message = { text: string; path?: string; offer?: Offer };
 const messages = store<Message | undefined>(undefined);
+function dismiss(message: Message) {
+  if (messages.get() !== message) return false;
+  messages.set(undefined);
+  return true;
+}
 /** Where the content of the floating sheet begins. */
 type Corner = { top: number; left: number };
-let corner: Corner | undefined;
 /** The layer that something is in. Undefined on the screen. */
 const Within = createContext<string | undefined>(undefined);
 
@@ -245,15 +257,6 @@ export function Answers(props: {
 export const toast = (text: string, offer?: Offer) =>
   messages.set({ text, offer });
 
-/** `above` everything of a sheet, or `under` the heading of a floating one. */
-function clear(layers: Layers): { above: boolean; under?: Corner } {
-  const front = layers
-    .get()
-    .filter((l) => !l.leaving)
-    .at(-1);
-  return { above: !!front, under: front?.float && corner };
-}
-
 /** Retire a failed send's notice as soon as its retry lands. A concurrent
  * reply, a toast about a different action or a copy confirmation stays. */
 export function commandNotice(path: string, note?: string) {
@@ -317,7 +320,7 @@ export function Overlays({ children }: { children: ReactNode }) {
             />
           </Within.Provider>
         ))}
-        <Toast />
+        <Toast front={list.filter((layer) => !layer.leaving).at(-1)} />
       </View>
     </Above.Provider>
   );
@@ -420,11 +423,11 @@ const LayerView = memo(function LayerView(props: {
     if (!float || leaving) return;
     const top = (aside ? over + bar : Math.max(over + 10, above)) + size.head;
     const own = { top, left: aside ? window.width - column.float : 0 };
-    corner = own;
+    layers.corner.set(own);
     return () => {
-      if (corner === own) corner = undefined;
+      if (layers.corner.get() === own) layers.corner.set(undefined);
     };
-  }, [!float, leaving, aside, over, above, size.head, window.width]);
+  }, [layers, !float, leaving, aside, over, above, size.head, window.width]);
   // A part that is added later does not hide the others again.
   const ready =
     !!opened.current ||
@@ -638,14 +641,16 @@ const LayerView = memo(function LayerView(props: {
                   )}
                   {float ? (
                     <View style={styles.title}>{float.heading}</View>
-                  ) : layer.heading ?? (
-                  <Text
-                    kind="title"
-                    lines={question ? undefined : 2}
-                    style={question ? styles.center : styles.title}
-                  >
-                    {layer.title}
-                  </Text>
+                  ) : (
+                    (layer.heading ?? (
+                      <Text
+                        kind="title"
+                        lines={question ? undefined : 2}
+                        style={question ? styles.center : styles.title}
+                      >
+                        {layer.title}
+                      </Text>
+                    ))
                   )}
                   {!question && (
                     <IconButton
@@ -709,9 +714,13 @@ const LayerView = memo(function LayerView(props: {
   );
 });
 
-function Toast() {
+/** Follow the front sheet as it opens, resizes or leaves. Moving an
+ * existing message must not restart its timer or announce it again. */
+function Toast({ front }: { front?: Layer }) {
   const themedStyles = useStyles();
-  const layers = useContext(Above);
+  const { corner } = useContext(Above);
+  const origin = useSyncExternalStore(corner.subscribe, corner.get, corner.get);
+  const under = front?.float && origin;
   const { top } = useSafeAreaInsets();
   const bottom = useBottom();
   const message = useSyncExternalStore(
@@ -719,30 +728,32 @@ function Toast() {
     messages.get,
     messages.get,
   );
-  const [shown, setShown] = useState<Message & ReturnType<typeof clear>>();
+  const [shown, setShown] = useState<Message>();
   const at = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!message) return move(at, 0, "leave", () => setShown(undefined));
-    // What closes with the same change is no longer in the way by now.
-    setShown({ ...message, ...clear(layers) });
+    setShown(message);
     move(at, 1, "enter");
     AccessibilityInfo.announceForAccessibility(message.text);
-    const timer = setTimeout(
-      () => messages.set(undefined),
-      message.offer ? 10_000 : 5000,
-    );
-    return () => clearTimeout(timer);
+    const retire = () => dismiss(message);
+    const off = message.offer?.watch?.(retire);
+    const timer = setTimeout(retire, message.offer ? 10_000 : 5000);
+    return () => {
+      off?.();
+      clearTimeout(timer);
+    };
   }, [message, at]);
   if (!shown) return null;
-  const { text, offer } = message ?? shown;
+  const active = message ?? shown;
+  const { text, offer } = active;
   return (
     <View
       pointerEvents="box-none"
       style={[
         styles.message,
-        shown.under
-          ? { top: shown.under.top + 6, left: shown.under.left + side }
-          : shown.above
+        under
+          ? { top: under.top + 6, left: under.left + side }
+          : front
             ? { top: top + 10 }
             : { bottom: bottom + 128 },
       ]}
@@ -762,7 +773,7 @@ function Toast() {
       >
         <Pressable
           accessibilityLiveRegion="polite"
-          onPress={() => messages.set(undefined)}
+          onPress={() => dismiss(active)}
           style={themedStyles.toast}
         >
           <Text tone="bg" style={styles.shrink}>
@@ -773,8 +784,7 @@ function Toast() {
               id="toast-action"
               accessibilityRole="button"
               onPress={() => {
-                messages.set(undefined);
-                offer.run();
+                if (dismiss(active)) offer.run();
               }}
               fill="solid"
               style={themedStyles.offer}

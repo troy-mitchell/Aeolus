@@ -151,6 +151,12 @@ Show the full destination name and directory before restoring or deleting.
 Group the items that stay separately from the items that will be deleted.
 Keep the confirmation action outside the scrollable content.
 
+A temporary message follows the frontmost surface. Place it above the
+composer, below a floating heading or above a question, clear of the
+choices. Moving it keeps its expiry and must not announce it twice.
+Withdraw an undo action as soon as the corresponding archive ends,
+including when another device restores or deletes the conversation.
+
 ## Usage
 
 Put the role bars in a single glass button. Reserve the slots for the

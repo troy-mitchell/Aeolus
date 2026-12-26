@@ -530,9 +530,26 @@ function createSession() {
         const shown = float?.subject ?? (page === "chat" && below);
         const name = title(state, subject);
         if (!(await shelve(subject, "archive"))) return;
+        // A restore or deletion can arrive through another screen or device.
+        // An earlier Undo must never restore a later archive of this subject.
+        const target = live?.client;
+        const at = resting(view.get().state, subject)?.at;
+        if (!target || at === undefined) return;
+        const current = () =>
+          live?.client === target &&
+          resting(view.get().state, subject)?.at === at;
         toast(tr("Archived") + " · " + name, {
           label: tr("Undo"),
-          run: () => void restore(subject, shown === subject),
+          watch(withdraw) {
+            const check = () => {
+              if (!current()) withdraw();
+            };
+            check();
+            return view.subscribe(check);
+          },
+          run() {
+            if (current()) void restore(subject, shown === subject);
+          },
         });
       },
       restore,

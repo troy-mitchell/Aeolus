@@ -305,6 +305,7 @@ async function scenario(options) {
       await d.heading("Field notes");
       await item(row).waitFor();
       await page.waitForTimeout(400);
+      assert.equal(await item("toast-action").count(), 0, "already restored");
       const [again, now] = await place();
       assert.equal(again, row);
       assert(Math.abs(now - top) <= 3, `${top} became ${now}`);
@@ -395,7 +396,46 @@ async function scenario(options) {
     await below(said);
     await capture("float-undo");
     assert.equal(await item("draft").inputValue(), "");
-    await item("toast-action").click();
+
+    // The offer stays live when a different project and its sheet open.
+    // Its place follows the surface, without a second notification.
+    await press("Reader");
+    await floats("Reader");
+    const button = item("toast-action");
+    const belowHeading = async () => {
+      const head = await box(item("close"));
+      const offer = await box(button);
+      return (
+        offer &&
+        offer.y >= head.y + head.height &&
+        offer.y < head.y + head.height + 40
+      );
+    };
+    await until(belowHeading, "an existing offer moves below the new heading");
+    await of("float-conversation").click();
+    await item("archive").waitFor();
+    await until(
+      async () => (await box(button))?.y < 48,
+      "the sheet keeps its controls clear",
+    );
+    await page.keyboard.press("Escape");
+    await floats("Reader");
+    await until(belowHeading, "the offer returns to the project");
+    await page.keyboard.press("Escape");
+    await landed();
+    await below(said);
+    await button.click();
+    await floats("Field notes");
+    await same(there);
+
+    // A restore on another device retires only this offer.
+    await of("float-conversation").click();
+    await item("archive").click();
+    await landed();
+    await button.waitFor();
+    await f.api("subjects/" + id + "/restore", {});
+    await d.gone("toast-action");
+    await press("Field notes");
     await floats("Field notes");
     await same(there);
 
