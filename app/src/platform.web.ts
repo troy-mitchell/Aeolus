@@ -1,4 +1,5 @@
-import { useLayoutEffect } from "react";
+import { useInsertionEffect, useLayoutEffect } from "react";
+import { useWindowDimensions } from "react-native";
 import type { Theme } from "./ui";
 
 type Needs = Parameters<
@@ -9,26 +10,37 @@ type Needs = Parameters<
 // without changing the size of the layout viewport. Move the whole app,
 // including sheets, together. Let the browser alone handle pinch zoom.
 export function useWindowFrame() {
-  useLayoutEffect(() => {
+  // Resize the root in the same commit as the panels. Applying the new
+  // width directly in the resize event paints the old columns in the new
+  // space for one frame. Near the end that can clamp the reader's offset.
+  const size = useWindowDimensions();
+  // Set the frame's CSS before any child layout effect can measure text.
+  useInsertionEffect(() => {
     const root = document.getElementById("root");
     const view = window.visualViewport;
     if (!root || !view) return;
     const fit = () => {
       const { width, height, scale, offsetTop, offsetLeft } = view;
-      if (scale !== 1 || !width || !height) return;
+      if (scale !== 1 || !width || !height || Math.round(width) !== size.width)
+        return;
       root.style.width = Math.round(width) + "px";
       root.style.height = Math.round(height) + "px";
       root.style.top = Math.max(0, Math.round(offsetTop)) + "px";
       root.style.left = Math.max(0, Math.round(offsetLeft)) + "px";
     };
     fit();
-    view.addEventListener("resize", fit);
     view.addEventListener("scroll", fit);
     window.addEventListener("pageshow", fit);
     return () => {
-      view.removeEventListener("resize", fit);
       view.removeEventListener("scroll", fit);
       window.removeEventListener("pageshow", fit);
+    };
+  }, [size]);
+  // Retain the last usable frame through zoom and zero-sized reports.
+  useLayoutEffect(() => {
+    const root = document.getElementById("root");
+    if (!root || !window.visualViewport) return;
+    return () => {
       for (const key of ["width", "height", "top", "left"])
         root.style.removeProperty(key);
     };

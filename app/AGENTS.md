@@ -54,8 +54,9 @@ reads at startup.
   none to the page.
 - Size the app once at the root. On a phone the keyboard can pan or
   shrink the visual viewport while the layout viewport stays put. Keep
-  the editor, sheets and safe areas in that same frame. Leave pinch zoom
-  to the browser.
+  the editor, sheets and safe areas in that same frame. Commit a new
+  width with the matching panel layout. A frame with the previous
+  columns can move a reader near the end. Leave pinch zoom to the browser.
 - Interpret no HTML from a message. Load no remote image and put no credential
   in a URL.
 - Keep the primary token out of persistent browser storage. Remember a device

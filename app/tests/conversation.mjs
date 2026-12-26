@@ -2004,18 +2004,23 @@ const cases = {
     assert((await near.place()).left > 60);
     const place = await near.stored(id);
     // In a high window nothing is left below the line, so it moves down.
+    let height;
     for (let i = 0; i < 2; i++) {
       await near.turn(1360, 1300);
       await near.rest();
       assert(Math.abs((await near.place()).left) <= 1);
       assert.deepEqual(await near.stored(id), place);
+      // Measure where the line landed in this font and column. Leave
+      // half the 60-point follow distance below it in the shorter window.
+      const [clamped, tall] = await near.part(last);
+      height = 1300 - Math.round((part - clamped) * tall) - 30;
       const again = () => near.turn(420);
       await kept(near, last, part, again, "in a lower window again");
       assert.deepEqual(await near.stored(id), place);
     }
-    await kept(near, last, part, () => near.turn(1360), "near the end");
+    await kept(near, last, part, () => near.turn(1360, height), "near the end");
     const { left } = await near.place();
-    assert(left > 0 && left < 60, "the end is near: " + left);
+    assert(Math.abs(left - 30) <= 2, "the end is near: " + left);
     // The browser reports a scroll position again, which nobody has changed.
     await near.list.evaluate((n) => n.dispatchEvent(new Event("scroll")));
     await near.rest();
