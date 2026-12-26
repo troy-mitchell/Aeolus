@@ -29,6 +29,7 @@ import {
   touch,
 } from "../ui";
 import { usePlace } from "../place";
+import { announcement } from "../ui/platform";
 import { docked } from "../ui/sizes";
 import { move } from "../ui/motion";
 import { RunMark, tones } from "./RunMark";
@@ -123,9 +124,8 @@ export function WorkView({ id, work }: { id: string; work: Work }) {
         accessibilityLiveRegion="polite"
         selectable={false}
         style={styles.said}
-      >
-        {said}
-      </Text>
+        {...announcement(said)}
+      />
       <View aria-hidden pointerEvents="none">
         <HeadLine head={head} still={waits} />
         <View>

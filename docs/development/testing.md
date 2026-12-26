@@ -594,10 +594,10 @@ AEOLUS_TEST_TAILNET=100.64.0.1 unshare --user --map-root-user --net sh -c '
   exec node app/tests/settings.mjs /absolute/app /absolute/screenshots'
 ```
 
-Wait for focus before injecting keys on an emulator. Check the address and
-port before connecting. Keep the token masked and check only the length
-of the entry before the daemon verifies it. Never print the token on a
-failed check.
+Wait for focus before injecting keys on an emulator. Send long inputs in
+short groups and check the address and port before connecting. Keep the token
+masked and check only the length of the entry before the daemon verifies it.
+Never print the token on a failed check.
 
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
@@ -612,8 +612,12 @@ Tailscale connection.
 the conversation scenario with the native scroll view, the keyboard, the back
 action, larger text and the dark mode. It returns to a line after the process
 has ended and stays at it when the phone turns. The `swiping` case opens the
-projects from the edge, also above a table. The `sending` case holds a message
-back and requires the empty field, the keyboard and an unmoved row. The
+projects from the edge, also above a table. The `writing` case opens Write,
+reopens a draft beside Send and follows one numbered line as the keyboard
+opens and closes. The `sending` case holds a message back and requires an
+empty field, an open keyboard, one visible status and a separate label for
+screen readers. Measure the gap to the previous reply with both edges in
+view so the keyboard cannot hide the reference point. The
 `floating` case opens a project above the console, presses two keys on the
 software keyboard, lets a draft grow above it and closes the project with
 the back action and a swipe. The `appearance` case checks the native radio

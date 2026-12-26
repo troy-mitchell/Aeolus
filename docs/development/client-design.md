@@ -152,6 +152,10 @@ behind the activity ring and keep the status in words next to the agent.
 A completed run takes one line. Changing tools, elapsed time or preview
 content must leave the reader's selection in place.
 
+Announce a change of phase once to a screen reader. Keep the announcement
+separate from the clock and changing progress lines. On Android use a
+label so there is no second copy of the status to paint over the card.
+
 On short screens share one footer row between Usage, Settings and the
 theme switch. Keep full hit targets and spoken labels when only the icons
 fit. Leave room to see the archive heading and the rows it opens.

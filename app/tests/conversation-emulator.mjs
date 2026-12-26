@@ -13,6 +13,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
+import { typeText } from "./android-input.mjs";
 import {
   database,
   liveReply,
@@ -104,7 +105,7 @@ const back = () => shell("input", "keyevent", 4);
 const keyboard = () =>
   /mInputShown=true/.test(shell("dumpsys", "input_method"));
 const launch = () => shell("am", "start", "-W", "-n", app + "/.MainActivity");
-const input = (text) => shell("input", "text", text.replaceAll(" ", "%s"));
+const input = (text) => typeText(shell, text);
 const draft = async (text) =>
   until("the draft " + text, () =>
     seen((n) => n.id === "draft" && n.text === text),
@@ -149,6 +150,7 @@ function reading(from, to) {
     (n) =>
       n.text &&
       n.top > from &&
+      n.bottom > n.top &&
       n.bottom < to &&
       list.filter((other) => other.text === n.text).length === 1,
   );
@@ -288,6 +290,19 @@ const toEnd = async () => {
   }
   await atEnd();
 };
+// Many paragraphs in the long history repeat. Give each visible line a
+// distinct name so the same text can be followed as the keyboard moves.
+async function openSample() {
+  const name = fresh("record");
+  const lines = Array.from(
+    { length: 60 },
+    (_, i) => `Source ${name}, line ${100 + i}.`,
+  );
+  add(name, lines.join("\n\n"));
+  await project("notes");
+  await toEnd();
+  await byText(lines.at(-1));
+}
 /** The heading of a reply is at the upper edge, below at most one line. */
 const begins = (name) =>
   until("the heading of " + name, () => {
@@ -813,11 +828,12 @@ const cases = {
     const end = `Reply ${last} ends here.`;
     await byText(end);
     posts.length = 0;
-    // The room beside the button belongs to the field.
-    const { left, y } = await byId("send");
-    press({ x: Math.round(left - 60 * density), y });
+    // The empty composer starts in the dock. Write expands the same field.
+    await byId("dock-chat");
+    await tap("draft");
     await until("the keyboard", keyboard);
-    await wait(1000);
+    await find("the focused composer", (n) => n.id === "draft" && n.focused);
+    await gone("the dock", (n) => n.id === "dock-chat");
     await byText(end);
     await atEnd();
     const { height } = { height: shell("wm", "size").match(/x(\d+)/)[1] };
@@ -830,6 +846,15 @@ const cases = {
     input("Two");
     await draft("One\nTwo");
     assert.deepEqual(posts, [], "Enter sent the draft");
+    // A draft keeps the expanded field. The room beside Send must still
+    // belong to it after the keyboard goes away.
+    back();
+    await until("no keyboard", () => !keyboard());
+    await draft("One\nTwo");
+    const { left, y } = await byId("send");
+    press({ x: Math.round(left - 60 * density), y });
+    await until("the keyboard again", keyboard);
+    await draft("One\nTwo");
     for (let i = 0; i < 12; i++) shell("input", "keyevent", 66);
     await wait(500);
     const field = await byId("draft");
@@ -844,8 +869,7 @@ const cases = {
     await byText(end);
     ok("the composer stays above the keyboard and Enter makes a new line");
 
-    await project("notes");
-    await toEnd();
+    await openSample();
     await drag(400);
     await drag(400);
     // Follow a line in the upper half, which the keyboard does not cover.
@@ -909,16 +933,20 @@ const cases = {
     await project(created.subjectId);
     posts.length = 0;
     await tap("draft");
+    await until("the keyboard", keyboard);
+    await find("the focused composer", (n) => n.id === "draft" && n.focused);
     input(text);
     await draft(text);
     // Ctrl and Enter of a hardware keyboard.
     shell("input", "keycombination", 113, 66);
     await byText("ok " + text);
     await finished(2);
-    await find(
-      "empty draft",
-      (n) => n.id === "draft" && /^Message/.test(n.text),
-    );
+    const empty = () =>
+      find(
+        "empty focused draft",
+        (n) => n.id === "draft" && n.focused && /^Message/.test(n.text),
+      );
+    await empty();
     assert.deepEqual(
       posts.filter((path) => path.endsWith("/send")),
       [`subjects/${created.subjectId}/send`],
@@ -932,32 +960,48 @@ const cases = {
     await until("the keyboard", keyboard);
     held = new Set();
     await tap("send");
-    await find("the mark", (n) => /Sending…/.test(n.text + n.label));
+    // The live region names the whole card. Only the status beside the
+    // architect should draw the words, even with Android's text contrast.
+    const marks = await until("the mark", () => {
+      const list = nodes();
+      if (list.some((n) => n.text === "Sending…")) return list;
+    });
+    assert.equal(marks.filter((n) => n.label === "Sending…").length, 1);
+    assert.equal(marks.filter((n) => n.text === "Sending…").length, 1);
+    capture("sending");
     assert(keyboard(), "Sending closed the keyboard");
     input("And the third");
     await draft("And the third");
-    capture("sending");
     await wait(500);
-    // Its reply can come at once, and the list follows that. So measure from
-    // the text above it.
-    const above = () => {
-      const list = nodes();
-      const [own, ...more] = list.filter((n) => n.text === later);
-      const before = list.find((n) => n.text === "ok " + text);
-      assert.equal(more.length, 0, "The message is there twice");
-      return own.top - before.top;
+    // Its reply can come at once, and the list follows that. Compare the
+    // gap to the previous reply. Android clips bounds at the viewport and
+    // can even give a row above it a bottom smaller than its top.
+    const above = async () => {
+      for (let i = 0; i < 4; i++) {
+        const list = nodes();
+        const area = list.find((n) => n.id === "entries");
+        const [own, ...more] = list.filter((n) => n.text === later);
+        const before = list.find((n) => n.text === "ok " + text);
+        assert.equal(more.length, 0, "The message is there twice");
+        assert(own && own.top > area.top && own.bottom < area.bottom);
+        if (before && before.bottom > area.top && before.bottom > before.top)
+          return own.top - before.bottom;
+        await drag(70);
+      }
+      assert.fail("Could not see both messages");
     };
-    const place = above();
+    const place = await above();
     release();
     await gone("mark", (n) => /Sending…/.test(n.text + n.label));
     await finished(3);
     await byText("ok " + later);
-    assert(Math.abs(above() - place) <= 2, "The message moved");
+    assert(Math.abs((await above()) - place) <= 2, "The message moved");
     await draft("And the third");
     assert(keyboard(), "The answer closed the keyboard");
     assert.equal(posts.filter((path) => path.endsWith("/send")).length, 2);
     shell("input", "keycombination", 113, 29);
     shell("input", "keyevent", 67);
+    await empty();
     ok("a message leaves the field at once and keeps its place");
 
     input("Kept in the dark");
@@ -977,8 +1021,7 @@ const cases = {
     await draft("Kept in the dark");
     await byText("ok " + text);
     capture("large-dark");
-    await project("notes");
-    await toEnd();
+    await openSample();
     capture("large-dark-notes");
     await drag(400);
     const line = reading();

@@ -10,6 +10,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
+import { typeText } from "./android-input.mjs";
 
 const id = "io.github.troymitchell.aeolus";
 const [apk, screenshots] = process.argv.slice(2);
@@ -73,7 +74,7 @@ async function type(name, value) {
   // The edit and the next key can race on a busy emulator. Wait for the
   // field again and never report the credential as part of a failure.
   await find(name + " after clearing", here);
-  shell("input", "text", value.replaceAll(" ", "%s"));
+  typeText(shell, value);
   await find(
     name + " input",
     (n) =>

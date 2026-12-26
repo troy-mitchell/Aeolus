@@ -175,6 +175,11 @@ export const cut = {
 
 export const spoken: TextProps = { accessibilityLiveRegion: "polite" };
 
+// A browser needs a change in the text of the live region.
+export function announcement(text: string): TextProps {
+  return { children: text };
+}
+
 export const tabKeys = {
   onKeyDown(event: Key<HTMLElement>) {
     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[

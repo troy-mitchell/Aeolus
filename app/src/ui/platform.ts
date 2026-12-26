@@ -87,6 +87,11 @@ export const usePress = (
 export const cut: TextProps = {};
 /** A screen reader says the text when it changes. */
 export const spoken: TextProps = {};
+/** Give the whole region a name without painting a second copy of the words.
+ * Android can draw transparent text in black. */
+export function announcement(text: string): TextProps {
+  return { accessible: true, accessibilityLabel: text };
+}
 /** Let the arrow keys choose between the tabs or radio buttons in this View. */
 export const tabKeys: ViewProps = {};
 /**
