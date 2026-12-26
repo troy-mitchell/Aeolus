@@ -87,6 +87,8 @@ type Goal = {
   y?: number;
   still?: number;
   tries?: number;
+  /** Its row was not mounted in the last frame. */
+  late?: boolean;
 };
 
 /** A row, and how far below the upper edge of the screen it is. */
@@ -370,10 +372,30 @@ export function ConversationList(props: {
       goal ??= {};
       chase();
     }
+    /**
+     * Android holds the first child on the screen while rows mount. Where the
+     * row of a goal is still missing that is the room below, and the row then
+     * pushes it to the end together with the reader. A command also overtakes
+     * what is drawn in the same frame. So mount the row and wait one more frame.
+     */
+    function awaits(goal: Goal) {
+      const i = goal.key === undefined ? undefined : at.index(goal.key);
+      if (i === undefined || offset(list.current!) !== undefined) return false;
+      const late = goal.late;
+      goal.late = !covers(mounted(), { first: i, end: i + 1 });
+      if (!goal.late) return !!late;
+      if (!late) redraw();
+      goal.tries = (goal.tries ?? 0) + 1;
+      return goal.tries <= 90;
+    }
     function chase() {
       if (frame !== undefined) cancelAnimationFrame(frame);
       frame = undefined;
       if (!goal || goal.animated || gone) return;
+      if (awaits(goal)) {
+        frame = requestAnimationFrame(chase);
+        return;
+      }
       y = offset(list.current!) ?? y;
       const to = want(goal);
       const there = Math.abs(y - to) <= 1;

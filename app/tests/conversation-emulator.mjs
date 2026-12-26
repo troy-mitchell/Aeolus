@@ -304,8 +304,16 @@ const begins = (name) =>
   until("the heading of " + name, () => {
     const list = nodes();
     const row = list.find((n) => n.id === "entry-reply-" + name);
+    // Android clips the bounds of the row, so its top is at the edge even if
+    // only its end is visible. Its first line has to be there as well.
+    const first = list.find((n) => n.text.startsWith(`Reply ${name} begins`));
     const { top } = list.find((n) => n.id === "entries") ?? {};
-    return row && row.top >= top && row.top - top < 40 * density;
+    return (
+      row &&
+      first?.bottom > first?.top &&
+      row.top >= top &&
+      row.top - top < 40 * density
+    );
   });
 const setting = (...args) => shell("settings", "put", ...args);
 
