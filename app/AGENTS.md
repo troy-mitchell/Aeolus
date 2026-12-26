@@ -337,9 +337,10 @@ the old heights are known. Until the reader moves, the list returns to that line
 at every width and after a late font, and the line is also what is written down.
 Never drop a measured height without measuring again in the same step. The list
 would take a guess for its end and lead the reader there. A scroll event without
-a movement decides nothing. A movement counts before its event arrives: `look()`
-drops the line when the list is drawn or asked for a place, so that a reader who
-scrolls and leaves at once is remembered where they were.
+a movement cannot detect a reader leaving the end. If `look()` observes the
+new offset before its event, use the matching viewport to update both the
+line and the decision to follow the end. Keep pending jumps and changes in
+row heights separate. A tab can be hidden in the very same frame.
 
 Never scroll from a row. Whatever the list does by itself ends when the reader
 scrolls, with a finger through `onScrollBeginDrag` and in a browser with the

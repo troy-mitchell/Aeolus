@@ -381,6 +381,12 @@ const cases = {
       await ui.of("draft").waitFor();
       await ui.title("Console");
       assert.equal(await item("create").count(), 0);
+      // Finish the turn before another client measures the console. A reply
+      // that arrives after it leaves adds a line for what is new on return.
+      await ui
+        .of("entries")
+        .getByText("ok Check the parser", { exact: true })
+        .waitFor();
       await ui.end();
     }
     ok("a new project floats, too");
@@ -501,16 +507,43 @@ const cases = {
       await ui.projects();
       await item("subject-notes").click();
       await ui.floats("Field notes");
-      await of("earlier").click();
-      await ui.scroll(of("entries"), -1700);
-      await of("draft").fill(text);
-      await of("draft").evaluate((field) => field.setSelectionRange(6, 9));
-      const place = await ui.place(of("entries"));
       const top = (list) =>
         list
           .getByTestId(/^entry-/)
           .first()
           .getAttribute("data-testid");
+      if (motion) await of("earlier").click();
+      else {
+        // The press can arrive before the scroll event. The new page goes
+        // above the old first row, without taking the reader to either end.
+        const first = await of("earlier").evaluate((button) => {
+          const list = button.closest("[data-testid=entries]");
+          list.scrollTop = 0;
+          const row = list.querySelector("[data-testid^=entry-]");
+          const top =
+            row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+          button.click();
+          return { row: row.dataset.testid, top };
+        });
+        await until(
+          async () => (await top(of("entries"))) !== first.row,
+          "an earlier page",
+        );
+        // A request can now fill the space above the reply.
+        const after = await of(first.row).evaluate(
+          (row) =>
+            row.getBoundingClientRect().top -
+            row.closest("[data-testid=entries]").getBoundingClientRect().top,
+        );
+        assert(
+          Math.abs(after - first.top) <= 1,
+          `earlier messages moved ${first.row} from ${first.top} to ${after}`,
+        );
+      }
+      await ui.scroll(of("entries"), -1700);
+      await of("draft").fill(text);
+      await of("draft").evaluate((field) => field.setSelectionRange(6, 9));
+      const place = await ui.place(of("entries"));
       const oldest = await top(of("entries"));
       if (!motion) await ui.shot("draft");
       // The full one needs several frames to find its place. Make them slow.

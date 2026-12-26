@@ -22,7 +22,11 @@ export const offset = (_list: ScrollViewInstance): number | undefined =>
  * changes. React Native does it in the same frame as the change, through
  * maintainVisibleContentPosition.
  */
-export const holdChild = (_list: ScrollViewInstance, _index: number) => {};
+export const holdChild = (
+  _list: ScrollViewInstance,
+  _index: number,
+  _follows: boolean,
+) => {};
 /**
  * Hold it also when a row changes by itself, as in a browser when a font
  * arrives after the text. Here a text has its height at once. `changed` has to

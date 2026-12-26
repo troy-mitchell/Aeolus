@@ -2043,6 +2043,16 @@ const cases = {
     });
     assert.equal((await end.stored(id)).end, true);
     assert.equal(await end.item("latest").count(), 0);
+    // Leave before the browser can deliver the scroll. Neither a later
+    // event nor a late measurement should undo the choice to leave the end.
+    const away = await end.stored(id, 240);
+    assert.equal(away.end, false, "left the end before the scroll event");
+    await end.rest();
+    assert.equal((await end.stored(id)).end, false);
+    assert.equal(await end.item("latest").count(), 1);
+    assert.equal((await end.stored(id, -240)).end, true);
+    await end.rest();
+    assert.equal(await end.item("latest").count(), 0);
     await end.close();
     ok("a reader at the end stays there at every width");
 

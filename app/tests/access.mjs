@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { enter, leave, reload } from "../../tests/browser-client.mjs";
+import { enter, leave, reload, settled } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { database, long } from "./conversation-data.mjs";
@@ -598,6 +598,7 @@ const place = (s) =>
     return [row.dataset.testid, row.getBoundingClientRect().top - top];
   });
 async function stays(s, [id, top]) {
+  await settled(s.page);
   const now = await place(s);
   assert.equal(now[0], id);
   assert(Math.abs(now[1] - top) <= 2, `${id}: ${top} became ${now[1]}`);
@@ -738,12 +739,17 @@ async function drafts(served, token) {
   await two.item("subject-history").click();
   await enter(two.page);
   await two.item("entry-reply-history59").waitFor();
+  await settled(two.page);
   await two.item("entries").evaluate((list) => list.scrollBy(0, -2345));
-  await two.page.waitForTimeout(700);
+  // A closed page need not send pagehide. Check the durable position
+  // from a normal pause here. The archive below interrupts a movement.
+  await two.page.waitForFunction(
+    () =>
+      JSON.parse(localStorage.getItem("aeolus.places"))?.history?.end === false,
+  );
   const left = await place(two);
   await two.page.close();
   one = await open(address);
-  await one.page.waitForTimeout(400);
   await stays(one, left);
   step("a new tab continues where the last one stopped reading");
 
@@ -761,7 +767,6 @@ async function drafts(served, token) {
   for (const s of [one, late]) {
     await s.page.bringToFront();
     await shows(s, "Kept for later");
-    await s.page.waitForTimeout(400);
     await stays(s, further);
   }
   await late.page.close();
@@ -907,6 +912,7 @@ async function refusing(token) {
       await item("subject-history").click();
       await enter(page);
       await item("entry-reply-history59").waitFor();
+      await settled(page);
       await item("entries").evaluate((list) => list.scrollBy(0, -900));
       await page.waitForTimeout(700);
       const left = await place(s);
@@ -920,7 +926,6 @@ async function refusing(token) {
       await item("subject-history").click();
       await enter(page);
       await item(left[0]).waitFor();
-      await page.waitForTimeout(400);
       await stays(s, left);
       await item("main-link").click();
       await item("send").click();

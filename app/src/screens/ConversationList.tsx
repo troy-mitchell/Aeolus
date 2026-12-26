@@ -429,10 +429,32 @@ export function ConversationList(props: {
      * turn() comes first.
      */
     function look() {
-      if (Math.abs(breadth() - width) >= 1) return;
-      const now = offset(list.current!) ?? y;
-      if (Math.abs(now - y) > 1) line = undefined;
+      const view = list.current;
+      if (!view) return;
+      const bounds = view.getBoundingClientRect();
+      if (Math.abs(bounds.width - width) >= 1) return;
+      const now = offset(view) ?? y;
+      const by = now - y;
       y = now;
+      if (Math.abs(by) <= 1) return;
+      line = undefined;
+      // A page can be hidden before its scroll event. Once we take the
+      // offset here the event sees no movement, so decide whether to keep
+      // following now. A pending change in row heights has its own shift.
+      if (settled && !shift) travel(by, bounds.height || height);
+    }
+    function travel(by: number, viewport: number) {
+      if (goal || keeping) return;
+      if (Math.abs(by) > 1) {
+        held = undefined;
+        brought = false;
+        line = undefined;
+      }
+      // Clearing a tall draft grows the list. Compare the offset and the
+      // viewport from the same measurement so that a clamp to the new end
+      // does not look like a reader scrolling up.
+      if (!line && close(y, viewport)) follow(true);
+      else if (by < -1) follow(false);
     }
     /**
      * The children of the scroll view, if all that was drawn is there. Android
@@ -512,7 +534,6 @@ export function ConversationList(props: {
 
     return {
       touched,
-      look,
       /** While rendering: which rows to mount and which one to hold. */
       draw(next_: RowModel[]) {
         const { shown } = latest.current;
@@ -592,6 +613,7 @@ export function ConversationList(props: {
       commit(hold: number) {
         const view = list.current!;
         if (!views()) return;
+        look();
         const { range } = next;
         fresh.clear();
         const turned = turn();
@@ -602,7 +624,7 @@ export function ConversationList(props: {
           anchor: next.anchor,
         };
         tell();
-        holdChild(view, hold);
+        holdChild(view, hold, follows);
         const now = offset(view);
         if (now !== undefined) {
           y = now;
@@ -652,21 +674,7 @@ export function ConversationList(props: {
         y = to;
         const by = y + shift - before;
         if (turned) back();
-        else if (!goal && !keeping) {
-          if (Math.abs(by) > 1) {
-            held = undefined;
-            brought = false;
-            line = undefined;
-          }
-          // Clearing a tall draft grows the list. The browser clamps the
-          // offset and can send this scroll before the new layout. Compare
-          // the two measurements from this event so that the clamp does
-          // not look like a reader scrolling up.
-          const viewport = nativeEvent.layoutMeasurement.height || height;
-          if (!line && close(to, viewport)) follow(true);
-          // Only the reader leaves the end. A keyboard does not.
-          else if (by < -1) follow(false);
-        }
+        else travel(by, nativeEvent.layoutMeasurement.height || height);
         check();
         latest.current.onMove();
       },
@@ -838,7 +846,6 @@ export function ConversationList(props: {
 
   const { range, above, below, floor, hold, viewport } = live.draw(rows);
   useLayoutEffect(() => {
-    live.look();
     live.commit(hold);
   });
   useLayoutEffect(() => live.open(), [live]);
