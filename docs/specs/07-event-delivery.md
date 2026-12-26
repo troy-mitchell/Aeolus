@@ -265,6 +265,11 @@ project and its exact run and attempt IDs. Reject stale or cancelling
 attempts and unsupported modes with HTTP 409. Console proposals cannot
 supply these fields.
 
+A message can arrive before the worker of a new turn has opened its input
+channel. It stays `sending` until then and is written once. It becomes
+`rejected` if the turn ends first, or if the channel is still missing 1.5
+seconds after the native client was found running.
+
 - `interrupt` requires `run.canInterrupt`. Record `actor` and `at` in Unix
   milliseconds on the input. The correction has its own delivery receipt.
   The earlier command's `interrupted` receipt confirms consumption before

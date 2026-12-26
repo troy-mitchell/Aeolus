@@ -74,7 +74,7 @@ function schedule(db: Store, input: NativeInput) {
       queues.delete(key);
       return;
     }
-    send(db, pending, Date.now() + 1500, () => {
+    send(db, pending, undefined, () => {
       queue.shift();
       if (queue.length) setImmediate(next);
       else queues.delete(key);
@@ -82,11 +82,14 @@ function schedule(db: Store, input: NativeInput) {
   }
 }
 
-// Never retry a write. A connection can race worker startup before any bytes have been sent.
+// Never retry a write. A connection can race worker startup before any bytes
+// have been sent. A busy machine takes long to start a worker, so the deadline
+// for its channel counts from when its client runs. A turn that ends before
+// that is no longer current.
 function send(
   db: Store,
   input: NativeInput,
-  deadline: number,
+  deadline: number | undefined,
   done: () => void,
 ) {
   function writable() {
@@ -120,7 +123,8 @@ function send(
   }
   let sent = false,
     retry = false;
-  const sock = createConnection(base(db.run(input.run)) + ".sock");
+  const path = base(db.run(input.run));
+  const sock = createConnection(path + ".sock");
   sock.setTimeout(2000, () => sock.destroy(Error("Input channel stalled")));
   sock.on("connect", () => {
     if (!writable() || !current()) {
@@ -138,7 +142,8 @@ function send(
     );
   });
   sock.on("error", (e: NodeJS.ErrnoException) => {
-    retry = !sent && e.code === "ENOENT" && Date.now() < deadline;
+    if (existsSync(path + ".pid")) deadline ??= Date.now() + 1500;
+    retry = !sent && e.code === "ENOENT" && Date.now() < (deadline ?? Infinity);
     if (!retry) fail(sent);
   });
   sock.on("close", () => {

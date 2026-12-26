@@ -693,7 +693,8 @@ test("a missing Codex executable preserves the original question for another ans
 test("thread-bound instructions rotate only at the next run boundary", async (t) => {
   const { db, d, s, close } = fixture();
   const { codex } = await import("../src/modules/architects/codex/adapter.ts");
-  const { noAssignments } = await import("../src/modules/delegation/setting.ts");
+  const { noAssignments } =
+    await import("../src/modules/delegation/setting.ts");
   const specs: any[] = [];
   const fake = Object.assign(new EventEmitter(), {
     stdin: Object.assign(new EventEmitter(), {
@@ -1270,7 +1271,10 @@ test("settling many background returns preserves history without flooding the in
     base(r) + ".inputs",
     JSON.stringify({ [r.attempt!]: "completed" }),
   );
-  writeFileSync(base(r) + ".done", JSON.stringify({ result: "Final", replies }));
+  writeFileSync(
+    base(r) + ".done",
+    JSON.stringify({ result: "Final", replies }),
+  );
   d.observe(r);
   const state = db.snapshot();
   const notices = state.inbox.filter((item) => item.subject === s.id);
@@ -1763,6 +1767,68 @@ test("a pending transfer cannot replay the original attempt after disabling hand
   assert.equal(db.run(r.id).attempt, r.attempt);
 });
 
+test("a message waits for a worker that starts slowly and is sent once", async (t) => {
+  const { db, r, close } = fixture();
+  const sent: string[] = [];
+  let socket: EventEmitter | undefined;
+  t.mock.method(net, "createConnection", (path: string) => {
+    assert.equal(path, base(db.run(r.id)) + ".sock");
+    return (socket = Object.assign(new EventEmitter(), {
+      setTimeout: () => {},
+      destroy: () => {},
+      end: (payload: string) => sent.push(JSON.parse(payload).prompt),
+    }));
+  });
+  syncBuiltinESMExports();
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const send = async (text: string) => {
+    const key = append(db, r, text, false).inputId;
+    await flush();
+    await flush();
+    return () => db.get<NativeInput>("inputs", key).status;
+  };
+  /** The socket of the worker is still missing for that long. */
+  const missing = (time: number) => {
+    for (const end = Date.now() + time; Date.now() < end;) {
+      const tried = socket!;
+      tried.emit("error", Object.assign(Error("none"), { code: "ENOENT" }));
+      tried.emit("close");
+      t.mock.timers.tick(30);
+      if (socket === tried) return false;
+    }
+    return true;
+  };
+  try {
+    const slow = await send("while it starts");
+    assert(missing(20000), "it goes on");
+    // From here on the client runs and its channel opens at any moment.
+    writeFileSync(base(r) + ".pid", "{}");
+    assert(missing(1200), "it goes on");
+    assert.equal(slow(), "sending");
+    assert.deepEqual(sent, []);
+    socket!.emit("connect");
+    socket!.emit("close");
+    assert.deepEqual(sent, ["while it starts"]);
+
+    const closed = await send("without a channel");
+    assert(!missing(1600), "it gives up");
+    assert.equal(closed(), "rejected");
+
+    // A turn that is over before its worker starts takes nothing.
+    rmSync(base(r) + ".pid");
+    const late = await send("after a stop");
+    assert(missing(5000), "it goes on");
+    db.put("runs", { ...r, cancel: true });
+    assert(!missing(60), "it gives up");
+    assert.equal(late(), "rejected");
+    assert.deepEqual(sent, ["while it starts"]);
+  } finally {
+    t.mock.timers.reset();
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    close();
+  }
+});
 test("cancelling during socket connect prevents an interrupt frame", async (t) => {
   const { db, r, d, close } = fixture();
   r.interruptAttempt = r.attempt;
