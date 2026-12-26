@@ -140,6 +140,10 @@ link opens the original message and the result opens its reply. Keep the
 full project name in the link label. A request without a project has a
 chevron. Use the same leading edge for that control in the open turn.
 
+The reply excerpt is reading text. Use the body size (15) or larger and
+keep ordinary replies at a contrast ratio of 10 or more on both folded
+surfaces. The author, clock and status can use the smaller label size.
+
 Keep the running card and the console block it replaces the same size.
 Reserve the update and step lines while they are empty. Place a mint disc
 behind the activity ring and keep the status in words next to the agent.

@@ -75,7 +75,7 @@ export function ConversationSettings(props: {
             .filter((row) => row.key === "directory")
             .map((row) => (
               <Text kind="small" key={row.key} selectable>
-                {row.text}
+                {row.label} · {row.text}
               </Text>
             ))}
         </View>

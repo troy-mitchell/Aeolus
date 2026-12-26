@@ -431,12 +431,7 @@ function Result({
             {word}
           </Text>
         )}
-        <Text
-          kind="small"
-          lines={1}
-          tone={tone ?? "mid"}
-          style={styles.excerpt}
-        >
+        <Text lines={1} tone={tone ?? "body"} style={styles.excerpt}>
           {text}
         </Text>
         {!!unread && (
