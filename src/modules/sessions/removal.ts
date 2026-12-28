@@ -242,7 +242,8 @@ export class SessionRemovals {
       .enabled(this.cfg)
       .find((c) => c.id === job.adapter)?.sessions;
     const removal = access?.removal;
-    const usable = () => !!job.profile && access!.profile() === job.profile;
+    const usable = () =>
+      !!job.profile && access!.profile(this.cfg) === job.profile;
     if (!removal || !usable()) return sent ? "unconfirmed" : "client";
     try {
       if (existingDirectory(job.cwd) !== job.cwd || !unchanged(job))
@@ -256,7 +257,7 @@ export class SessionRemovals {
       const [item] = await access.find(scope, job.session);
       signal.throwIfAborted();
       if (item) return { item };
-      const left = removal.remains(job.cwd, job.session);
+      const left = removal.remains(job.cwd, job.session, this.cfg);
       if (left === "session") throw Error("Unreadable session");
       return left && {};
     };

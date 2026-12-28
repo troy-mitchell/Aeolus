@@ -6,16 +6,19 @@ import { join, resolve } from "node:path";
 
 export type Client = "claude" | "codex";
 
-export function prerequisites(client: Client) {
+// The console uses the default profile. An inspection passes the home of its
+// architect.
+export function prerequisites(client: Client, home?: string) {
   const binary = commands(client)[0];
   if (!binary) throw Error("Install " + client + " on the daemon PATH");
   const user = homedir();
-  const profile = join(user, "." + client);
+  const standard = join(user, "." + client);
+  const profile = home ?? standard;
   const override =
     client === "claude"
       ? process.env.CLAUDE_CONFIG_DIR
       : process.env.CODEX_HOME;
-  if (override && resolve(override) !== profile)
+  if (!home && override && resolve(override) !== standard)
     throw Error("Fast routing requires the default " + client + " profile");
   const stat = lstatSync(profile, { throwIfNoEntry: false });
   if (!stat?.isDirectory() || stat.uid !== process.getuid!())

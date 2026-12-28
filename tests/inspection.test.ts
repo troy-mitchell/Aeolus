@@ -201,12 +201,16 @@ test("the packet is bounded, excludes private paths and keeps evidence as data",
 test("inspect with the current receiving architect's model after configuration changes and handoff", async () => {
   const cfg = {
     dir: root,
-    architect: { adapter: "claude", model: "claude-haiku-5-5" },
-  } as Config;
+    architect: {
+      adapter: "claude",
+      model: "claude-haiku-5-5",
+      homes: { codex: "/srv/codex" },
+    },
+  } as unknown as Config;
   const seen: unknown[] = [];
   const check = inspector(db, cfg, architects, {
-    async infer({ provider, model }) {
-      seen.push([provider, model]);
+    async infer({ provider, model, home }) {
+      seen.push([provider, model, home]);
       return { call: { name: "continue", arguments: {} } };
     },
   });
@@ -224,13 +228,14 @@ test("inspect with the current receiving architect's model after configuration c
     cfg.architect.enabled = ["claude"];
     await assert.rejects(check(request()), /disabled architect/);
     delete cfg.architect.models;
+    delete cfg.architect.homes;
     await assert.rejects(check(request()), /cannot inspect/);
     assert.deepEqual(seen, [
-      ["claude", "claude-haiku-5-5"],
-      ["claude", "claude-haiku-5-5"],
-      ["codex", undefined],
-      ["codex", undefined],
-      ["codex", "gpt-6-luna"],
+      ["claude", "claude-haiku-5-5", undefined],
+      ["claude", "claude-haiku-5-5", undefined],
+      ["codex", undefined, "/srv/codex"],
+      ["codex", undefined, "/srv/codex"],
+      ["codex", "gpt-6-luna", "/srv/codex"],
     ]);
   } finally {
     db.put("subjects", original);

@@ -1,7 +1,7 @@
 import { observations } from "../observations.ts";
 import { parallelReminder } from "../../delegation/guidance.ts";
 import { stdio } from "../../delegation/bridge.ts";
-import { codexLaunch, threadConfig } from "./profile.ts";
+import { codexEnv, codexLaunch, threadConfig } from "./profile.ts";
 import { codexQuota } from "./quota.ts";
 import { codexAgents } from "./subagents.ts";
 import { codexNote, planStep } from "./progress.ts";
@@ -188,7 +188,9 @@ export const codex: ArchitectAdapter = {
       );
     }
     return {
-      ...(spec.work ? codexLaunch(args) : { bin: "codex", args }),
+      ...(spec.work
+        ? codexLaunch(args, undefined, spec.home)
+        : { bin: "codex", args, env: codexEnv(spec.home) }),
       agentSlots: work.agents.snapshot,
       cancel: "SIGTERM",
       dispose: clear,

@@ -69,6 +69,30 @@ Codex and Antigravity resume the same native conversation for follow-ups. During
 additional messages steer that turn. Check the receipt before resending
 a message that arrived during startup or completion.
 
+### Home of the architect
+
+Codex CLI keeps its settings, login and conversations in a home directory. The
+architect uses `~/.codex`. To keep it elsewhere, name an absolute path or one
+that starts with `~/` and restart the daemon.
+
+```json
+{
+  "architect": {
+    "adapter": "codex",
+    "homes": { "codex": "~/.codex-architect" }
+  }
+}
+```
+
+This home serves project turns, usage, the search for existing sessions and
+job inspections. A `CODEX_HOME` in the environment of the daemon does not
+change it. Console inference keeps using `~/.codex`, and each
+[Codex executor](delegation.md#use-codex-cli) has a home of its own.
+
+A project conversation belongs to the home it started in. After a change it
+stops with "Native profile changed" until you restore the home or rotate the
+session. Claude Code and Antigravity CLI have no such setting.
+
 ### Per-architect models
 
 Use `architect.models` to select a model for any enabled architect. This

@@ -100,7 +100,13 @@ test("a local key is never in the plan, preview or JSON, and prior credentials a
       fast: { ...plan.fast, contextWindow: 32000 },
       reasoning: { ...plan.fast, model: "other" },
     },
-    architect: { ...plan.architect, idleTimeout: "12m", model: "old-model" },
+    architect: {
+      ...plan.architect,
+      enabled: ["claude", "codex"],
+      homes: { codex: "/srv/codex" },
+      idleTimeout: "12m",
+      model: "old-model",
+    },
     executors: { work: { command: "/bin/true", args: [] } },
   };
   const original = JSON.stringify(old);
@@ -125,6 +131,8 @@ test("a local key is never in the plan, preview or JSON, and prior credentials a
   assert.equal(loaded.ui?.messageMarkerColor, "#aa1133");
   assert.equal(loaded.architect.idleTimeout, "12m");
   assert.equal(loaded.architect.models?.claude, "old-model");
+  // The plan leaves this architect out, and its home with it.
+  assert.equal(loaded.architect.homes, undefined);
   assert.equal(loaded.timeoutMs, 500);
   assert.doesNotMatch(readFileSync(file, "utf8"), /PRIVATE/);
   assert.match(readFileSync(path, "utf8"), /^OLD=PRIVATE\n/);

@@ -23,6 +23,9 @@ export type Config = {
     adapter: string;
     model?: string;
     models?: Record<string, string>;
+    // Where a client keeps its login and sessions. Omitted means the
+    // client's default. An environment variable of the daemon never decides.
+    homes?: Record<string, string>;
     enabled?: string[];
     autoHandoff?: boolean;
     agentProgressSummaries?: boolean;
@@ -166,6 +169,10 @@ export function parseConfig(raw: any, dir: string): Config {
     !adapterSettings(architect.models, architect.enabled, (value) =>
       /^[a-zA-Z0-9][a-zA-Z0-9._+:/@\[\]-]*$/.test(value),
     ) ||
+    !adapterSettings(architect.homes, architect.enabled, (value) => {
+      const path = expandHome(value);
+      return isAbsolute(path) && !path.includes("\0");
+    }) ||
     !adapterSettings(architect.priorities, architect.enabled, (value) =>
       ["high", "medium", "low"].includes(value),
     ) ||
@@ -178,6 +185,7 @@ export function parseConfig(raw: any, dir: string): Config {
           "adapter",
           "model",
           "models",
+          "homes",
           "enabled",
           "autoHandoff",
           "agentProgressSummaries",

@@ -9,8 +9,8 @@ export type { Client };
 
 // The official CLI sees its existing profile at its usual absolute path.
 // Writes (including session indexes) are private to one mount namespace.
-export function sandbox(client: Client, inputs = 0) {
-  const { user, profile, binary } = prerequisites(client);
+export function sandbox(client: Client, inputs = 0, directory?: string) {
+  const { user, profile, binary } = prerequisites(client, directory);
   const fast = join(home, "fast");
   mkdirSync(fast, { mode: 0o700, recursive: true });
   const privateDir = lstatSync(fast);
@@ -102,6 +102,7 @@ export function sandbox(client: Client, inputs = 0) {
       HOME: user,
       PATH: "/usr/bin:/bin",
       LANG: "C.UTF-8",
+      ...(directory && { CODEX_HOME: directory }),
       CODEX_SQLITE_HOME: "/tmp",
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
@@ -138,9 +139,14 @@ export async function run<T>(
   flags: string[],
   signal: AbortSignal,
   conversation: Conversation<T>,
+  profile?: string,
 ): Promise<T> {
   signal.throwIfAborted();
-  const { args, env, files } = sandbox(client, conversation.files?.length);
+  const { args, env, files } = sandbox(
+    client,
+    conversation.files?.length,
+    profile,
+  );
   const fd = openSync("/dev/null", "r");
   const launch = (inputs: number[]) =>
     spawn("/usr/bin/bwrap", [...args, ...flags], {

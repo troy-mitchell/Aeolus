@@ -313,7 +313,7 @@ export async function prepare(
   if (plan.architect) {
     const a = plan.architect;
     const previous = raw.architect ?? {};
-    const { model, models, priorities, efforts, ...retain } = previous;
+    const { model, models, priorities, efforts, homes, ...retain } = previous;
     const keep = (items: Record<string, string> = {}) =>
       Object.fromEntries(
         Object.entries(items).filter(([id]) => a.enabled.includes(id)),
@@ -326,8 +326,9 @@ export async function prepare(
         keep(model ? { ...models, [previous.adapter]: model } : models),
       priorities: a.priorities ?? keep(priorities),
       efforts: a.efforts ?? keep(efforts),
+      homes: keep(homes),
     };
-    for (const key of ["models", "priorities", "efforts"])
+    for (const key of ["models", "priorities", "efforts", "homes"])
       if (!Object.keys(raw.architect[key]).length) delete raw.architect[key];
   }
   if (plan.language) raw.ui = { ...raw.ui, language: plan.language };

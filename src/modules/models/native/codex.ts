@@ -177,6 +177,7 @@ export const codex: ModelProvider<NativeSettings> = {
           }
         },
       },
+      settings.home,
     );
   },
 };

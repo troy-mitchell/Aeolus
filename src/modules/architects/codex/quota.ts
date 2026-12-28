@@ -6,6 +6,7 @@ import {
   window,
   type Quota,
 } from "../../../contracts/quota.ts";
+import { codexEnv, codexHome } from "./profile.ts";
 import { initialize, initialized } from "./protocol.ts";
 export function readCodex(cfg: Config, timeout = 15000, signal?: AbortSignal) {
   let ready = false;
@@ -34,6 +35,7 @@ export function readCodex(cfg: Config, timeout = 15000, signal?: AbortSignal) {
       if (ready && e?.id === "quota") return codexQuota(e.result);
     },
     signal,
+    codexEnv(codexHome(cfg)),
   );
 }
 export function codexQuota(data: any): Quota {

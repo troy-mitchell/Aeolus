@@ -3,6 +3,8 @@
 Own the App Server protocol for project work. Keep danger-full-access
 and approval policy never visible in the public trust documentation.
 
+- Take the home from the configuration through `codexHome`, for launches,
+  lookups, quota and inspections alike. Never follow a `CODEX_HOME` of the daemon.
 - Scope events to the active thread and turn. Match replies to request IDs.
 - Require a matching completed user item for initial input and every accepted steer before confirming delivery.
 - Use native steering for live follow-ups. Preserve uncertainty when the response is lost.

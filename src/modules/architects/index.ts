@@ -62,6 +62,9 @@ export class Architects {
         throw Error("Effort for unknown or disabled architect: " + id);
       checkEffort(adapter, effort);
     }
+    for (const id of Object.keys(cfg.architect?.homes ?? {}))
+      if (!enabled.find((a) => a.id === id)?.home)
+        throw Error("Home for an unknown, disabled or fixed architect: " + id);
     return enabled;
   }
   open(spec: Spec) {

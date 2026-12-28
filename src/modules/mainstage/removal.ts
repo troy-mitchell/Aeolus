@@ -61,7 +61,7 @@ export async function prepareRemoval(
         matches[0].activity ||
         !matches[0].revision ||
         !matches[0].messages?.length ||
-        access.profile() !== s.profile
+        access.profile(cfg) !== s.profile
       )
         throw Error("Native session unavailable or busy. Local history kept.");
       return {

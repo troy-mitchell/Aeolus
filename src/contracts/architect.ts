@@ -36,6 +36,8 @@ export type DelegationTool = {
   jobId: string;
 };
 export type Spec = {
+  // The native home of an architect that has one, resolved by its adapter.
+  home?: string;
   work?: WorkProfile;
   refreshWork?: boolean;
   // Attempt-local prefix available to the detached worker only.
@@ -160,6 +162,9 @@ export interface Invocation {
   args: string[];
   // Adapter defaults for this process only. Preserve operator overrides.
   defaults?: Record<string, string>;
+  // Settings of this launch. They replace those of the daemon, and an
+  // undefined value removes one.
+  env?: Record<string, string | undefined>;
   agentSlots?(): (string | null)[] | undefined;
   // Native diagnostics may contain credentials or private server data.
   privateStderr?: boolean;
@@ -199,7 +204,10 @@ export interface ArchitectAdapter {
 }
 
 export interface ArchitectModule extends ArchitectAdapter {
-  localIssue?(): DependencyIssue | undefined;
+  localIssue?(cfg?: Config): DependencyIssue | undefined;
+  // The directory with the login and sessions of the client. Only an adapter
+  // that offers this accepts a configured home.
+  home?(cfg?: Config): string;
   sessions?: SessionAccess;
   // A client may bind a local profile without offering history discovery.
   profile?: SessionAccess["profile"];

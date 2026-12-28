@@ -41,7 +41,7 @@ export function requirements(
     checks.push(
       check(
         "architect." + a.id,
-        a.localIssue?.(),
+        a.localIssue?.(cfg),
         "aeolus setup architect",
         a.id === cfg.architect.adapter,
       ),
