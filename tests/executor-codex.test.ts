@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { parse } from "smol-toml";
 import type { Run } from "../src/core/db.ts";
@@ -459,6 +459,37 @@ test("a deleted conversation takes its session along and nothing else", async ()
   rmSync(alias);
 });
 
+test("what is left of a subscription is read and an API login has nothing to read", async () => {
+  const usage = (mode: Mode, home = f.home) => {
+    f.mode(mode);
+    return codex.readUsage!(
+      "one",
+      { adapter: "codex", home },
+      f.state,
+      { dir: f.root } as Parameters<NonNullable<typeof codex.readUsage>>[3],
+      new AbortController().signal,
+    );
+  };
+  const account = { type: "chatgpt" };
+  const primary = { usedPercent: 25, resetsAt: 2e9, windowDurationMins: 300 };
+  const limits = { rateLimits: { primary } };
+  assert.deepEqual(await usage({ account, limits }), [
+    { usedPercent: 25, resetsAt: 2e9, minutes: 300 },
+  ]);
+  assert(f.calls().every((c) => basename(c.home).startsWith("aeolus-codex-")));
+  assert.deepEqual(await usage({ account: { type: "apiKey" } }), []);
+  assert.deepEqual(await usage({}), []);
+  assert(!f.calls().some((c) => c.method === "account/rateLimits/read"));
+  // Without a login there is no reason to start the client.
+  assert.deepEqual(await usage({ account, limits }, f.root + "/none"), []);
+  assert.equal(f.calls().length, 0);
+  // A failure is not the same as no subscription.
+  await assert.rejects(usage({ account, refuse: "account/rateLimits/read" }));
+  await assert.rejects(usage({ account, refuse: "account/read" }));
+  assert.deepEqual(readdirSync(process.env.TMPDIR!), []);
+  f.calls();
+});
+
 test("the login command fills the home of its alias only", () => {
   const home = join(f.root, "new/home");
   assert.equal(loginStatus(home), "not_logged_in");
@@ -488,7 +519,7 @@ test("the login command fills the home of its alias only", () => {
   f.calls();
 });
 
-test("the daemon gives a refused assignment to the next platform once", async (t) => {
+test("the daemon gives a refused assignment to the next platform once and shows the subscription", async (t) => {
   const d = await setup({
     executors: { first: { adapter: "codex" }, second: { adapter: "pi" } },
     modules: { quota: { enabled: false } },
@@ -499,6 +530,12 @@ test("the daemon gives a refused assignment to the next platform once", async (t
   native.put("state/executors/codex/first/auth.json", "{}");
   native.mode({
     failed: { codexErrorInfo: "usageLimitExceeded" },
+    account: { type: "chatgpt" },
+    limits: {
+      rateLimits: {
+        primary: { usedPercent: 100, resetsAt: 4e9, windowDurationMins: 300 },
+      },
+    },
   });
   profile(d.dir + "/state", "second");
   writeFileSync(
@@ -527,4 +564,28 @@ test("the daemon gives a refused assignment to the next platform once", async (t
   assert.equal(child.executor, "second");
   assert.equal(text(d.cwd + "/jobs"), "run\n");
   assert.equal(of(native.calls(), "turn/start").length, 1);
+  const { executorAccounts, executorPlatforms } = await d.api("quota");
+  assert.deepEqual(
+    executorAccounts.map(({ id, items }: any) => ({ id, items })),
+    [
+      {
+        id: "first",
+        items: [
+          {
+            id: "300m",
+            name: "5h",
+            type: "window",
+            unit: "%",
+            remaining: 0,
+            total: 100,
+            resetsAt: 4e9,
+          },
+        ],
+      },
+    ],
+  );
+  assert.deepEqual(
+    executorPlatforms.map((p: any) => p.id),
+    ["codex", "pi"],
+  );
 });

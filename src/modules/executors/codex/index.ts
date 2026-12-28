@@ -41,6 +41,8 @@ export const codex: ExecutorModule = {
   probe(alias, state, target, timeout, signal, options) {
     return probe(nativeHome(options, alias, state), target, timeout, signal);
   },
+  // Load the native account client only for a daemon that shows usage.
+  readUsage: async (...args) => (await import("./quota.ts")).readUsage(...args),
   forget: erase,
   launch(options, run, state, work, observationFile, activityFile, peers) {
     const alias = run.executor!;

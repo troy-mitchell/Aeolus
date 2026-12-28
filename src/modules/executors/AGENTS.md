@@ -17,6 +17,8 @@ The parent owns review and the dispatcher owns workspace admission.
   of a [Codex](codex/AGENTS.md) alias independent of the architect.
 - Instructions that apply to every executor live in `guidance.ts`. The reader
   of the service evidence lives in `observation.ts`.
+- Offer `readUsage` only for a login that has a subscription. Tell "no
+  subscription" from "could not read".
 - Resolve work resources only for adapters that request them. Keep the internal delegation server out of child configuration.
 
 ## Verification

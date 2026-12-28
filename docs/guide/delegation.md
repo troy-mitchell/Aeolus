@@ -202,9 +202,10 @@ settings name a number. An unavailable service then ends a job after about half
 a minute, and Aeolus knows that no request was accepted. `stream_max_retries`
 stays as it is.
 
-Add an [account reader](executor-routing.md#read-an-account) to see what is left.
-Without one the [usage view](executor-routing.md#inspect-usage) shows only the
-health of the platform. Architects and
+A platform that uses a ChatGPT subscription shows its remaining windows in the
+[usage view](executor-routing.md#inspect-usage) without further settings. For
+any other login add an [account reader](executor-routing.md#read-an-account).
+Without one the view shows only the health of the platform. Architects and
 executors that sign in to the same subscription share its allowance. Sign in
 once for each home. Never copy `auth.json`, because renewing one copy can
 invalidate the other.

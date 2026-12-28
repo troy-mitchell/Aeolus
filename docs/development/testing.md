@@ -50,7 +50,7 @@ to check the same requirements on new work across entry points and
 preserve existing work. Run `node --test tests/pi-auth.test.ts` for the
 private login wrapper and non-refreshing status check. Run
 `node --test tests/executor-codex.test.ts` for the Codex executor: its login
-command, settings, sessions, failures and checks. It replaces the
+command, settings, sessions, failures, checks and usage. It replaces the
 client with [a stand-in](../../tests/codex-fixture.ts) for the App Server, so it
 proves nothing about a new Codex release. The Pi runtime and
 auth tests use a mock clock to cover slow startup and the per-command

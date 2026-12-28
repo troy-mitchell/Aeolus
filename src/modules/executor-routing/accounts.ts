@@ -5,6 +5,7 @@ import {
   type AccountConfig,
   type Item,
 } from "../executor-accounts/index.ts";
+import type { Quota } from "../../contracts/quota.ts";
 import { digest, readState, saveState } from "./state.ts";
 
 export type Observation = {
@@ -13,6 +14,21 @@ export type Observation = {
   checkedAt: number;
 };
 type Observer = (account: string, observation: Observation) => void;
+type Source = {
+  // Milliseconds between two reads.
+  refresh: number;
+  // Changes with the account. Values of another one do not count.
+  identity(): unknown;
+  read(signal: AbortSignal): Promise<{ items: Item[]; billing?: string }>;
+};
+/**
+ * The subscription that an executor is signed in to. Nobody configured this
+ * account, so it is listed only if there is one, and no budget can use it.
+ */
+export type Subscription = {
+  identity(): unknown;
+  windows(signal: AbortSignal): Promise<Quota["windows"]>;
+};
 type RecordState = {
   source: string;
   billing?: string;
@@ -22,6 +38,35 @@ type RecordState = {
   failures: number;
   next: number;
 };
+
+const subscriptionRefresh = 600000;
+// A login can change, but reading it starts the client.
+const withoutSubscription = 3600000;
+
+function periodName(minutes: number) {
+  if (minutes % 1440 === 0) return minutes / 1440 + "d";
+  return minutes % 60 === 0 ? minutes / 60 + "h" : minutes + "m";
+}
+
+function windowItems(windows: Quota["windows"]): Item[] {
+  return windows.flatMap(({ usedPercent, minutes, resetsAt }, index) =>
+    usedPercent === undefined
+      ? []
+      : [
+          {
+            id: minutes ? minutes + "m" : "window-" + (index + 1),
+            name: minutes ? periodName(minutes) : "Subscription",
+            type: "window" as const,
+            unit: "%",
+            remaining: Number((100 - usedPercent).toFixed(2)),
+            total: 100,
+            ...(resetsAt && {
+              resetAt: new Date(resetsAt * 1000).toISOString(),
+            }),
+          },
+        ],
+  );
+}
 
 export function fresh(item: Item, now: number) {
   return (
@@ -35,21 +80,33 @@ export class Accounts {
   private pending = new Map<string, Promise<void>>();
   private cache = new Map<string, RecordState>();
   private db: Store;
-  private dir: string;
-  private configs: Record<string, AccountConfig>;
+  private sources = new Map<string, Source>();
+  private subscriptions: Record<string, Subscription>;
   private observe?: Observer;
   constructor(
     db: Store,
     dir: string,
     configs: Record<string, AccountConfig>,
     observe?: Observer,
+    subscriptions: Record<string, Subscription> = {},
   ) {
     this.db = db;
-    this.dir = dir;
-    this.configs = configs;
     this.observe = observe;
-    for (const [id, config] of Object.entries(configs)) {
-      const source = digest(sourceIdentity(config, dir));
+    this.subscriptions = subscriptions;
+    for (const [id, { identity, windows }] of Object.entries(subscriptions))
+      this.sources.set(id, {
+        refresh: subscriptionRefresh,
+        identity,
+        read: async (signal) => ({ items: windowItems(await windows(signal)) }),
+      });
+    for (const [id, config] of Object.entries(configs))
+      this.sources.set(id, {
+        refresh: config.refresh,
+        identity: () => sourceIdentity(config, dir),
+        read: (signal) => readAccount(config, dir, id, signal),
+      });
+    for (const [id, { refresh, identity }] of this.sources) {
+      const source = digest(identity());
       const saved = readState<RecordState>(db, "account:" + id);
       this.cache.set(
         id,
@@ -59,7 +116,7 @@ export class Accounts {
               next: Math.min(
                 saved.next,
                 (saved.failures ? saved.attemptedAt! : saved.checkedAt!) +
-                  config.refresh,
+                  refresh,
               ),
             }
           : { source, items: [], failures: 0, next: 0 },
@@ -77,7 +134,7 @@ export class Accounts {
     const expired =
       checkedAt === undefined ||
       checkedAt > now ||
-      now - checkedAt >= this.configs[id].refresh * 2;
+      now - checkedAt >= this.sources.get(id)!.refresh * 2;
     return {
       id,
       checkedAt,
@@ -92,8 +149,14 @@ export class Accounts {
   }
 
   list() {
-    return Array.from(this.cache.keys(), (id) => {
+    return [...this.cache.keys()].flatMap((id) => {
       const view = this.view(id)!;
+      if (
+        Object.hasOwn(this.subscriptions, id) &&
+        !view.items.length &&
+        !view.failed
+      )
+        return [];
       return {
         ...view,
         items: view.items.map(({ resetAt, expiresAt, ...item }) => ({
@@ -121,8 +184,8 @@ export class Accounts {
     if (!state || this.stopSignal.signal.aborted) return Promise.resolve();
     const current = this.pending.get(id);
     if (current) return current;
-    const config = this.configs[id];
-    const source = digest(sourceIdentity(config, this.dir));
+    const { refresh, identity, read } = this.sources.get(id)!;
+    const source = digest(identity());
     if (source !== state.source) {
       state = { source, items: [], failures: 0, next: 0 };
       this.cache.set(id, state);
@@ -131,13 +194,8 @@ export class Accounts {
     const query = async () => {
       let next: RecordState;
       try {
-        const { items, billing } = await readAccount(
-          config,
-          this.dir,
-          id,
-          this.stopSignal.signal,
-        );
-        if (source !== digest(sourceIdentity(config, this.dir)))
+        const { items, billing } = await read(this.stopSignal.signal);
+        if (source !== digest(identity()))
           throw Error("Account credentials changed during refresh");
         const at = Date.now();
         const deadlines = items
@@ -151,14 +209,14 @@ export class Accounts {
           attemptedAt,
           checkedAt: at,
           failures: 0,
-          next: Math.min(at + config.refresh, ...deadlines),
+          next: Math.min(
+            at + (items.length ? refresh : withoutSubscription),
+            ...deadlines,
+          ),
         };
       } catch {
         const failures = state.failures + 1;
-        const delay = Math.min(
-          config.refresh,
-          15000 * 2 ** Math.min(failures - 1, 6),
-        );
+        const delay = Math.min(refresh, 15000 * 2 ** Math.min(failures - 1, 6));
         next = { ...state, attemptedAt, failures, next: Date.now() + delay };
       }
       if (this.stopSignal.signal.aborted) return;

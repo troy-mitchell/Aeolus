@@ -1,6 +1,8 @@
 import type { DependencyIssue } from "./environment.ts";
 import type { WorkProfile } from "./profile.ts";
 import type { Run } from "../core/db.ts";
+import type { Config } from "../core/config.ts";
+import type { Quota } from "./quota.ts";
 
 export type ExecutorConfig = { adapter?: string; [key: string]: unknown };
 export const complexities = ["routine", "standard", "complex"] as const;
@@ -96,6 +98,15 @@ export interface ExecutorModule {
   observe?(file: string): ExecutorObservation | undefined;
   // The command that repairs a local issue. Without one it is the setup.
   repair?(alias: string): string;
+  // What is left of the subscription that this alias is signed in to. Without
+  // one the answer is empty. A failed read throws.
+  readUsage?(
+    alias: string,
+    options: ExecutorConfig,
+    home: string,
+    cfg: Config,
+    signal: AbortSignal,
+  ): Promise<Quota["windows"]>;
   probe?(
     alias: string,
     home: string,

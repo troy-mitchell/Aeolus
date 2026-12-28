@@ -13,6 +13,7 @@ import { setup } from "./fixture.ts";
 import { Accounts, fresh } from "../src/modules/executor-routing/accounts.ts";
 import { runJsonProgram } from "../src/core/program.ts";
 import { configuration } from "../src/modules/executor-routing/config.ts";
+import type { Quota } from "../src/contracts/quota.ts";
 import {
   digest,
   readState,
@@ -188,6 +189,63 @@ test("invalid samples and errors retain the last good values, mark them stale an
   assert.equal(failed.view("shared")!.next, Date.parse(due));
   assert(!failed.view("shared")!.failed);
   failed.stop();
+});
+test("a subscription is listed while there is one and gives way to a configured account", async () => {
+  let login = "a";
+  let windows: Quota["windows"] | Error = [];
+  const subscription = {
+    identity: () => login,
+    async windows() {
+      if (windows instanceof Error) throw windows;
+      return windows;
+    },
+  };
+  const create = () =>
+    new Accounts(db, root, config.accounts, undefined, {
+      plan: subscription,
+      shared: subscription,
+    });
+  const a = create();
+  const listed = () => a.list().map((x) => x.id);
+  // An API login has nothing to list, and starting the client costs time.
+  assert.deepEqual(listed(), ["shared"]);
+  await a.refresh("plan");
+  assert.deepEqual(listed(), ["shared"]);
+  assert(a.view("plan")!.next > Date.now() + 3000000);
+
+  const resetsAt = Math.floor(Date.now() / 1000) + 300;
+  windows = [
+    { usedPercent: 12.3, minutes: 300, resetsAt },
+    { usedPercent: 40, minutes: 10080 },
+    { minutes: 90 },
+  ];
+  await a.refresh("plan");
+  const kind = { type: "window", unit: "%", total: 100 };
+  const items = [
+    { ...kind, id: "300m", name: "5h", remaining: 87.7, resetsAt },
+    { ...kind, id: "10080m", name: "7d", remaining: 60 },
+  ];
+  const view = (x = a) =>
+    JSON.parse(JSON.stringify(x.list().find((v) => v.id === "plan")));
+  assert.deepEqual(view().items, items);
+  assert.equal(view().stale, false);
+  assert.equal(view().next, resetsAt * 1000);
+
+  windows = Error("PRIVATE");
+  await a.refresh("plan");
+  assert.deepEqual(view().items, items);
+  assert.equal(view().failed, true);
+  a.stop();
+  const again = create();
+  assert.deepEqual(view(again).items, items);
+  again.stop();
+  // Values of an earlier login say nothing about the present one.
+  login = "b";
+  const changed = create();
+  assert.deepEqual(changed.view("plan")!.items, []);
+  await changed.refresh("plan");
+  assert.equal(view(changed).failed, true);
+  changed.stop();
 });
 test("script runner bounds output and process lifetime and disposal ignores late results", async () => {
   const ac = new AbortController();

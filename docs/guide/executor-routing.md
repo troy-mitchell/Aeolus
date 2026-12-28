@@ -160,6 +160,15 @@ JSON
   are ten minutes between checks and a ten-second timeout. The maximum
   interval is 30 days and the maximum timeout is one minute.
 
+### Subscription of a Codex executor
+
+A platform whose [Codex alias](delegation.md#use-codex-cli) is signed in to a
+ChatGPT subscription needs no entry in `accounts`. The daemon asks Codex every
+ten minutes and lists the windows under the name of the alias. A login without
+a subscription lists nothing and is checked again after an hour. The entry
+is for display only, so no budget can use it. A platform with an `account` and
+a configured account with the name of the alias take its place.
+
 ## Inspect usage
 
 Press `Space u` to see architect usage, executor accounts and platform
