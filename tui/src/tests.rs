@@ -1842,8 +1842,15 @@ fn recovery_requires_a_current_run_and_explicit_confirmation() {
         assert!(screen(a, 110).contains("releasestheworkspace"));
     };
     review(&mut a);
+    assert!(!screen(&a, 110).contains("Theclientisstillrunning"));
     press(&mut a, Esc);
     assert!(a.recovery.is_none());
+    // The worker is lost, but its client still works.
+    a.data["runs"][0]["clientAlive"] = json!(true);
+    assert!(screen(&a, 110).contains("Stillrunning,connectionlost·Spacertoinspect"));
+    review(&mut a);
+    assert!(screen(&a, 110).contains("Theclientisstillrunning"));
+    press(&mut a, Esc);
     review(&mut a);
     a.data["runs"][0]["attempt"] = json!("changed-attempt");
     assert!(screen(&a, 110).contains("Runchanged"));

@@ -634,13 +634,18 @@ export class Dispatcher {
         const attempt = this.db.db
           .prepare("SELECT body FROM attempts WHERE id=?")
           .get(r.attempt);
-        if (
-          (attempt && this.recovery.alive(JSON.parse(String(attempt.body)))) ||
-          this.recovery.childGroupAlive(read(path + ".pid"))
-        )
-          throw Error("The worker or its child is still running");
+        const worker: Attempt | undefined =
+          attempt && JSON.parse(String(attempt.body));
+        const client = read<{ pid?: number }>(path + ".pid");
+        const pid = this.recovery.alive(worker)
+          ? worker!.pid
+          : this.recovery.childGroupAlive(client) && client!.pid;
+        if (pid)
+          throw Error(
+            `Process ${pid} of this run is still running. Wait until it ends or stop it, then confirm again.`,
+          );
         if (r.parent) {
-          activity = attempt && JSON.parse(String(attempt.body)).activity;
+          activity = worker?.activity;
           partial = read<Outcome>(path + ".done")?.result;
         }
       }
@@ -732,6 +737,17 @@ export class Dispatcher {
       "Answer not delivered · " + reason + "\n" + r.question,
     );
   }
+  // A client can outlive its worker for hours. Nothing reaches it any more,
+  // but the user has to see whether it still works and when it has ended.
+  private watchClient(r: Run) {
+    const alive = this.recovery.childGroupAlive(read(base(r) + ".pid"));
+    if (alive === !!r.clientAlive) return;
+    r.clientAlive = alive || undefined;
+    this.db.tx(() => {
+      this.db.put("runs", r);
+      this.db.event("run.client", r.id);
+    });
+  }
   private holdSlot(
     r: Run,
     reason: NonNullable<ReturnType<typeof obstruction>>,
@@ -754,6 +770,7 @@ export class Dispatcher {
         (this.recovery.awaitingResult(r) && existsSync(base(r) + ".done"))
       )
         this.observe(r);
+      else if (this.recovery.awaitingResult(r)) this.watchClient(r);
     // Due checks are claimed only after every attempt was reconciled.
     this.supervisor.tick();
     this.deletions.tick();
@@ -1588,11 +1605,15 @@ export class Dispatcher {
       if (lost) {
         settlePacket(this.db, r, a, "unknown");
         r.issue = "worker_lost";
+        r.clientAlive =
+          this.recovery.childGroupAlive(read(path + ".pid")) || undefined;
         return this.sessions.finish(
           this.db,
           r,
           "uncertain",
-          "Worker connection lost. Confirm execution has stopped before releasing the workspace.",
+          r.clientAlive
+            ? "Aeolus lost its connection to this run while the client was still running. The client can go on, but nothing more of it is shown here. Confirm only after it has ended."
+            : "Worker connection lost. Confirm execution has stopped before releasing the workspace.",
         );
       }
       if (!out) return;

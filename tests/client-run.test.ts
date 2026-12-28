@@ -260,6 +260,15 @@ test("every state has a sign of its own, and an end says why it failed", () => {
   assert.deepEqual(end("failed", text), ["failed", "The client exited."]);
   assert.deepEqual(end("failed"), ["failed", undefined]);
   assert.deepEqual(end("uncertain", text), ["alert", "The client exited."]);
+  // Its state says that the client goes on, until it has ended.
+  const alone = {
+    ...run,
+    status: "uncertain",
+    result: text,
+    clientAlive: true,
+  };
+  assert.equal(status(alone, now), "Still running, connection lost");
+  assert.equal(reason(state, alone, now), undefined);
   assert.deepEqual(end("completed", text), ["done", undefined]);
   assert.deepEqual(end("cancelled", text), ["stopped", undefined]);
   assert.equal(end("later")[0], "unknown");
@@ -350,6 +359,10 @@ test("stopping and resolving pin the attempt on screen", () => {
     show({ ...lost, issue: "worker_lost" }).actions[0].request.body
       .expectedIssue,
     "worker_lost",
+  );
+  assert.equal(
+    show({ ...lost, clientAlive: true }).actions[0].confirm.split("\n")[1],
+    "The client is still running. Wait until it ends or stop it.",
   );
 });
 

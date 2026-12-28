@@ -129,6 +129,7 @@ export function finish(
     r.handoffPending = undefined;
   }
   if (status !== "uncertain" && status !== "failed") r.progress = undefined;
+  if (status !== "uncertain") r.clientAlive = undefined;
   if (status !== "waiting" && status !== "uncertain") r.ended = Date.now();
   if (status !== "waiting") {
     r.result = message;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
+import fs, {
   appendFileSync,
   readFileSync,
   mkdtempSync,
@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import {
   activityLimits,
@@ -29,6 +30,8 @@ import extension, {
   requestError,
   toolName,
 } from "../src/modules/executors/pi/activity.ts";
+
+import { activityWriter } from "../src/modules/supervision/writer.ts";
 
 const t0 = 1_893_456_000_000;
 let next = 0;
@@ -1153,4 +1156,55 @@ test("the last truncated response has its own counts even with incomplete aggreg
   send({ kind: "request.failed", error: "output_limit" });
   assert.equal(summary(a).timing?.lastUsage, undefined);
   assert.equal(a.gap, undefined);
+});
+
+test("a full disk delays records without a torn line, and drops only the oldest", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-activity-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "run.activity");
+  let space = Infinity;
+  const { writeSync } = fs;
+  t.mock.method(fs, "writeSync", (fd: number, line: string) => {
+    const part = Buffer.from(line).subarray(0, space);
+    if (!part.length)
+      throw Object.assign(Error("No space left"), { code: "ENOSPC" });
+    space -= part.length;
+    return writeSync(fd, part);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const writer = activityWriter(() => file);
+  const tool = (kind: "tool.started" | "tool.ended", operation: string) =>
+    writer.emit({
+      kind,
+      operation,
+      tool: "bash",
+      ...(kind === "tool.ended" ? { outcome: "succeeded" as const } : {}),
+    });
+  const follow = () => track(file, undefined, t0, Date.now(), true)!.activity;
+  tool("tool.started", "a");
+  const before = readFileSync(file, "utf8");
+  // The first part of a line still fits on the disk.
+  space = 20;
+  tool("tool.ended", "a");
+  tool("tool.started", "b");
+  assert.equal(readFileSync(file, "utf8"), before);
+  space = Infinity;
+  writer.flush();
+  const late = follow();
+  assert.deepEqual(
+    [late.seq, late.completed, late.open.length, late.gap],
+    [3, 1, 1, undefined],
+  );
+  space = 0;
+  for (let i = 0; i < 1025; i++) writer.emit({ kind: "message.completed" });
+  space = Infinity;
+  writer.close();
+  const records = readFileSync(file, "utf8").trim().split("\n");
+  assert.equal(records.length, 3 + 1024);
+  assert.equal(JSON.parse(records[3]).seq, 5);
+  assert.equal(JSON.parse(records.at(-1)!).seq, 3 + 1025);
 });

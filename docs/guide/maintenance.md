@@ -460,6 +460,13 @@ new question before the architect continues.
 During **Client quota wait** a live client still holds the workspace.
 Reconnect to that run to inspect its retry. Avoid starting another writer.
 
+**Still running, connection lost** means that the process between Aeolus and
+the client is gone while the client goes on. Aeolus cannot show its progress
+or send it a message. Wait until it ends, or stop it yourself. An early
+confirmation is refused and names its process ID. After its exit the state
+changes to **Needs review**. Confirm the run, and the conversation continues
+in its native session.
+
 ### Review an uncertain run in the terminal
 
 Open the affected subject from `Space n`. In NORMAL mode, press `Space r`

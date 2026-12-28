@@ -165,6 +165,10 @@ test("a plain message goes to the console, the project or its open question", ()
   assert.deepEqual(request(project({ status: "uncertain" })), {
     note: "Needs review",
   });
+  assert.deepEqual(
+    request(project({ status: "uncertain", clientAlive: true })),
+    { note: "Still running, connection lost" },
+  );
   const ask = (change: object, subject = "p") => {
     const item = { ...question, subject, ...change };
     return [item, request(project({}, { inbox: [item] }), subject)];

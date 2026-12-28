@@ -754,7 +754,12 @@ fn background_commands(r: &Value) -> Option<u64> {
 
 pub fn state(r: &Value) -> &'static str {
     if r["status"] == "uncertain" {
-        return tr("Needs review");
+        // The worker is lost, but its client still works.
+        return if r["clientAlive"] == true {
+            tr("Still running, connection lost")
+        } else {
+            tr("Needs review")
+        };
     }
     if r["cancel"] == true && r["ended"].is_null() {
         return tr("Cancelling");
@@ -1358,7 +1363,7 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
             lines.push(Line::from(
                 format!(
                     "  {loc0}{t} · {term0} · {loc1}",
-                    loc0 = tr("Needs review"),
+                    loc0 = state(r),
                     loc1 = tr("Enter for details"),
                     term0 = tr("Space r to inspect")
                 )
@@ -2283,9 +2288,9 @@ pub fn transcript(app: &App, id: &str, expanded: Option<usize>, width: usize) ->
             input_message(&mut lines, inputs[index]);
         }
     }
-    if app.active(id).is_some_and(|r| r["status"] == "uncertain") {
+    if let Some(r) = app.active(id).filter(|r| r["status"] == "uncertain") {
         lines.push(Line::from(
-            tr(" Needs review · Space r to inspect").fg(WARN),
+            format!(" {} · {}", state(r), tr("Space r to inspect")).fg(WARN),
         ));
     }
     (lines, starts)

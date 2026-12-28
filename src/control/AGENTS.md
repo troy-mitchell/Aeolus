@@ -28,6 +28,7 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 - Use native receipt order and the staged reply's command IDs to distinguish earlier corrections from competing assignments. Cover both orders in `tests/live-replies.test.ts`.
 - Keep activity and continuity evidence separate. Coalesce activity writes during a turn and drain the final records before settlement.
 - Keep interrupted command timing, live replies and previews scoped to the attempt. A preview or a posted reply cannot settle a run, record work, release the workspace or advance the queue.
+- `evidence.ts` writes the worker's files. Use `publish` for receipts, `hint` for what is worthless later and `finish` for the result. None of them may end the worker while its client runs.
 - Publish worker evidence before relying on daemon observation. Coordinate changes with recovery and sessions.
 - Compute the native session key from the captured policy before applying the conversation's delegation switch. Gate guidance and tools only through the delegation module.
 - Withdraw never-launched jobs in the configure transaction through the queued-run release path, and write switch markers only from committed state.

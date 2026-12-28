@@ -101,6 +101,8 @@
  * @property {string} [result]
  * @property {string} [issue]
  * @property {boolean} [cancel]
+ * @property {boolean} [clientAlive] The connection of an uncertain run is
+ *   lost, but its client still works.
  * @property {Activity} [activity]
  * @property {string} [review]
  * @property {boolean} [reviewing]

@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  rmdirSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { createConnection } from "node:net";
+import { dirname } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -19,6 +22,7 @@ import {
 } from "../src/modules/architects/index.ts";
 import { runWorker } from "../src/control/worker.ts";
 import { claude } from "../src/modules/architects/claude/adapter.ts";
+import { identity } from "../src/core/config.ts";
 
 function registry(...adapters: ArchitectAdapter[]) {
   const catalog = new Architects(
@@ -443,6 +447,70 @@ lines.on("line",line=>{
  }
 });
 `;
+for (const end of ["space", "removal"])
+  test(
+    "a client outlives state files that cannot be written until " + end,
+    async (t) => {
+      const base = temp(t),
+        go = temp(t);
+      const input = { ...spec(), timeoutMs: undefined };
+      const id = input.commandId;
+      const client = `
+      const { existsSync, writeFileSync } = require("node:fs");
+      const send = row => console.log(JSON.stringify({session_id:${JSON.stringify(input.session)},...row}));
+      const state = state => send({type:"command_lifecycle",command_uuid:${JSON.stringify(id)},state});
+      process.stdin.once("data", () => {
+        state("started");
+        writeFileSync(${JSON.stringify(go)} + ".started", "");
+        const timer = setInterval(() => {
+          if (!existsSync(${JSON.stringify(go)})) return;
+          clearInterval(timer);
+          send({type:"result",user_message_uuids:[${JSON.stringify(id)}],result:"answer",usage:{output_tokens:3}});
+          state("completed");
+        }, 10);
+      });
+      process.stdin.on("end", () => process.exit(0));`;
+      // A directory in the place of the temporary file fails every write.
+      const block = () => mkdirSync(base + ".tmp");
+      const unblock = () => rmdirSync(base + ".tmp");
+      block();
+      let ended = false;
+      const worker = runWorker(base, input, (s) => ({
+        ...architect(s),
+        bin: process.execPath,
+        args: ["-e", client],
+      })).finally(() => (ended = true));
+      await until(() => existsSync(go + ".started"));
+      assert(!existsSync(base + ".pid"));
+      unblock();
+      // Everything the daemon missed arrives while the client still works.
+      await until(
+        () =>
+          existsSync(base + ".pid") &&
+          existsSync(base + ".inputs") &&
+          read(base + ".inputs")[id] === "started",
+      );
+      const { pid, birth } = read(base + ".pid");
+      assert.equal(identity(pid), birth);
+      block();
+      writeFileSync(go, "");
+      await until(() => identity(pid) !== birth);
+      await delay(100);
+      assert(!ended && !existsSync(base + ".done"));
+      if (end === "removal") {
+        // Nobody can wait for this result any more.
+        rmSync(dirname(base), { recursive: true });
+        return worker;
+      }
+      unblock();
+      await worker;
+      assert.equal(read(base + ".inputs")[id], "completed");
+      const done = read(base + ".done");
+      assert.equal(done.result, "answer");
+      assert.equal(done.error, undefined);
+    },
+  );
+
 function start(base: string, input: Spec) {
   return runWorker(
     base,
