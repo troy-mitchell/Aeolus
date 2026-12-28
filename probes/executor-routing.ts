@@ -1,7 +1,7 @@
 // Run only the installed Pi binary with disposable settings and a loopback provider.
 import assert from "node:assert/strict";
 import { probe } from "../src/modules/executors/pi/probe.ts";
-import { observation } from "../src/modules/executors/pi/routing.ts";
+import { observation } from "../src/modules/executors/observation.ts";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
 import {

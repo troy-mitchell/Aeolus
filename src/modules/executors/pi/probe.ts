@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { entry } from "../../../core/runtime.ts";
 import { runBounded } from "../../../core/program.ts";
-import { observation } from "./routing.ts";
+import { observation } from "../observation.ts";
 
 // Mount only one disposable settings file. Keep native model registration
 // and auth refresh in the alias profile, even during concurrent real jobs.

@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { test, after } from "node:test";
 import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import routed, {
-  classify,
-  observation,
-} from "../src/modules/executors/pi/routing.ts";
+import { observation } from "../src/modules/executors/observation.ts";
+import routed, { classify } from "../src/modules/executors/pi/routing.ts";
 const dir = mkdtempSync("/tmp/aeolus-evidence-");
 after(() => rmSync(dir, { recursive: true, force: true }));
 
