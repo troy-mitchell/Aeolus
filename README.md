@@ -112,7 +112,7 @@ on an arm64 device with Android 7.0 or later.
   Coordinate edits and commits or use [separate worktrees](docs/specs/09-workspaces.md).
 - **Delegate if you want to.** The architect can work directly or hand
   [independent jobs](docs/guide/delegation.md#delegate-independent-work)
-  through MCP to Pi Coding Agent or a configured command, then review the
+  through MCP to Pi Coding Agent, Codex CLI or a configured command, then review the
   reports before continuing. [Executor routing](docs/guide/executor-routing.md)
   can choose a platform by model, allowance, health and local policy. It reads
   GitHub Copilot usage, New API subscriptions and wallet balances or
@@ -156,7 +156,7 @@ The interfaces default to English and support [Simplified Chinese](docs/guide/co
 | [Mobile app](docs/guide/mobile.md) | Install the Android app and connect it to the daemon |
 | [Terminal](docs/guide/terminal.md) | Navigate subjects, pin tabs, and copy text |
 | [Command line](docs/guide/cli.md) | Submit tasks, inspect runs, and manage the daemon |
-| [Delegation](docs/guide/delegation.md) | Configure Pi or a command and assign work categories |
+| [Delegation](docs/guide/delegation.md) | Configure Pi, Codex CLI or a command and assign work categories |
 | [Executor routing](docs/guide/executor-routing.md) | Inspect balances and select models across platforms with shared allowances |
 | [Updates and recovery](docs/guide/maintenance.md) | Check versions, update or roll back an installation, and recover interrupted work |
 

@@ -210,6 +210,27 @@ operations rely on instructions. A process-local overlay presents a
 configured MCP file at Pi's native path and retains the writable sessions
 directory. See [Pi setup](../guide/profiles.md#pi-coding-agent).
 
+The Codex adapter runs the native App Server for one task through a program
+of its own, which the worker starts like any command. It reads the task on
+stdin, writes only the report to stdout and names a failure by its kind.
+Arguments carry names of files, never a task, an instruction or a server
+setting.
+
+- The home of an alias belongs to the user. Read it and never write to it. A
+  task session has a `CODEX_HOME` of its own with a fresh copy of the settings
+  at each launch and a link to `auth.json`, so that Codex renews the original.
+  Never take a home from the environment.
+- Remember the native thread ID before the first request. Resume exactly this
+  thread. A missing or different one fails before the task is sent. Keep a
+  digest of the instructions and add changed ones as a developer message,
+  because a resumed thread keeps those it started with.
+- Exclude personal extensions by settings and by the native list of skills.
+  Work skills and servers go through the App Server.
+- Use full access without approvals. Refuse every request of the server for a
+  decision, because nobody can answer it.
+- Stop with the signal to the process group. Codex ends its commands.
+  A cancelled task reports nothing.
+
 Aeolus launches the configured executable with its argument array. The
 command must run in the foreground, read task text from stdin, write a
 report to stdout, and exit. Success requires exit status zero and a

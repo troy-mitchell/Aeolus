@@ -48,7 +48,11 @@ resume through a Linux PTY, checking hidden input and terminal restoration.
 Use `node --test tests/admission.test.ts tests/optional-execution.test.ts`
 to check the same requirements on new work across entry points and
 preserve existing work. Run `node --test tests/pi-auth.test.ts` for the
-private login wrapper and non-refreshing status check. The Pi runtime and
+private login wrapper and non-refreshing status check. Run
+`node --test tests/executor-codex.test.ts` for the Codex executor: its login
+command, settings, sessions, failures and checks. It replaces the
+client with [a stand-in](../../tests/codex-fixture.ts) for the App Server, so it
+proves nothing about a new Codex release. The Pi runtime and
 auth tests use a mock clock to cover slow startup and the per-command
 deadline without waiting for a real timeout. Use
 `node --test tests/web-command.test.ts tests/web.test.ts` for saved and

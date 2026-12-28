@@ -30,10 +30,10 @@ check a source build.
 - Native Claude Code, Codex and opt-in Antigravity CLI adapters with session resume and
   manual rotation or replacement of incompatible and missing sessions.
 - Separate [console and work profiles](guide/profiles.md). The project
-  architects and Pi executors share preferences, skills and MCP servers.
+  architects, Pi and Codex executors share preferences, skills and MCP servers.
 - Built-in modules for the console, quota tracking and delegation, with
   opt-in priority scheduling, handoff and quota waits.
-- MCP delegation to Pi Coding Agent or a foreground command. The architect
+- MCP delegation to Pi Coding Agent, Codex CLI or a foreground command. The architect
   reviews each result and can request another handoff. A batch of
   [independent jobs](guide/delegation.md#delegate-independent-work) can run
   in parallel in [separate Git worktrees](specs/09-workspaces.md#parallel-development).

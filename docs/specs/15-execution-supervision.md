@@ -99,7 +99,8 @@ to its launch. The existing `observed` flag keeps its meaning: provider
 evidence for routing. For Pi, a dedicated extension (`activity.ts`) is
 loaded for fixed and routed assignments alike. It is the only intended
 writer of that file. The routing extension and its model-identity guard
-are unchanged.
+are unchanged. The program that runs Codex translates native events into the
+same records. It never writes a command, a path, output or model text.
 
 Activity is executor-reported evidence with the same trust as the
 executor's report. The executor's own tools run as the same user and can

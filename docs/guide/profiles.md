@@ -7,7 +7,7 @@ contents can reach the model configured for that role.
 | Where to put a preference | Who uses it | When it takes effect |
 | --- | --- | --- |
 | `console/AGENTS.md` and `console/skills/` | Main console | Next routed message |
-| `work/AGENTS.md`, `work/skills/` and `work/mcp.json` | Claude Code, Codex CLI, Antigravity CLI and all Pi executor aliases | Next launch or resume |
+| `work/AGENTS.md`, `work/skills/` and `work/mcp.json` | Claude Code, Codex CLI, Antigravity CLI and all Pi and Codex executor aliases | Next launch or resume |
 | Repository instructions, skills and hooks | Project clients that support them | According to the client's project rules and trust settings |
 
 Create only the files you need. Personal client tools stay excluded even
@@ -180,3 +180,15 @@ For shared MCP, install Bubblewrap at `/usr/bin/bwrap` with Linux user
 namespaces and `--tmp-overlay` support. Pi sees the shared file in a
 temporary view. The alias's own MCP file remains unchanged. Without
 `work/mcp.json`, the adapter disables Pi MCP and needs no overlay.
+
+### Codex CLI as an executor
+
+A [Codex executor](delegation.md#use-codex-cli) receives the work instructions
+together with the rules for assignments, the work skills and the servers of
+`work/mcp.json`. Codex adds the project's instructions and skills through the
+working directory. Personal skills, including those in `~/.agents/skills`, are
+switched off for the assignment. Bubblewrap is not needed.
+
+A revision continues the native conversation. If the work instructions have
+changed since, Aeolus adds the new ones before the task. Codex is told to check
+the instructions of deeper directories itself.

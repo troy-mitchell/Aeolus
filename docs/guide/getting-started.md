@@ -43,6 +43,7 @@ mode after setup.
 | Fast is missing or disabled | Run `aeolus setup console`. New work requires both roles, including work started from a subject. |
 | No Pi, or no assignments | Leave execution optional. The architect can handle work directly. |
 | You already use Pi | Run `aeolus pi status`, check a trusted path with `aeolus pi check PATH` and select it in `aeolus setup executor`. |
+| You want Codex CLI to do assignments | Add an alias and sign in with [`aeolus codex login ALIAS`](delegation.md#use-codex-cli). It can use the same installation as the architect. |
 | You chose private Pi | Select its managed path during setup. Configure a separate [alias login](delegation.md#use-pi-coding-agent) and assignments. |
 | An executor is unavailable | Check `aeolus doctor`. Optional assignments can be omitted. A required policy needs usable assignments. |
 | The daemon is already running | Review `aeolus status`. Apply changes with a restart when work is idle. |

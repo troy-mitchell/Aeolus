@@ -24,6 +24,11 @@ For an installed Linux build, use `aeolus` wherever this guide uses
 `./bin/aeolus`. It runs the bundled terminal and runtime. The CLI and
 daemon identify the build from its manifest, even outside Git.
 
+Use `aeolus codex login ALIAS` and `aeolus codex status ALIAS` for the
+[login of a Codex executor](delegation.md#use-codex-cli). The login needs a
+terminal and takes `--no-browser` or `--api-key`. The status takes `--json`,
+changes nothing and starts no model request.
+
 The interactive terminal starts the daemon automatically. For a source
 checkout keep Cargo on PATH. The source launcher uses
 the locked release profile and checks for source changes on each start.

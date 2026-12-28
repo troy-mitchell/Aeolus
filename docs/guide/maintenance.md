@@ -595,6 +595,18 @@ If the clock of your computer was wrong, Aeolus waits seven days before it
 archives anything. To see when it last looked, read `at` and `hold` in
 `archive_check`. Both are Unix milliseconds.
 
+## Codex executors
+
+A [Codex executor](delegation.md#use-codex-cli) needs no conversion and leaves
+the database version unchanged.
+
+v0.1.9 opens the same state. Before you start it, let running jobs finish and
+remove every executor with `"adapter": "codex"` from `config.json`, together
+with the platforms and assignments that name them. It refuses them with
+"Unknown executor adapter". Finished jobs keep their reports. It does
+not know the directories below `executors/codex`, so deleting a conversation
+there leaves the sessions of its Codex jobs behind. Remove them by hand.
+
 ## Conversations in General
 
 The folders and `NOTES.md` are in `~/.local/share/aeolus/general` or in the

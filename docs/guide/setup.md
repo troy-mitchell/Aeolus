@@ -3,7 +3,7 @@
 Use `aeolus doctor` to inspect local requirements. You need a **Fast
 model** for the single console and at least one installed, signed-in
 **architect** for project work. These roles have separate configuration.
-Pi, other executors and the Web UI are optional. An installed command
+Pi, [Codex executors](delegation.md#use-codex-cli), other executors and the Web UI are optional. An installed command
 alone does not establish that the account is signed in or has quota.
 
 Only enable trusted clients. Architects can run commands and write files

@@ -56,7 +56,8 @@ export type ExecutorObservation = {
     | "authentication"
     | "quota";
   retryAt?: number;
-  // A single explicit refusal before streaming or starting any tool.
+  // The service explicitly refused every request of this attempt before it
+  // produced anything, so another platform can start the work from scratch.
   rejected: boolean;
 };
 export interface ExecutorModule {
@@ -93,6 +94,8 @@ export interface ExecutorModule {
     options?: ExecutorConfig,
   ): string;
   observe?(file: string): ExecutorObservation | undefined;
+  // The command that repairs a local issue. Without one it is the setup.
+  repair?(alias: string): string;
   probe?(
     alias: string,
     home: string,

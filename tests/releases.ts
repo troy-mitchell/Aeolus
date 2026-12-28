@@ -65,7 +65,7 @@ export async function compile(dir: string, tag?: string) {
     throw Error(error.stdout + error.stderr);
   });
   // The packages that the installation commands load, without their sources.
-  for (const name of ["yaml", "zod"])
+  for (const name of ["smol-toml", "yaml", "zod"])
     cpSync(
       join(checkout, "node_modules", name),
       join(dir, "node_modules", name),
