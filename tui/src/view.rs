@@ -569,6 +569,13 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 .filter(|r| r["id"] == *id && r["issue"] == *issue && r["attempt"] == *attempt)
             {
                 lines.push(r["result"].as_str().unwrap_or_default().into());
+                if r["clientAlive"] == true {
+                    lines.push(
+                        tr("The client is still running. Wait until it ends or stop it.")
+                            .fg(WARN)
+                            .into(),
+                    );
+                }
             } else {
                 lines.push(
                     tr("Run changed. Close this dialog and check again.")

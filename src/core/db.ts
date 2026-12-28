@@ -352,6 +352,9 @@ export type Run = {
   conclusion?: string;
   progress?: string;
   activityAt?: number;
+  // The worker of an uncertain run is lost, but its client still works.
+  // Shown only. A resolution checks the processes again.
+  clientAlive?: boolean;
   // Display summary of the current attempt's activity.
   activity?: RunActivity;
   usage?: unknown;

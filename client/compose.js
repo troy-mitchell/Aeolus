@@ -10,7 +10,7 @@ import {
   title,
   workspaceLabel,
 } from "./model.js";
-import { stop } from "./run.js";
+import { status, stop } from "./run.js";
 import { tr } from "./text.js";
 
 /**
@@ -277,7 +277,7 @@ export function prepare(state, id, draft, mode) {
       },
     };
   }
-  if (run?.status === "uncertain") return { note: tr("Needs review") };
+  if (run?.status === "uncertain") return { note: status(run) };
   if (ask && id !== "main") {
     if (ask.kind !== "question" || (ask.form && !ask.form.custom))
       return { question: ask };

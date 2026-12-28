@@ -315,6 +315,56 @@ test("manual resolution refuses live identities and ignores reused PIDs", async 
   }
 });
 
+test("a client that outlives its worker is shown until it has ended", async () => {
+  const { db, d, r, close } = fixture();
+  const { browserState } = await import("../src/server/browser-state.ts");
+  const client = childProcess.spawn(
+    process.execPath,
+    ["-e", "setInterval(() => {}, 1000)"],
+    { detached: true, stdio: "ignore" },
+  );
+  const exit = once(client, "exit");
+  try {
+    const { pid } = client;
+    writeFileSync(
+      base(r) + ".pid",
+      JSON.stringify({ pid, birth: identity(pid!) }),
+    );
+    d.tick();
+    assert.equal(db.run(r.id).status, "uncertain");
+    assert.equal(db.run(r.id).issue, "worker_lost");
+    assert.match(db.run(r.id).result!, /client was still running/);
+    const shown = () => {
+      const { state } = JSON.parse(JSON.stringify(browserState(d)("")));
+      return state.runs.find((v: Run) => v.id === r.id).clientAlive;
+    };
+    assert.equal(shown(), true);
+    const resolve = () =>
+      d.action("/v1/runs/" + r.id + "/resolve", { confirmStopped: true });
+    assert.throws(
+      resolve,
+      RegExp(`Process ${pid} of this run is still running`),
+    );
+    // An earlier version left the run without this evidence.
+    db.put("runs", { ...db.run(r.id), clientAlive: undefined });
+    d.tick();
+    assert.equal(db.run(r.id).clientAlive, true);
+    const seq = db.seq();
+    d.tick();
+    assert.equal(db.seq(), seq);
+    client.kill("SIGKILL");
+    await exit;
+    d.tick();
+    assert.equal(db.run(r.id).status, "uncertain");
+    assert.equal(shown(), undefined);
+    resolve();
+    assert.equal(db.run(r.id).status, "failed");
+  } finally {
+    client.kill("SIGKILL");
+    close();
+  }
+});
+
 test("rotation bounds intermediate replies and excludes background titles from user instructions", () => {
   const { db, s, r, close } = fixture();
   try {

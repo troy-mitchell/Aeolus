@@ -113,7 +113,9 @@ sequence number in the file.
 
 The extension appends one JSON object per line with `O_APPEND`. Each line
 is at most 1,024 bytes. After 1 MiB it appends one `overflow` record and
-stops writing. The file lives under the private state directory. The Pi
+stops writing. On a full disk it keeps the last 1,024 records and writes them
+later with their original times. The reader sees a gap only if older ones were
+dropped. The file lives under the private state directory. The Pi
 MCP wrapper binds `/` and overlays only the agent directory, so the path
 is visible in both launch variants. No descriptor is inherited.
 

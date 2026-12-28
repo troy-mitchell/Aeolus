@@ -97,6 +97,10 @@ specification through stdin. The worker owns the child process lifecycle.
 It publishes process identities, progress, input states, and a final outcome
 under `workers/` in the state directory. It uses temporary files and rename
 for atomic receipts and appends complete observation frames separately.
+A file that cannot be written, for example on a full disk, never ends the
+worker. It keeps the latest content of each file, tries again while the
+client runs and publishes the final outcome only after everything else.
+It waits for space as long as the state directory exists.
 The worker includes the expected byte count in its terminal result when
 it observed native evidence. Missing frames, a short file or an unreadable
 record leave a gap in the subject history. Only the daemon updates the database.
@@ -144,6 +148,13 @@ is reconciled once. A published result with ambiguous delivery remains
 uncertain. A manual confirmation cannot supersede a pending late result or
 release a known live worker or child. Check the workspace independently
 because detached descendants may outlive either process.
+
+A client can go on for hours after its worker disappeared. The daemon cannot
+connect to it again. While its process group exists, the run stays
+`uncertain` with `clientAlive: true` and clients show **Still running,
+connection lost** instead of **Needs review**. The daemon checks it on every
+tick and drops the field when the client has ended. The field is for display.
+A confirmation checks the processes itself and names the one that still runs.
 
 Run records can include an `issue` such as `worker_lost`, `launch_failed`,
 `process_alive`, `timeout`, `conflicting_reply`, or `delivery_unknown`.

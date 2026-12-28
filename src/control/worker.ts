@@ -5,16 +5,10 @@ import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import { createServer } from "node:net";
+import { evidence } from "./evidence.ts";
 import { activityWriter } from "../modules/supervision/writer.ts";
 import { excerpt } from "../contracts/work.ts";
-import {
-  appendFileSync,
-  readFileSync,
-  writeFileSync,
-  renameSync,
-  existsSync,
-  chmodSync,
-} from "node:fs";
+import { appendFileSync, readFileSync, existsSync, chmodSync } from "node:fs";
 import {
   architect,
   type Spec,
@@ -29,10 +23,7 @@ import { identity } from "../core/config.ts";
 import { withPrivateInputs } from "../core/launch.ts";
 
 export async function runWorker(base: string, spec: Spec, open = architect) {
-  function publish(ext: string, data: unknown) {
-    writeFileSync(base + ".tmp", JSON.stringify(data), { mode: 0o600 });
-    renameSync(base + ".tmp", base + ext);
-  }
+  const { publish, hint, flush, finish } = evidence(base);
   const activity = activityWriter(() => base + ".activity");
   const receipts: Record<string, Receipt> = Object.create(null);
   const cancelled = () => existsSync(base + ".cancel");
@@ -75,7 +66,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     );
   } catch (error) {
     if (!spec.executor) publish(".inputs", { [spec.commandId]: "rejected" });
-    publish(".done", {
+    await finish({
       result: "",
       error: String(error),
       issue: spec.executor ? "launch_failed" : undefined,
@@ -197,7 +188,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     }
     if (changed) {
       try {
-        publish(".timeline", timeline);
+        hint(".timeline", timeline);
       } catch {
         // Presentation evidence must never prevent terminal reconciliation.
       }
@@ -290,7 +281,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     if (!offered || stopped) return;
     offered = false;
     try {
-      publish(".stoppable", null);
+      hint(".stoppable", null);
     } catch {
       // The in-memory veto still prevents a stale marker from signalling.
     }
@@ -301,9 +292,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     clearTimeout(drainInput);
     if (invocation.live && !spec.executor) {
       try {
-        publish(".closed", spec.commandId);
+        hint(".closed", spec.commandId);
         if (canStopForInput() && !existsSync(base + ".interrupt")) {
-          publish(".stoppable", spec.commandId);
+          hint(".stoppable", spec.commandId);
           offered = true;
         }
       } catch {
@@ -333,6 +324,8 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   const start = Date.now();
   const check = setInterval(() => {
     if (cancelled()) cancel();
+    flush();
+    activity.flush();
     // The daemon records the target before requesting a recoverable
     // stop for executor review or an explicit correction after EOF.
     if (!stopped && existsSync(base + ".interrupt")) {
@@ -405,7 +398,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       return;
     const limit = 32768;
     try {
-      publish(".interim", {
+      hint(".interim", {
         attempt: spec.commandId,
         id: spec.commandId + ":" + replies.length,
         at: arrived,
@@ -967,7 +960,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     const final = fingerprint(workspace);
     if (final) done.workspaceChanged = final !== baseline;
   }
-  publish(".done", done);
+  await finish(done);
 }
 
 if (import.meta.main) {

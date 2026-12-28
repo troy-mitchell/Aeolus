@@ -94,7 +94,9 @@ export function status(run, now = Date.now()) {
       delegated: tr("Delegating"),
       waiting: tr("Waiting for reply"),
       waiting_quota: tr("Waiting for quota"),
-      uncertain: tr("Needs review"),
+      uncertain: run.clientAlive
+        ? tr("Still running, connection lost")
+        : tr("Needs review"),
       cancelled: tr("Cancelled"),
       failed: tr("Failed"),
       completed: tr("Completed"),
@@ -176,6 +178,8 @@ function line(text = "") {
  * @param {Run} run
  */
 export function reason(state, run, now = Date.now()) {
+  // The state already says that the client goes on without a connection.
+  if (run.status === "uncertain" && run.clientAlive) return;
   if (run.status === "failed" || run.status === "uncertain")
     return line(run.result);
   if (mark(run, now) !== "waiting") return;
@@ -350,6 +354,9 @@ function runAction(state, run) {
       label: tr("Review interrupted run"),
       confirm: [
         run.result,
+        ...(run.clientAlive
+          ? [tr("The client is still running. Wait until it ends or stop it.")]
+          : []),
         tr("Confirm only after all related processes have stopped."),
         tr("Confirming marks the run failed and releases the workspace."),
       ].join("\n"),
