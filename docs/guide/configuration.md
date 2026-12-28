@@ -9,7 +9,7 @@ Use [setup](setup.md) to validate and apply a configuration plan.
 | Start project work from the console or `aeolus ask` | A fast model and the configured architect CLI on `PATH` |
 | Create a project explicitly or start another turn in an idle subject | The same console requirements and the selected architect CLI |
 | Answer a pending question, cancel or inspect history | A running daemon and the relevant project or question |
-| Delegate work to Pi or a command | An executor alias and [delegation rules](delegation.md) |
+| Delegate work to Pi, Codex CLI or a command | An executor alias and [delegation rules](delegation.md) |
 
 The console supports a Chat Completions endpoint or a
 [sandboxed local CLI](#use-a-local-cli-for-fast-inference).
@@ -68,6 +68,30 @@ model in the configuration loaded by the daemon.
 Codex and Antigravity resume the same native conversation for follow-ups. During an active turn,
 additional messages steer that turn. Check the receipt before resending
 a message that arrived during startup or completion.
+
+### Home of the architect
+
+Codex CLI keeps its settings, login and conversations in a home directory. The
+architect uses `~/.codex`. To keep it elsewhere, name an absolute path or one
+that starts with `~/` and restart the daemon.
+
+```json
+{
+  "architect": {
+    "adapter": "codex",
+    "homes": { "codex": "~/.codex-architect" }
+  }
+}
+```
+
+This home serves project turns, usage, the search for existing sessions and
+job inspections. A `CODEX_HOME` in the environment of the daemon does not
+change it. Console inference keeps using `~/.codex`, and each
+[Codex executor](delegation.md#use-codex-cli) has a home of its own.
+
+A project conversation belongs to the home it started in. After a change it
+stops with "Native profile changed" until you restore the home or rotate the
+session. Claude Code and Antigravity CLI have no such setting.
 
 ### Per-architect models
 
@@ -295,8 +319,9 @@ your provider. The endpoint must support OpenAI Chat Completions and
 ```
 
 The console uses `fast` exclusively. The `reasoning` role is reserved for
-future modules. [Pi executors](delegation.md#use-pi-coding-agent) have
-independent model settings and credentials in their own agent directories.
+future modules. [Pi](delegation.md#use-pi-coding-agent) and
+[Codex executors](delegation.md#use-codex-cli) have independent model settings
+and credentials in their own directories.
 
 The nested `contextWindow` controls the console model. The top-level
 `contextWindow` limits outgoing architect input. Native clients manage their

@@ -13,7 +13,12 @@ The parent owns review and the dispatcher owns workspace admission.
   also needs a verified stop, reviewed workspace and native session proof.
   Preserve the guarded binding until admission. Never silently start over.
 - Implement `forget` for each adapter that keeps session files. Delete by exact ID below the private alias directory and refuse links. The alias may have left the settings.
-- Keep [Pi](pi/AGENTS.md) settings independent of console models.
+- Keep [Pi](pi/AGENTS.md) settings independent of console models and the home
+  of a [Codex](codex/AGENTS.md) alias independent of the architect.
+- Instructions that apply to every executor live in `guidance.ts`. The reader
+  of the service evidence lives in `observation.ts`.
+- Offer `readUsage` only for a login that has a subscription. Tell "no
+  subscription" from "could not read".
 - Resolve work resources only for adapters that request them. Keep the internal delegation server out of child configuration.
 
 ## Verification

@@ -28,7 +28,8 @@ Object.assign(process.env, {
   AEOLUS_HOME: privateHome,
   HOME: root,
   CLAUDE_CONFIG_DIR: profile,
-  CODEX_HOME: store,
+  // The daemon can have this for another purpose.
+  CODEX_HOME: join(root, "somebody-else"),
   PATH: cli,
   PRIVATE_MODEL_TOKEN: "hidden",
 });
@@ -302,6 +303,24 @@ test("Codex checks verified rollout files once and distinguishes missing tools f
     rmSync(join(cli, "lsof"));
   }
 });
+test("lookups and quota start Codex in the configured home of the architect", async () => {
+  const own = join(root, "own");
+  const seen = join(root, "seen");
+  stub(
+    "codex",
+    `fs.appendFileSync(${JSON.stringify(seen)},process.env.CODEX_HOME+"\\n");
+  console.log(JSON.stringify({id:"init",error:{code:401}}));`,
+  );
+  const cfg = {
+    ...scope.cfg,
+    architect: { adapter: "codex", homes: { codex: own } },
+  };
+  const { readCodex } =
+    await import("../src/modules/architects/codex/quota.ts");
+  assert.equal((await readCodex(cfg)).setupRequired, true);
+  await assert.rejects(codex.find({ ...scope, cfg }));
+  assert.equal(readFileSync(seen, "utf8"), (own + "\n").repeat(2));
+});
 test("Codex discovery is exact, metadata-only and verifies turns of the selected thread", async () => {
   const id = crypto.randomUUID();
   const dir = join(store, "sessions");
@@ -336,7 +355,8 @@ test("Codex discovery is exact, metadata-only and verifies turns of the selected
   ) {
     stub(
       "codex",
-      `require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+      `if(process.env.CODEX_HOME)process.exit(4);
+  require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
    const {id,method,params}=JSON.parse(line);
    if(!id)return;
    if(method!=="initialize") fs.appendFileSync(${JSON.stringify(log)},line+"\\n");

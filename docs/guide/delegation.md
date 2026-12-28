@@ -13,6 +13,10 @@ Use [executor accounts](executor-routing.md) to collect independent usage
 from a built-in reader or a trusted local program. See the
 [Copilot setup](executor-routing.md#github-copilot) for a private Pi login.
 
+Choose the program that does the work with an alias. It can be
+[Pi](#use-pi-coding-agent), [Codex CLI](#use-codex-cli) or
+[a command of your own](#register-a-command).
+
 ## Use Pi Coding Agent
 
 Pi is optional. The integration has been tested with Pi 1.9.1. Use
@@ -121,6 +125,91 @@ qualify. The executor configuration must still match. A failed resume
 does not silently start over. Keep private session files for as
 long as you need to resume or inspect them.
 
+## Use Codex CLI
+
+Codex CLI can carry out assignments as well as act as the
+[architect](configuration.md#configure-the-architect). The two roles share
+nothing but the installed `codex` command. The integration was checked with
+Codex CLI 0.180.0. Add an alias to `config.json`.
+
+```json
+{
+  "executors": {
+    "worker-a": { "adapter": "codex" },
+    "worker-b": { "adapter": "codex", "home": "~/.codex-worker" }
+  }
+}
+```
+
+`home` is the Codex home of this alias, the directory with its `config.toml`
+and `auth.json`. It is an absolute path or starts with `~/`. Without it the
+alias uses `$AEOLUS_HOME/executors/codex/worker-a`. A `CODEX_HOME` in the
+environment of the daemon has no effect. The home and its login must belong to
+you, nobody else may write to the home, and `auth.json` needs mode 0600.
+
+Sign in from a terminal, then look at the result.
+
+```sh
+aeolus codex login worker-a
+aeolus codex status worker-a
+```
+
+The command runs the native login for the home of this alias and creates the
+home if needed. Add `--no-browser` to confirm on another device or `--api-key`
+to type a key that nobody can see. The status is `logged_in`, `not_logged_in`
+or, for a provider that needs no login, `not_required`. It says nothing about
+access to a model or remaining quota. Add `--json` for scripts.
+
+Put the model, the provider and other native settings in `config.toml`. This
+example uses a provider of your own.
+
+```toml
+model = "MODEL_ID"
+model_provider = "PROVIDER"
+
+[model_providers.PROVIDER]
+name = "PROVIDER"
+base_url = "https://example.org/v1"
+wire_api = "responses"
+requires_openai_auth = true
+```
+
+[Routed assignments](executor-routing.md#route-an-assignment) name an exact
+model ID and can set its [effort](executor-routing.md#executor-reasoning-effort).
+A fixed assignment uses the model in `config.toml`. Changing this file
+invalidates a pending job or revision. Then [assign a category](#assign-a-category).
+
+> [!WARNING]
+> Codex runs assignments with `danger-full-access` and approval policy `never`.
+> It can run commands and change files with your account's permissions.
+
+Aeolus reads your home and never writes to it, except that Codex renews the
+login there. Each task session has a private directory of its own below
+`$AEOLUS_HOME/executors/codex/ALIAS/sessions`, with a copy of your settings
+and a link to the login. Codex keeps the conversation, its history and its
+trust decisions there. A revision continues the same conversation. If its
+directory is missing, the job fails instead of starting over. Deleting the
+project conversation removes the directory. Your home and login stay.
+
+The copy leaves out personal MCP servers, plugins, connected apps, skills,
+hooks, memories and notification programs. Codex gets the
+[shared work profile](profiles.md#codex-cli-as-an-executor) and the project's
+own instructions instead. It does not start agents of its own.
+
+For a provider of your own, Codex repeats a failed request on two levels and
+reports only one of them. Aeolus sets `request_max_retries` to 0 unless your
+settings name a number. An unavailable service then ends a job after about half
+a minute, and Aeolus knows that no request was accepted. `stream_max_retries`
+stays as it is.
+
+A platform that uses a ChatGPT subscription shows its remaining windows in the
+[usage view](executor-routing.md#inspect-usage) without further settings. For
+any other login add an [account reader](executor-routing.md#read-an-account).
+Without one the view shows only the health of the platform. Architects and
+executors that sign in to the same subscription share its allowance. Sign in
+once for each home. Never copy `auth.json`, because renewing one copy can
+invalidate the other.
+
 ## Register a command
 
 Add the following top-level `executors` field to your
@@ -166,7 +255,7 @@ An explicit request to delegate still applies. Set `requireDelegation` to
 `true` to instruct the architect to delegate even minor execution work.
 That setting requires at least one assignment.
 
-For a new turn Aeolus checks each executable and each private Pi model
+For a new turn Aeolus checks each executable and each private Pi or Codex
 profile locally. An optional category is omitted if none of its executors
 is usable. With no assignments the architect can do the work directly and
 use its native subagents at their default effort where supported. When a
@@ -447,7 +536,7 @@ components needs integration checks. Shared contracts and lifecycle
 changes may require wider coverage. Reserve full regression for final
 acceptance unless risk, project instructions or the user require it earlier.
 
-Pi receives verification guidance on assignment and revision. Review the
+Pi and Codex receive verification guidance on assignment and revision. Review the
 tested changes, build configuration, counts and failures before repeating
 work. A successful build or a run selecting zero tests leaves a gap.
 Custom commands receive their assignment on standard input and remain
@@ -583,8 +672,8 @@ For an eligible Pi job the architect can request only the remaining
 steps in the original session. Aeolus checks the previous attempt,
 project, session, executor configuration, route and reviewed checkout.
 A missing log, changed binding or uncertain effect prevents continuation.
-A command executor needs a fresh assignment. Review any existing changes
-before authorizing another attempt.
+A Codex or command executor needs a fresh assignment. Review any existing
+changes before authorizing another attempt.
 
 ## Inspect progress and review
 

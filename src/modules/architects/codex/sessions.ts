@@ -1,6 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type {
   NativeSession,
   SessionAccess,
@@ -17,10 +16,9 @@ import {
   terminal,
 } from "../terminal.ts";
 import { writers } from "./writers.ts";
+import { codexEnv, codexHome } from "./profile.ts";
 import { initialized, initialize, request } from "./protocol.ts";
 
-const profile = () =>
-  resolve(process.env.CODEX_HOME || join(homedir(), ".codex"));
 const sources = ["cli", "vscode", "exec", "appServer"];
 
 export async function rpc(scope: SessionScope, method: string, params: object) {
@@ -39,6 +37,8 @@ export async function rpc(scope: SessionScope, method: string, params: object) {
       if (e?.id === "lookup") return { value: e.result };
     },
     scope.signal,
+    undefined,
+    codexEnv(codexHome(scope.cfg)),
   );
   if (!result?.value) throw Error("Native session request failed");
   return result.value;
@@ -72,7 +72,7 @@ export function visible(turns: unknown) {
 }
 
 export const sessions: SessionAccess = {
-  profile: () => digest(profile()),
+  profile: (cfg) => digest(codexHome(cfg)),
   removal: {
     description: "Ask Codex to delete only the selected thread by ID.",
     async remove(scope, id, expected) {
@@ -85,10 +85,10 @@ export const sessions: SessionAccess = {
         throw Error("Unconfirmed thread deletion");
     },
     // The list omits archived threads and those of another account.
-    remains: (_, id) =>
+    remains: (_, id, cfg) =>
       nativeId.test(id) &&
       ["sessions", "archived_sessions"].some((name) => {
-        const root = join(profile(), name);
+        const root = join(codexHome(cfg), name);
         return (
           existsSync(root) &&
           readdirSync(root, { recursive: true }).some((path) =>
@@ -114,7 +114,7 @@ export const sessions: SessionAccess = {
     });
     if (!Array.isArray(data)) throw Error("Invalid session list");
     const found: NativeSession[] = [];
-    const root = join(profile(), "sessions");
+    const root = join(codexHome(scope.cfg), "sessions");
     const candidates = data.slice(0, 32).flatMap((thread) => {
       if (
         thread?.cwd !== scope.cwd ||

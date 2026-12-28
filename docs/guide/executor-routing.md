@@ -160,6 +160,15 @@ JSON
   are ten minutes between checks and a ten-second timeout. The maximum
   interval is 30 days and the maximum timeout is one minute.
 
+### Subscription of a Codex executor
+
+A platform whose [Codex alias](delegation.md#use-codex-cli) is signed in to a
+ChatGPT subscription needs no entry in `accounts`. The daemon asks Codex every
+ten minutes and lists the windows under the name of the alias. A login without
+a subscription lists nothing and is checked again after an hour. The entry
+is for display only, so no budget can use it. A platform with an `account` and
+a configured account with the name of the alias take its place.
+
 ## Inspect usage
 
 Press `Space u` to see architect usage, executor accounts and platform
@@ -406,6 +415,9 @@ models:
   ordinary: provider-model-2
 ```
 
+Codex accepts `minimal`, `low`, `medium`, `high`, `xhigh`, `max` and `ultra`,
+depending on the model. Aeolus sends the level with the task.
+
 Pi accepts `off`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`.
 Check the model's supported subset. A custom provider may need
 `reasoning: true`, a `thinkingLevelMap` and protocol settings in its
@@ -413,8 +425,8 @@ private [Pi model definition](https://docs.pi.dev/latest/models-configuration).
 These describe what the endpoint accepts. The assignment's level belongs
 in `delegation.yaml`.
 
-Aeolus passes an explicit level with `--thinking` and stops before sending
-the request if Pi resolves a different level. A gateway can still ignore
+For Pi, Aeolus passes an explicit level with `--thinking` and stops before
+sending the request if Pi resolves a different level. A gateway can still ignore
 or translate the parameter. Without an override Pi handles its own
 defaults and session restoration. A fallback takes the new model's
 setting. A revision retains the selected model and effort. Restart after
@@ -465,7 +477,7 @@ requests `standard`. The assignment's ceiling always wins and a
 verification-only batch job always uses `routine`. A fallback resolves
 the same tier against its own range. Native session revisions keep the
 previous level. Without `maxComplexity` the assignment uses fixed
-`effort` if set, otherwise the range's standard level or the Pi default.
+`effort` if set, otherwise the range's standard level or the default of the executor.
 A fixed effort alongside a range must be inside it. The architect cannot
 set a native level, model or ceiling.
 
@@ -576,8 +588,11 @@ script errors, cancellations or application failures qualify as outages.
 A new task can try another eligible target after a definitive initial
 refusal before tools or response content. The workspace must still match.
 Each platform and native model pair can be refused only once per job.
-Pi can create a private session even for a rejected request. A fallback
+Pi and Codex can create a private session even for a rejected request. A fallback
 starts a separate session. The next revision resumes the successful one.
+For Codex a refusal counts only if the service declined every request of the
+job. An answer 503 counts too, except for a provider of Codex itself or one with
+`request_max_retries` above 0, where some attempts are not reported.
 Revisions, connection loss, possible effects and ambiguous results require
 review. A pause or failure never rolls back project changes.
 
@@ -617,11 +632,13 @@ recovery:
   consecutiveSuccesses: 3
 ```
 
-An inference check uses the affected Pi model and private credentials
-in a disposable working directory. It uses Bubblewrap to mount temporary
-settings with retries disabled. It requests a short reply with tools,
-project context, shared MCP, skills and session storage disabled. It
+An inference check uses the affected model and private credentials
+in a disposable working directory. It requests a short reply without
+project context, shared MCP, skills and session storage. It
 requires a normal budget reservation where a metered rule applies.
+For Pi it uses Bubblewrap to mount temporary settings with retries and tools
+disabled. For Codex it uses a temporary home with a read-only sandbox and
+stops at the first error or tool, so that one check is one request.
 Local launch errors or unsupported responses cannot restore availability.
 
 Usage shows platform states, blocked models and retry times. A manual

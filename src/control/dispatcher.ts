@@ -1114,7 +1114,7 @@ export class Dispatcher {
             : " Limit edits and checks to this deliverable.");
     if (!r.parent) {
       this.sessions.adopt(this.db, s);
-      const profile = client.sessions?.profile() ?? client.profile?.();
+      const profile = client.sessions?.profile(this.cfg) ?? client.profile?.(this.cfg);
       if (s.profile && s.profile !== profile)
         throw Error(
           "Native profile changed. Restore the original profile or rotate.",
@@ -1185,6 +1185,7 @@ export class Dispatcher {
         ) || undefined
       : undefined;
     const spec: Spec = {
+      home: r.parent ? undefined : client.home?.(this.cfg),
       commandId: a.id,
       compareWorkspace: r.parent && r.recoveryOf ? true : undefined,
       work: r.parent ? undefined : work,

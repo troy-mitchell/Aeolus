@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { Script } from "node:vm";
 import { Worker } from "node:worker_threads";
 import { Architects } from "./app/modules/architects/index.js";
+import { codex } from "./app/modules/executors/codex/index.js";
 import { pi as adapter } from "./app/modules/executors/pi/index.js";
 import { openTable } from "./app/modules/topics/table.js";
 
@@ -154,6 +155,22 @@ assert.equal(existsSync("/tmp/state/executors/pi/builder/auth.json"), false);
 
 // A successful --version probe cannot establish that the emitted Pi
 // extensions still load. Exercise a real session in the offline image.
+// Codex is not in this image. The program that runs it has to get that far.
+{
+  const { command, args } = codex.launch(
+    { adapter: "codex" },
+    { executor: "absent", executorSession: "package-check" },
+    "/tmp/state",
+  );
+  const { status, stdout, stderr } = spawnSync(command, args, {
+    input: "Request",
+    encoding: "utf8",
+    timeout: 20000,
+  });
+  assert.equal(status, 1);
+  assert.equal(stdout, "");
+  assert.match(stderr, /Codex returned no report/);
+}
 const agent = "/tmp/state/executors/pi/sample";
 mkdirSync(agent, { mode: 0o700 });
 const requests = [];

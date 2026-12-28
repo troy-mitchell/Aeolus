@@ -534,3 +534,14 @@ Cover rejected executor resumes with [one fresh review](../../tests/delegation.t
 Check prior architect attribution and review status in [continuity](../../tests/continuity.test.ts).
 
 Verify quota and quiet intervals across [schedule changes](../../tests/supervision-schedule.test.ts), [browser clocks](../../tests/browser-model.test.ts) and terminal details.
+
+A task of a [Codex executor](../../src/modules/executors/codex/AGENTS.md) must
+neither read nor change what belongs to somebody else. Set `CODEX_HOME` for the
+test process to a third directory, compare the user's home before and after a
+job and require the shared skills and servers without the personal ones.
+Codex downloads its plugin collection into every new home, writes trust
+decisions into its settings and repeats a refused request without telling.
+[`tests/executor-codex.test.ts`](../../tests/executor-codex.test.ts) pins the
+settings that prevent each. It also requires that a refusal after any work,
+in a revision or beside an uncertain request never moves a job to another
+platform.

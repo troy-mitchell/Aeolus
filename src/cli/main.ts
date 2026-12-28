@@ -20,6 +20,7 @@ Getting started
   aeolus web status [--json] | web enable [IP:PORT] | web disable
   aeolus pi status [--json] | pi check PATH [--json]
   aeolus pi login ALIAS [--no-browser|--api-key] | pi auth ALIAS [--json]
+  aeolus codex login ALIAS [--no-browser|--api-key] | codex status ALIAS [--json]
 
 Work
   aeolus daemon [start|stop|restart|status]
@@ -51,6 +52,10 @@ Installation
   if (cmd === "pi") {
     const { piCommand } = await import("./pi.ts");
     return piCommand(target, rest);
+  }
+  if (cmd === "codex") {
+    const { codexCommand } = await import("./codex.ts");
+    return codexCommand(target, rest);
   }
   if (cmd === "--version" || cmd === "-V") {
     const { displayVersion, versionInfo } = await import("../core/version.ts");
@@ -145,7 +150,7 @@ Installation
       return call(`runs/${target}/resolve`, { confirmStopped: true });
   }
   throw Error(
-    "usage: aeolus [--version|-V|setup|install pi|update|rollback|uninstall --yes|doctor [--json]|pi status|pi check PATH|pi auth ALIAS|pi login ALIAS|web status|web enable [IP:PORT]|web disable|tui [--debug]|daemon [start|stop|restart|status]|status|metrics [handoff]|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
+    "usage: aeolus [--version|-V|setup|install pi|update|rollback|uninstall --yes|doctor [--json]|pi status|pi check PATH|pi auth ALIAS|pi login ALIAS|codex login ALIAS|codex status ALIAS|web status|web enable [IP:PORT]|web disable|tui [--debug]|daemon [start|stop|restart|status]|status|metrics [handoff]|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
   );
 }
 try {

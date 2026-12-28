@@ -84,6 +84,13 @@ process lifetime and output, keep failed or expired observations visible
 and never treat them as new capacity. An account without a spending rule
 can be used for display alone.
 
+An executor module can read the subscription that its alias is signed in to.
+Use it for a platform without a configured account. The answer has the
+windows of the subscription, is empty for another login and is an error when
+nothing is known. An empty answer is never listed as an account and never as an
+error. A failed read keeps earlier values and marks them. No budget can name
+such an entry. A change of the settings or the home drops its values.
+
 Use the first fresh observation of a local calendar day as the baseline.
 Distribute the opening amount over the remaining calendar days, counting
 today and excluding the reset date, with a minimum of one day. Subtract

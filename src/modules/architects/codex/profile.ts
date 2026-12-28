@@ -3,8 +3,23 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parse, stringify } from "smol-toml";
 import type { Spec } from "../../../contracts/architect.ts";
+import { expandHome, type Config } from "../../../core/config.ts";
 import { servers } from "../../profiles/index.ts";
 import { stdio } from "../../delegation/bridge.ts";
+
+const standard = () => join(homedir(), ".codex");
+
+// The architect has a home of its own. A CODEX_HOME of the daemon could be
+// meant for somebody else.
+export function codexHome(cfg?: Config) {
+  const home = cfg?.architect?.homes?.codex;
+  return home === undefined ? standard() : resolve(expandHome(home));
+}
+
+// Codex creates its default home, but refuses a missing one with a name.
+export const codexEnv = (home = standard()) => ({
+  CODEX_HOME: home === standard() ? undefined : home,
+});
 
 // Keep the existing account, provider, trust decisions and session location.
 // A project worker must not register a user's hooks, MCP servers or plugins.
@@ -40,7 +55,7 @@ function clientConfig(file: string) {
 export function codexLaunch(
   args: string[],
   user = homedir(),
-  profile = resolve(process.env.CODEX_HOME || join(user, ".codex")),
+  profile = standard(),
 ) {
   const mounts: string[] = [],
     files: string[] = [];
@@ -68,9 +83,11 @@ export function codexLaunch(
   ])
     replace(join(profile, name));
   replace(join(user, ".agents/skills"));
-  if (!mounts.length) return { bin: "codex", args };
+  const env = codexEnv(profile);
+  if (!mounts.length) return { bin: "codex", args, env };
   return {
     bin: "/usr/bin/bwrap",
+    env,
     args: [
       "--die-with-parent",
       "--dev-bind",

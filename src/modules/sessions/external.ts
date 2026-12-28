@@ -59,7 +59,7 @@ export function verifyManaged(
     !matches(owner, option) ||
     owner.title !== option.title ||
     !client?.capabilities.resume ||
-    client.sessions?.profile() !== option.profile
+    client.sessions?.profile(cfg) !== option.profile
   )
     throw Error("Managed conversation changed. Search again.");
 }
@@ -108,7 +108,7 @@ export async function discover(
   const results = await Promise.allSettled(
     clients.map(async (client) => {
       const access = client.sessions!;
-      const profile = access.profile();
+      const profile = access.profile(cfg);
       const list = await access.find({ cwd, cfg, signal });
       return list.map(
         ({ id, title, revision, updatedAt, activity, backing }): Candidate => ({
@@ -161,7 +161,7 @@ export async function loadSelected(
   const access = catalog
     .enabled(cfg)
     .find((c) => c.id === adapter && c.capabilities.resume)?.sessions;
-  if (!access || access.profile() !== profile)
+  if (!access || access.profile(cfg) !== profile)
     throw Error("Architect profile changed. Search again.");
   const list = await access.find({ cfg, cwd, signal }, id);
   signal.throwIfAborted();
@@ -170,7 +170,7 @@ export async function loadSelected(
   if (
     !selected?.messages?.length ||
     !selected.revision ||
-    access.profile() !== profile
+    access.profile(cfg) !== profile
   )
     throw Error("Session changed or unavailable. Search again to review it.");
   if (selected.revision !== revision) {
@@ -261,7 +261,7 @@ export function removable(
   if (
     !access?.removal ||
     !s.profile ||
-    s.profile !== access.profile() ||
+    s.profile !== access.profile(cfg) ||
     !s.resume
   )
     throw Error(

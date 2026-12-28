@@ -14,16 +14,21 @@ import {
 import { parse } from "smol-toml";
 import { architect, type Spec } from "../src/modules/architects/index.ts";
 import {
+  codexHome,
   codexLaunch,
   threadConfig,
 } from "../src/modules/architects/codex/profile.ts";
+import { sessions } from "../src/modules/architects/codex/sessions.ts";
+import { Architects } from "../src/modules/architects/index.ts";
+import { parseConfig } from "../src/core/config.ts";
 import { workProfile } from "../src/modules/profiles/index.ts";
 import { compile } from "../src/modules/delegation/policy.ts";
 import { runWorker } from "../src/control/worker.ts";
 const root = mkdtempSync("/tmp/aeolus-codex-profile-");
 after(() => rmSync(root, { force: true, recursive: true }));
 process.env.HOME = root;
-process.env.CODEX_HOME = join(root, ".codex");
+// The daemon can have this for another purpose. No architect follows it.
+process.env.CODEX_HOME = join(root, "somebody-else");
 function put(file: string, contents: string) {
   const path = join(root, file);
   mkdirSync(dirname(path), { recursive: true });
@@ -279,6 +284,30 @@ test("the personal Codex view preserves login, provider and project trust withou
   symlinkSync(mcp, join(bad, "config.toml"));
   assert.throws(() => codexLaunch([], root, bad), /Unsupported personal/);
 });
+test("an architect uses its configured home and never that of the daemon", () => {
+  const at = (homes?: object) =>
+    parseConfig({ architect: { adapter: "codex", homes } }, root);
+  const own = join(root, "own");
+  assert.equal(codexHome(at()), join(root, ".codex"));
+  assert.equal(codexHome(at({ codex: "~/own" })), own);
+  for (const codex of ["relative", "", 1])
+    assert.throws(() => at({ codex }), /Invalid architect/);
+  const catalog = new Architects();
+  assert.throws(() => catalog.enabled(at({ claude: own })), /Home for/);
+  assert(catalog.enabled(at({ codex: own })));
+  // Another home holds other conversations.
+  const profile = (homes?: object) => sessions.profile(at(homes));
+  assert.equal(profile(), profile({ codex: join(root, ".codex") }));
+  assert.notEqual(profile(), profile({ codex: own }));
+
+  mkdirSync(own, { recursive: true });
+  for (const work of [spec.work, undefined]) {
+    const env = (home?: string) => architect({ ...spec, work, home }).env;
+    assert.deepEqual(env(own), { CODEX_HOME: own });
+    // Remove the variable of the daemon. Codex then finds its default home.
+    assert.deepEqual(env(), { CODEX_HOME: undefined });
+  }
+});
 const available =
   spawnSync("/usr/bin/bwrap", ["--dev-bind", "/", "/", "--", "/bin/true"])
     .status === 0;
@@ -298,6 +327,7 @@ test(
       "codex",
       `#!/usr/bin/env node
 const fs=require("node:fs"), base=process.env.HOME;
+if (process.env.CODEX_HOME)throw Error("inherited another home");
 const send=v=>console.log(JSON.stringify(v));
 if (fs.readFileSync(base+"/.codex/config.toml","utf8").includes("Personal") ||
     fs.readFileSync(base+"/.codex/hooks.json","utf8").includes("Personal") ||

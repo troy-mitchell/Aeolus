@@ -7,7 +7,7 @@ import { readWebToken } from "../../core/web-token.ts";
 import { Architects } from "../architects/index.ts";
 import { modelIssue } from "../models/index.ts";
 import { loadPolicy } from "../delegation/policy.ts";
-import { executorIssue } from "../executors/index.ts";
+import { executorIssue, executors } from "../executors/index.ts";
 import { localAssignments } from "../delegation/availability.ts";
 export { executorIssue } from "../executors/index.ts";
 import { candidates } from "../executors/pi/binary.ts";
@@ -41,7 +41,7 @@ export function requirements(
     checks.push(
       check(
         "architect." + a.id,
-        a.localIssue?.(),
+        a.localIssue?.(cfg),
         "aeolus setup architect",
         a.id === cfg.architect.adapter,
       ),
@@ -74,7 +74,10 @@ export function delegationChecks(cfg: Config, state = home) {
         check(
           "executor." + alias,
           issue ?? (used ? undefined : "unused"),
-          issue ? "aeolus setup executor" : action,
+          issue
+            ? (executors.get(cfg.executors[alias]).repair?.(alias) ??
+                "aeolus setup executor")
+            : action,
           false,
         ),
       );

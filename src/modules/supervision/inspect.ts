@@ -251,7 +251,7 @@ export function inspector(
       .find((a) => a.id === subject.adapter);
     const provider = client?.capabilities.inspection;
     if (!provider) throw Error("The architect client cannot inspect jobs");
-    if (subject.profile && subject.profile !== client.sessions?.profile())
+    if (subject.profile && subject.profile !== client.sessions?.profile(cfg))
       throw Error("Architect profile changed");
     const model = architectModel(cfg, subject.adapter);
     if (
@@ -259,7 +259,12 @@ export function inspector(
     )
       throw Error("Architect quota exhausted");
     if (model !== undefined) resolveModel(cfg.dir, { provider, model });
-    const settings = { provider, model, maxTokens: 1024 };
+    const settings = {
+      provider,
+      model,
+      maxTokens: 1024,
+      home: client.home?.(cfg),
+    };
     const output = await models.infer(
       settings,
       {

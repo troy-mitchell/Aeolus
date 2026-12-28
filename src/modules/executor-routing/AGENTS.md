@@ -6,6 +6,8 @@ architect quota, console models and client protocols outside this module.
 
 - Read trusted local programs only from validated delegation configuration.
   Never send project data, task text or credentials. Bound runtime and output.
+- An executor's own subscription is an account without configuration. List it
+  only while there is one. A configured account takes precedence.
 - Coalesce account requests. Retain stale observations for display and
   reject late updates after disposal. Only a fresh observation can grant
   an allowance.

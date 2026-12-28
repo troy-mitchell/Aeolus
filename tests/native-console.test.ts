@@ -198,6 +198,12 @@ test("an unpinned inspection uses only the native default confirmed by that clie
   for(const provider of ["claude","codex"]){
     assert.deepEqual(await service.infer({provider,maxTokens:1024},input),{text:"Check"});
   }
+  // An architect with a home of its own answers with that account.
+  const home=join(root,"own");
+  mkdirSync(home);
+  writeFileSync(join(home,"account"),"own");
+  command("codex",'const fs=require("node:fs"),assert=require("node:assert/strict"),args=process.argv.slice(2);assert.equal(fs.readFileSync(process.env.CODEX_HOME+"/account","utf8"),"own");'+codexDefault);
+  assert.deepEqual(await service.infer({provider:"codex",maxTokens:1024,home},input),{text:"Check"});
   command("claude",check+claudeDefault.replace("claude-example-1","foreign-1"));
   command("codex",check+codexDefault.replace("...p,model,instructionSources:",'...p,model:"unlisted",instructionSources:'));
   await assert.rejects(service.infer({provider:"claude",maxTokens:1024},input),/single turn/);

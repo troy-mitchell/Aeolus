@@ -37,6 +37,8 @@ export type ModelResult = {
 // Console roles still require a full model ID.
 export type NativeSettings = Pick<ModelSettings, "provider" | "maxTokens"> & {
   model?: string;
+  // The home of an architect that is not the client's default.
+  home?: string;
 };
 export interface ModelProvider<S = ModelSettings> {
   infer(settings: S, request: ModelRequest): Promise<ModelResult>;

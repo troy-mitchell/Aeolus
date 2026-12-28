@@ -58,9 +58,11 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       (fds) =>
         spawn(invocation.bin, invocation.args, {
           detached: true,
-          env: invocation.defaults
-            ? { ...invocation.defaults, ...process.env }
-            : undefined,
+          env: {
+            ...invocation.defaults,
+            ...process.env,
+            ...invocation.env,
+          },
           stdio: ["pipe", "pipe", "pipe", ...fds],
         }) as ChildProcessWithoutNullStreams,
     );

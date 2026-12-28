@@ -27,7 +27,9 @@ async function architects(
   const registry = new Architects();
   if (
     start.raw.architect &&
-    !registry.get(start.existing.architect.adapter).localIssue?.() &&
+    !registry
+      .get(start.existing.architect.adapter)
+      .localIssue?.(start.existing) &&
     (await ui.confirm("Keep current architect settings?", true))
   )
     return;
@@ -39,7 +41,7 @@ async function architects(
     clients = registry
       .ids()
       .map((id) => registry.get(id))
-      .filter((a) => !a.localIssue?.());
+      .filter((a) => !a.localIssue?.(start.existing));
     if (clients.length) break;
     ui.say(
       "No usable architect. Install and sign in to a client, then recheck.",

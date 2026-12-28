@@ -16,6 +16,7 @@ export function probe(
   initial: string,
   receive: (event: any) => string | Quota | undefined,
   signal?: AbortSignal,
+  settings?: NodeJS.ProcessEnv,
 ): Promise<Quota> {
   return query<Quota>(
     cfg,
@@ -26,6 +27,7 @@ export function probe(
     receive,
     signal,
     () => ({ ...unknown(), setupRequired: true }),
+    settings,
   ).then((value) => value ?? unknown());
 }
 
@@ -38,10 +40,11 @@ export function query<T extends object>(
   receive: (event: any) => string | T | undefined,
   signal?: AbortSignal,
   setupError?: () => T,
+  settings?: NodeJS.ProcessEnv,
 ): Promise<T | undefined> {
   if (signal?.aborted) return Promise.resolve(undefined);
   return new Promise((resolve) => {
-    const env = probeEnv(cfg);
+    const env = { ...probeEnv(cfg), ...settings };
     const child = spawn(adapter, args, {
       cwd: home,
       env,

@@ -64,7 +64,7 @@ export function adviser(
         !provider ||
         s.detached ||
         !s.resume ||
-        (s.profile && s.profile !== client.sessions?.profile())
+        (s.profile && s.profile !== client.sessions?.profile(cfg))
       )
         throw Error("Architect unavailable");
       const model = architectModel(cfg, s.adapter);
@@ -85,7 +85,7 @@ export function adviser(
           text: String(row.text),
         }));
       const output = await models.infer(
-        { provider, model, maxTokens: 1024 },
+        { provider, model, maxTokens: 1024, home: client.home?.(cfg) },
         {
           kind: "turn",
           system:

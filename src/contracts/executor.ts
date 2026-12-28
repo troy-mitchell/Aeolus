@@ -1,6 +1,8 @@
 import type { DependencyIssue } from "./environment.ts";
 import type { WorkProfile } from "./profile.ts";
 import type { Run } from "../core/db.ts";
+import type { Config } from "../core/config.ts";
+import type { Quota } from "./quota.ts";
 
 export type ExecutorConfig = { adapter?: string; [key: string]: unknown };
 export const complexities = ["routine", "standard", "complex"] as const;
@@ -56,7 +58,8 @@ export type ExecutorObservation = {
     | "authentication"
     | "quota";
   retryAt?: number;
-  // A single explicit refusal before streaming or starting any tool.
+  // The service explicitly refused every request of this attempt before it
+  // produced anything, so another platform can start the work from scratch.
   rejected: boolean;
 };
 export interface ExecutorModule {
@@ -93,6 +96,17 @@ export interface ExecutorModule {
     options?: ExecutorConfig,
   ): string;
   observe?(file: string): ExecutorObservation | undefined;
+  // The command that repairs a local issue. Without one it is the setup.
+  repair?(alias: string): string;
+  // What is left of the subscription that this alias is signed in to. Without
+  // one the answer is empty. A failed read throws.
+  readUsage?(
+    alias: string,
+    options: ExecutorConfig,
+    home: string,
+    cfg: Config,
+    signal: AbortSignal,
+  ): Promise<Quota["windows"]>;
   probe?(
     alias: string,
     home: string,

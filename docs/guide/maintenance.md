@@ -595,6 +595,26 @@ If the clock of your computer was wrong, Aeolus waits seven days before it
 archives anything. To see when it last looked, read `at` and `hold` in
 `archive_check`. Both are Unix milliseconds.
 
+## Codex executors and homes
+
+A [Codex executor](delegation.md#use-codex-cli) and a
+[home for the architect](configuration.md#home-of-the-architect) need no
+conversion and leave the database version unchanged.
+
+Until v0.1.9 a `CODEX_HOME` in the environment of the daemon chose the home
+of the architect. It no longer does. If you relied on it, set
+`architect.homes.codex` to the same path before the first start. Otherwise the
+project conversations of that home stop with "Native profile changed". Nothing
+is lost, and the setting brings them back.
+
+v0.1.9 opens the same state. Before you start it, let running jobs finish and
+remove `architect.homes` and every executor with `"adapter": "codex"` from
+`config.json`, together with the platforms and assignments that name them.
+It refuses the first with "Invalid architect configuration" and the second with
+"Unknown executor adapter". Finished jobs keep their reports. It does
+not know the directories below `executors/codex`, so deleting a conversation
+there leaves the sessions of its Codex jobs behind. Remove them by hand.
+
 ## Conversations in General
 
 The folders and `NOTES.md` are in `~/.local/share/aeolus/general` or in the

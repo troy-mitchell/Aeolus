@@ -5,7 +5,7 @@ import { candidates } from "./selection.ts";
 import { Selectors } from "./selector.ts";
 import { digest } from "./state.ts";
 import { wait, verify } from "./wait.ts";
-import { Accounts } from "./accounts.ts";
+import { Accounts, type Subscription } from "./accounts.ts";
 import { Budgets } from "./budgets.ts";
 import type { RoutingConfig } from "./config.ts";
 import { HealthChecks } from "./health.ts";
@@ -16,6 +16,26 @@ import type {
   ExecutorObservation,
 } from "../../contracts/executor.ts";
 import type { Outcome } from "../../contracts/architect.ts";
+
+// Clients that can tell what is left of the subscription they are signed in
+// to. An account that the user configured for a platform replaces this.
+function subscriptions(cfg: Config, config: RoutingConfig) {
+  const found: Record<string, Subscription> = {};
+  for (const { executor: alias, account } of Object.values(config.platforms)) {
+    const options = cfg.executors[alias];
+    const { id, readUsage, fingerprint } = executors.get(options);
+    if (!readUsage || account || Object.hasOwn(config.accounts, alias)) continue;
+    found[alias] = {
+      identity: () => [
+        id,
+        options,
+        fingerprint?.(alias, home, undefined, options),
+      ],
+      windows: (signal) => readUsage(alias, options, home, cfg, signal),
+    };
+  }
+  return found;
+}
 
 export class ExecutorRouting {
   readonly accounts: Accounts;
@@ -39,6 +59,7 @@ export class ExecutorRouting {
       cfg.dir,
       config.accounts,
       (account, observation) => this.budgets.observe(account, observation),
+      subscriptions(cfg, config),
     );
     this.budgets = new Budgets(db, this.accounts, config.budgets);
     this.profiles = Object.fromEntries(

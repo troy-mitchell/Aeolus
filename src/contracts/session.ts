@@ -25,7 +25,7 @@ export type NativeSession = {
 };
 export type SessionScope = { cfg: Config; cwd: string; signal: AbortSignal };
 export interface SessionAccess {
-  profile(): string;
+  profile(cfg?: Config): string;
   removal?: {
     description: string;
     // Without a revision, remove what `remains` calls data.
@@ -33,7 +33,11 @@ export interface SessionAccess {
     // A lookup leaves out a session that it cannot read safely. Look for a
     // local record of this ID, without starting the client. `data` means that
     // the session is gone and only files that belong to it are left.
-    remains(cwd: string, id: string): "session" | "data" | undefined;
+    remains(
+      cwd: string,
+      id: string,
+      cfg?: Config,
+    ): "session" | "data" | undefined;
   };
   // List occupied sessions too. For an explicit ID recheck activity
   // and refuse an open client before loading any conversation evidence.

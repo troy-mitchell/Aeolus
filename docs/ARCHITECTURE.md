@@ -41,10 +41,11 @@ Exchange -> console snapshot -> fast role -> model service -> provider
 The endpoint provider uses Pi Agent Core in memory. Native providers
 launch an [isolated CLI](specs/10-model-providers.md#native-provider-requirements)
 per inference. The console has one durable history in `state.sqlite`.
-Architects retain their own project sessions. Pi executors use
-[private model and session settings](guide/delegation.md#use-pi-coding-agent).
+Architects retain their own project sessions. [Pi](guide/delegation.md#use-pi-coding-agent)
+and [Codex executors](guide/delegation.md#use-codex-cli) use private model and
+session settings.
 The [console profile](guide/profiles.md#console) supplies routing preferences
-and text skills for a single exchange. Architects and Pi executors resolve
+and text skills for a single exchange. Architects, Pi and Codex executors resolve
 the same [work profile](guide/profiles.md#project-work) per launch. Each
 native client owns project discovery and skill loading.
 
@@ -179,7 +180,7 @@ a run can wait for quota without holding a workspace.
 | `src/server`, `src/daemon.ts` | Local API and event stream | [Event delivery](specs/07-event-delivery.md) |
 | `src/modules/executor-accounts` | Account readers and observation validation | [Executor accounts](guide/executor-routing.md) |
 | `src/modules/executor-routing` | Account cache, budget reservations and executor admission | [Executor routing](specs/14-executor-routing.md) |
-| `src/modules/executors` | Executor catalog, command adapter and Pi Coding Agent | [Delegation](guide/delegation.md) |
+| `src/modules/executors` | Executor catalog, command adapter, Pi Coding Agent and Codex CLI | [Delegation](guide/delegation.md) |
 | `src/modules/supervision` | Architect and executor activity, deadlines and restricted executor inspection | [Execution supervision](specs/15-execution-supervision.md) |
 | `src/modules/delegation/mcp.ts` | Per-attempt MCP tool | [Tool protocol](specs/04-module-system.md#delegation-tool) |
 | `src/modules/delegation/index.ts` | Child scheduling and parent review | [Orchestration](specs/08-orchestration.md) |
@@ -255,7 +256,8 @@ The daemon validates their replies and omits project text and credentials
 from the requests. Programs can still read local files and contact services.
 Automatic inference checks are opt-in and can incur charges.
 
-All project adapters can execute commands without an approval prompt. The subject
+A [Codex executor](guide/delegation.md#use-codex-cli) runs with the same access
+as the Codex architect. All project adapters can execute commands without an approval prompt. The subject
 directory sets the starting location. It does not restrict filesystem access.
 Use an isolated environment when a project should have limited access.
 

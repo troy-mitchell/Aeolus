@@ -8,6 +8,7 @@ import type {
   ExecutorTarget,
 } from "../../contracts/executor.ts";
 import { pi } from "./pi/index.ts";
+import { codex } from "./codex/index.ts";
 
 const command: ExecutorModule = {
   id: "command",
@@ -35,7 +36,7 @@ const command: ExecutorModule = {
 // The catalog contains code-owned modules only. User aliases are data.
 export class Executors {
   private modules = new Map<string, ExecutorModule>();
-  constructor(modules: ExecutorModule[] = [command, pi]) {
+  constructor(modules: ExecutorModule[] = [command, pi, codex]) {
     for (const m of modules) {
       if (this.modules.has(m.id)) throw Error("Duplicate executor adapter");
       this.modules.set(m.id, m);
