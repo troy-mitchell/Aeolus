@@ -5,7 +5,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { home, id } from "../core/config.ts";
-import { notifyReply, offerPreview } from "../core/inbox.ts";
+import {
+  notifyReply,
+  offerPreview,
+  previewKey,
+  retireReply,
+} from "../core/inbox.ts";
 import { parseQuestion } from "../contracts/question.ts";
 import type { Outcome } from "../contracts/architect.ts";
 import {
@@ -14,6 +19,7 @@ import {
   type Run,
   type NativeInput,
   type InterruptTimeline,
+  type ReplyPreview,
 } from "../core/db.ts";
 
 export function base(r: Run) {
@@ -471,63 +477,114 @@ export function reconcile(db: Store, r: Run, ended: boolean, lost = false) {
   return unresolved;
 }
 
+// The worker's address and text of one public reply, or nothing.
+function interimPreview(r: Run, p: any): ReplyPreview | undefined {
+  if (
+    typeof p?.id === "string" &&
+    p.id.startsWith(r.attempt + ":") &&
+    /^(0|[1-9]\d{0,9})$/.test(p.id.slice(r.attempt!.length + 1)) &&
+    Number.isSafeInteger(p.at) &&
+    p.at >= (r.started ?? 0) &&
+    p.at <= Date.now() &&
+    typeof p.text === "string" &&
+    p.text.length <= 32768 &&
+    p.text.trim() &&
+    typeof p.truncated === "boolean"
+  )
+    return { id: p.id, at: p.at, text: p.text, truncated: p.truncated };
+}
+const commandList = (ids: unknown): ids is string[] =>
+  Array.isArray(ids) && ids.every((id) => typeof id === "string");
+const position = (r: Run, p: ReplyPreview) =>
+  Number(p.id.slice(r.attempt!.length + 1));
+
 // Do not infer a reply from a finding, a tool result or a quiet period.
 // Only the owning worker can publish an interim client result. A complete
 // one enters the conversation at once. It advances nothing: work history,
-// receipts and the workspace wait for the settlement.
+// receipts and the workspace wait for the settlement. A question asked
+// during native work comes with its notice, whatever reply followed it.
 function syncInterim(db: Store, r: Run, terminal: boolean) {
   const prior = r.interimReply;
   let next: Run["interimReply"];
   let commandIds: string[] | undefined;
+  let question: ReplyPreview | undefined;
+  let asked: { commandIds: string[]; prompt: string } | undefined;
   if (!terminal && !r.cancel && r.attempt && r.status === "running") {
     const file = base(r) + ".interim";
     const p = existsSync(file)
-      ? read<NonNullable<Run["interimReply"]> & { commandIds?: unknown }>(file)
+      ? read<
+          NonNullable<Run["interimReply"]> & {
+            commandIds?: unknown;
+            question?: any;
+          }
+        >(file)
       : undefined;
-    if (
-      p?.attempt === r.attempt &&
-      typeof p.id === "string" &&
-      p.id.startsWith(r.attempt + ":") &&
-      /^(0|[1-9]\d{0,9})$/.test(p.id.slice(r.attempt.length + 1)) &&
-      Number.isSafeInteger(p.at) &&
-      p.at >= (r.started ?? 0) &&
-      p.at <= Date.now() &&
-      typeof p.text === "string" &&
-      p.text.length <= 32768 &&
-      p.text.trim() &&
-      typeof p.truncated === "boolean"
-    ) {
-      next = {
-        attempt: p.attempt,
-        id: p.id,
-        at: p.at,
-        text: p.text,
-        truncated: p.truncated,
-      };
+    const preview = p?.attempt === r.attempt && interimPreview(r, p);
+    if (p && preview) {
+      next = { attempt: p.attempt, ...preview };
       // Workers of earlier versions omit the commands, so their replies stay
       // previews. So does the answer to a discussion: settlement repeats it
       // together with the question it belongs to.
       if (
         !p.truncated &&
         !(r.discussion && r.question) &&
-        Array.isArray(p.commandIds) &&
-        p.commandIds.every((id) => typeof id === "string")
+        commandList(p.commandIds)
       )
         commandIds = p.commandIds;
-    }
+      const q = p.question;
+      question = r.discussion && r.question ? undefined : interimPreview(r, q);
+      if (
+        question &&
+        !question.truncated &&
+        commandList(q.commandIds) &&
+        typeof q.prompt === "string" &&
+        q.prompt.trim()
+      )
+        asked = { commandIds: q.commandIds, prompt: q.prompt };
+      else question = undefined;
+      // A missing or unreadable file says nothing about an open question,
+      // whose notice never returns. Wait for a valid file or the end.
+    } else if (prior?.question) return;
   }
+  const open =
+    question && previewKey(r.attempt!, position(r, question), question.text);
   if (
     prior?.id === next?.id &&
     prior?.at === next?.at &&
     prior?.text === next?.text &&
     prior?.truncated === next?.truncated &&
+    prior?.question === open &&
     (!next || next.truncated || prior?.readId) &&
     (!commandIds || prior?.posted)
   )
     return;
-  if (next)
-    offerPreview(r, next, Number(next.id.slice(next.attempt.length + 1)));
-  if (next?.readId && commandIds) {
+  if (prior?.question && prior.question !== open)
+    retireReply(db, r, prior.question);
+  // Post in the order of arrival: the question's notice replaces that of a
+  // reply before it, and a reply after it keeps the question's notice.
+  const ask = () => {
+    if (!question || !asked) return;
+    offerPreview(r, question, position(r, question));
+    if (!question.readId) return;
+    const { readId, text, at } = question;
+    const added = postReply(
+      db,
+      r,
+      { id: readId, text, at, commandIds: asked.commandIds },
+      !!r.notify,
+    );
+    if (added && !question.read) notifyReply(db, r, readId, asked.prompt);
+    next!.question = readId;
+  };
+  const reply = () => {
+    if (!next) return;
+    if (next.id === question?.id && next.question) {
+      Object.assign(next, { readId: next.question, posted: true });
+      if (question?.read) next.read = true;
+      return;
+    }
+    offerPreview(r, next, position(r, next));
+    if (!next.readId || !commandIds) return;
     const { readId, text, at } = next;
     const added = postReply(
       db,
@@ -536,8 +593,15 @@ function syncInterim(db: Store, r: Run, terminal: boolean) {
       !!r.notify && !!commandIds.length,
     );
     if (added && commandIds.length && !next.read)
-      notifyReply(db, r, readId, text);
+      notifyReply(db, r, readId, text, next.question);
     next.posted = true;
+  };
+  if (question && next && position(r, next) < position(r, question)) {
+    reply();
+    ask();
+  } else {
+    ask();
+    reply();
   }
   r.interimReply = next;
   db.put("runs", r);

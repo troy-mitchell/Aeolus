@@ -1,5 +1,5 @@
 import { summaryLimit } from "./architect.ts";
-import { trailingQuestion } from "./question.ts";
+import { trailingQuestion, type Form } from "./question.ts";
 
 export function report(value: unknown) {
   if (
@@ -49,7 +49,16 @@ export function historicalReport(text: string) {
   const report = recoverReport(text);
   if (report) return report.result;
   const prompt = trailingQuestion(text);
-  if (!prompt) return;
+  if (prompt) return questionText(prompt);
+}
+
+// A question as the conversation shows it: its review, the question and its
+// numbered choices. A live copy and the settled entry must use the same text.
+export function questionText(prompt: {
+  questionContext?: string;
+  question?: string;
+  form?: Form;
+}) {
   const labels = prompt.form?.choices.map(
     (label, i) => `${i + 1}. ${label.replace(/[\\`*_\[\]<>|~]/gu, "\\$&")}`,
   );

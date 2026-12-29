@@ -8,6 +8,7 @@ import { createServer } from "node:net";
 import { evidence } from "./evidence.ts";
 import { activityWriter } from "../modules/supervision/writer.ts";
 import { excerpt } from "../contracts/work.ts";
+import { questionText } from "../contracts/report.ts";
 import { appendFileSync, readFileSync, existsSync, chmodSync } from "node:fs";
 import {
   architect,
@@ -112,6 +113,17 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   // These sets contain identifiers only. Input bytes go directly to the CLI.
   const sent = new Set<string>();
   const answered = new Set<string>();
+  // A clean question asked while native work continues stays the outcome
+  // until a later decision replaces it or an input sent after it is
+  // answered. `sent` lists the inputs on their way when it arrived. `index`
+  // is its public position, in `replies` once another reply follows it.
+  let asked:
+    { sent: Set<string>; index: number; at: number; text: string } | undefined;
+  // A question and an assignment in one attempt never delegate, even when
+  // the question was answered in between.
+  let askedAny = false;
+  // Positions in `replies` that hold questions, not plain replies.
+  const questions = new Set<number>();
   // Only a positive native receipt observed before the exclusive staging
   // file exists can place a follow-up before a proposed assignment.
   const beforeStage = new Set<string>();
@@ -203,6 +215,44 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
         receipts[id] !== "interrupted" &&
         (receipts[id] !== "completed" || !answered.has(id)),
     );
+  const clean = (o: Outcome) =>
+    !o.error && !o.unconfirmed && !o.issue && !o.exhausted && !o.delegate;
+  // The open question becomes public history once another reply follows it.
+  function place() {
+    if (!asked || replies.length !== asked.index) return;
+    questions.add(asked.index);
+    replies.push({ commandIds: last, text: asked.text, at: asked.at });
+  }
+  function track(live: boolean) {
+    asked = undefined;
+    if (
+      !outcome?.question ||
+      !clean(outcome) ||
+      !live ||
+      conflict ||
+      proposalReply ||
+      stagedFor !== undefined ||
+      proposed()
+    )
+      return;
+    // A preview holds 32768 characters. A long review goes first on its own.
+    if (questionText(outcome).length > 32768 && outcome.questionContext) {
+      replies.push({
+        commandIds: last,
+        text: outcome.questionContext,
+        at: arrived,
+      });
+      outcome.questionContext = undefined;
+      arrive();
+    }
+    asked = {
+      sent: new Set(sent),
+      index: replies.length,
+      at: arrived,
+      text: questionText(outcome),
+    };
+    askedAny = true;
+  }
   function send(id: string, prompt: string, interrupt = false) {
     if (sent.has(id) || Object.hasOwn(receipts, id)) return;
     if (
@@ -376,39 +426,71 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       if (event) handle(event);
     });
   }
-  let shown: Outcome | undefined;
+  let shown: unknown;
   let previewTimer: NodeJS.Timeout | undefined;
   function interim() {
     if (
       !outcome ||
-      shown === outcome ||
       spec.executor ||
       !invocation.live ||
-      !outcome.result?.trim() ||
       outcome.error ||
       outcome.unconfirmed ||
-      outcome.question ||
       outcome.delegate ||
       conflict ||
       proposed() ||
       stopped ||
       cancelled() ||
-      pending() ||
       timeline.preview ||
       receipts[spec.commandId] !== "completed"
     )
       return;
     const limit = 32768;
-    try {
-      hint(".interim", {
-        attempt: spec.commandId,
+    const completed = (ids: string[]) =>
+      ids.every((id) => receipts[id] === "completed");
+    let reply, question;
+    if (asked) {
+      // The file has one slot and the daemon polls it. Name the open question
+      // beside the latest plain reply, so neither can hide the other.
+      if (!completed(last) || asked.text.length > limit) return;
+      question = {
+        id: spec.commandId + ":" + asked.index,
+        at: asked.at,
+        commandIds: last,
+        text: asked.text.toWellFormed(),
+        truncated: false,
+        prompt: outcome.question,
+      };
+      const latest = replies.findLastIndex(
+        (entry, i) => !questions.has(i) && completed(entry.commandIds),
+      );
+      const plain = replies[latest];
+      // An older daemon reads only the main fields, so keep them for the
+      // latest plain reply. A question would hide it until settlement.
+      reply = plain
+        ? {
+            id: spec.commandId + ":" + latest,
+            at: plain.at,
+            commandIds: plain.commandIds,
+            text: plain.text.slice(0, limit).toWellFormed(),
+            truncated: plain.text.length > limit,
+          }
+        : { ...question, prompt: undefined };
+    } else {
+      if (!outcome.result?.trim() || outcome.question || pending()) return;
+      reply = {
         id: spec.commandId + ":" + replies.length,
         at: arrived,
         commandIds: last,
         text: outcome.result.slice(0, limit).toWellFormed(),
         truncated: outcome.result.length > limit,
-      });
-      shown = outcome;
+      };
+    }
+    // A followed question keeps its outcome, so also compare positions.
+    const key = question ? question.id + " " + reply.id : outcome;
+    if (shown === key) return;
+    try {
+      hint(".interim", { attempt: spec.commandId, ...reply, question });
+      shown = key;
     } catch {
       // Display evidence is independent of the exit and input receipts.
     }
@@ -583,6 +665,26 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
             ["started", "completed"].includes(receipts[id]),
         );
       if (ids.some((id) => !sent.has(id))) return;
+      const live = (!!background && background !== "unknown") || !!asked;
+      // A clean reply can answer or replace a question asked during native
+      // work. Every input it names was accepted; nothing was proposed.
+      const settles =
+        asked &&
+        outcome &&
+        clean(outcome) &&
+        clean(event.outcome) &&
+        background !== "unknown" &&
+        !conflict &&
+        !stopped &&
+        !cancelled() &&
+        !terminalRefusal &&
+        !limitRejected &&
+        !proposalReply &&
+        stagedFor === undefined &&
+        !proposed() &&
+        event.commandIds?.every(
+          (id) => receipts[id] === "started" || receipts[id] === "completed",
+        );
       // A native background return can follow a complete decision. It
       // owns neither a user input nor a second decision. Keep the original
       // question or proposal and take only the client's updated counters.
@@ -603,16 +705,38 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
         !event.outcome.question &&
         !event.outcome.delegate;
       if (background === "returned") background = undefined;
-      if (follow && outcome && (outcome.question || stagedFor)) {
+      if (settles && outcome && asked) {
+        const { result, usage, totals, context, question } = event.outcome;
+        // A reply to an input sent before the question cannot answer it.
+        if (!question && ids.every((id) => asked!.sent.has(id))) {
+          if (result) {
+            place();
+            replies.push({ commandIds: ids, text: result, at: arrive() });
+          }
+          outcome.usage = usage ?? outcome.usage;
+          outcome.totals = totals ?? outcome.totals;
+          outcome.context = context ?? outcome.context;
+        } else {
+          place();
+          outcome = event.outcome;
+          arrive();
+          last = ids;
+          track(live);
+        }
+        for (const id of ids) answered.add(id);
+      } else if (follow && outcome && (outcome.question || stagedFor)) {
         const { result, usage, totals, context } = event.outcome;
-        if (outcome.question && result)
+        if (outcome.question && result) {
+          place();
           replies.push({ commandIds: [], text: result, at: arrive() });
+        }
         outcome.usage = usage ?? outcome.usage;
         outcome.totals = totals ?? outcome.totals;
         outcome.context = context ?? outcome.context;
       } else {
         if (outcome) {
           if (proposalReply) conflict = true;
+          else if (asked) place();
           else if (
             !outcome.question &&
             outcome.result &&
@@ -639,12 +763,13 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
         arrive();
         last = ids;
         for (const id of ids) answered.add(id);
+        track(live);
       }
     }
     updateTimeline();
     // A native result is public, but cannot release the writer. Avoid
     // producing a preview file on the normal fast path to process exit.
-    if (background) interim();
+    if (background || asked) interim();
     else if (outcome && !pending() && !previewTimer)
       previewTimer = setTimeout(() => {
         previewTimer = undefined;
@@ -815,7 +940,8 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   ) {
     // Earlier replies are history. A later or unattributed correction
     // still invalidates the handoff, even after the client has drained.
-    if (conflict || outcome.question || !coversInputs()) conflict = true;
+    if (conflict || outcome.question || askedAny || !coversInputs())
+      conflict = true;
     else {
       try {
         outcome.delegate = staged(spec.tool);
@@ -953,7 +1079,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     !spec.executor
   )
     replies.push({ commandIds: last, text: outcome.result, at: arrived });
+  if (error) place();
   if (replies.length) done.replies = replies;
+  if (done.question && asked && replies.length > asked.index)
+    done.questionIndex = asked.index;
   if (evidenceBytes) done.evidenceBytes = evidenceBytes;
   if (missingReview && !unconfirmed && !cancelled()) done.nativeReview = true;
   if (done.exhausted || done.quotaCheckAt || done.nativeReview)

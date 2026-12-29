@@ -119,6 +119,10 @@ export type Outcome = {
   commandIds?: string[];
   // `at` is the arrival in Unix milliseconds. Older workers omit it.
   replies?: { commandIds: string[]; text: string; at?: number }[];
+  // The position in `replies` that already holds the open question, because
+  // other replies followed it while native work continued. The question
+  // itself settles there, not as an ordinary reply. Older daemons ignore it.
+  questionIndex?: number;
 };
 
 export type Receipt =

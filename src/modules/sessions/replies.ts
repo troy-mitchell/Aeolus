@@ -82,3 +82,12 @@ export function postReply(
   }
   return !own;
 }
+
+// Whether the conversation has an entry with this ID.
+export function posted(db: Store, subject: string, id: string) {
+  return !!db.db
+    .prepare(
+      "SELECT 1 FROM entries WHERE json_extract(body,'$.subject')=? AND json_extract(body,'$.id')=?",
+    )
+    .get(subject, id);
+}

@@ -1916,3 +1916,40 @@ test("cancelling during socket connect prevents an interrupt frame", async (t) =
     close();
   }
 });
+
+test("an uncertain settlement keeps a question that other replies followed", (t) => {
+  const { db, d, r, s, close } = fixture();
+  t.after(close);
+  const question = "Proceed?\n\n1. Yes\n2. No";
+  writeFileSync(
+    base(r) + ".inputs",
+    JSON.stringify({ [r.attempt!]: "completed" }),
+  );
+  writeFileSync(
+    base(r) + ".done",
+    JSON.stringify({
+      result: "Proceed?",
+      question: "Proceed?",
+      form: { choices: ["Yes", "No"] },
+      unconfirmed: true,
+      questionIndex: 1,
+      replies: [
+        { commandIds: [r.attempt], text: "Working" },
+        { commandIds: [], text: question },
+        { commandIds: [], text: "Check returned" },
+      ],
+    }),
+  );
+  d.observe(r);
+  const run = db.run(r.id);
+  assert.equal(run.status, "uncertain");
+  assert.equal(run.questionId, undefined);
+  const texts = db
+    .snapshot()
+    .entries.filter((e) => e.subject === s.id)
+    .map((e) => e.text);
+  assert.deepEqual(
+    texts.filter((text) => text !== "test" && !text.includes("Check the run")),
+    ["Working", question, "Check returned"],
+  );
+});

@@ -176,14 +176,21 @@ A run has at most one ordinary unread notice. Its `source` is the run ID,
 so the newest reply replaces an older one. While the turn is still open, a
 [posted reply](16-architect-turns.md#native-background-commands) to a user
 command can publish this notice. A background return with an empty command
-list does not. The final report takes the notice over at settlement, even
-when the last background return supplied it. When the user explicitly
-ends a closed turn to send another message, its confirmed last report
-retains the same treatment. A run without a report of its own, such as a
-cancelled one, leaves the notice of its last unread reply in place. A
-question, confirmation, review or failure of the run is never replaced by a
-live reply and keeps its own resolution. Reading the notice of a posted reply
-also counts at settlement. Do not reinterpret notices from earlier versions.
+list does not, unless it is a question asked while native work continues:
+that question publishes an unread notice with its bare question and is
+mirrored to the console. A reply that arrived before the question gives up
+its notice to it. A reply that arrives after it does not replace its
+notice while it is unread. When the question is answered, replaced or its
+turn ends, its notice is withdrawn, even if the daemon missed the reply
+that did so. The final report takes the notice over at settlement, even
+when the last background return supplied it. When the user explicitly ends
+a closed turn to send another message, its confirmed last report retains
+the same treatment. A run without a report of its own, such as a cancelled
+one, leaves the notice of its last unread reply in place. A question,
+confirmation, review or failure of the run is never replaced by a live
+reply and keeps its own resolution. Reading the notice of a posted reply
+also counts at settlement. Do not reinterpret notices from earlier
+versions.
 
 A quiet architect step creates a readable `review` with source
 `architect-step:<attempt>` and a distinct entry ID. It carries no
@@ -630,12 +637,15 @@ to the live reply and emits `run.preview_read` for the run. A later
 reply can replace it before the receipt arrives. A posted reply uses the
 same ID for its entry, its console mirror and its notice. A background
 return has no notice, so its `readId` lets a client report it as read in
-case it turns out to be the final report. An exact match on
-attempt, reply position and full text keeps the ID at settlement, so a
-late read can acknowledge the same transcript entry. A different reply
-gets its own ID. No preview creates an inbox item, and no live reply
-resolves a decision. Skip truncated previews and previews without a read
-address.
+case it turns out to be the final report. An open question asked during
+native work is the exception: it has a notice, and its entry becomes the
+waiting question at settlement under the same ID. A later reply can take
+the place of `interimReply` while that question stays open; its entry and
+notice remain. An exact match on attempt, reply position and full text
+keeps the ID at settlement, so a late read can acknowledge the same
+transcript entry. A different reply gets its own ID. No preview creates an
+inbox item, and no live reply resolves a decision. Skip truncated previews
+and previews without a read address.
 
 ## Discussion before a decision
 

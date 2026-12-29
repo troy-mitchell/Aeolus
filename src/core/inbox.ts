@@ -165,9 +165,20 @@ function runNotice(db: Store, r: Run) {
 
 // Offer the latest reply of a turn that has not ended yet. It never replaces
 // a decision or a failure, and a reply that already has its notice keeps it.
-export function notifyReply(db: Store, r: Run, key: string, text: string) {
+// Neither does it replace the notice of the open question `keep`.
+export function notifyReply(
+  db: Store,
+  r: Run,
+  key: string,
+  text: string,
+  keep?: string,
+) {
   const current = runNotice(db, r);
-  if (current && (current.kind !== "unread" || current.id === key)) return;
+  if (
+    current &&
+    (current.kind !== "unread" || current.id === key || current.id === keep)
+  )
+    return;
   publish(db, {
     id: key,
     source: r.id,
@@ -175,6 +186,13 @@ export function notifyReply(db: Store, r: Run, key: string, text: string) {
     kind: "unread",
     text,
   });
+}
+
+// A question that was answered or replaced takes its notice along, even when
+// the reply that did so was never shown. Decisions and reviews stay.
+export function retireReply(db: Store, r: Run, key: string) {
+  const current = runNotice(db, r);
+  if (current?.kind === "unread" && current.id === key) withdraw(db, r.id);
 }
 
 function readable(item: Notice) {

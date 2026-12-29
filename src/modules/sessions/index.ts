@@ -14,12 +14,14 @@ import type { EntryKind, Run, Store, Subject } from "../../core/db.ts";
 
 // Save the review in the same transaction as the question. Only the
 // question owns the inbox notice, answer address and console routing turn.
+// A question shown during the turn already contains its review.
 export function questionContext(
   db: Store,
   r: Run,
   s: Subject,
   text: string,
   commandIds?: string[],
+  shown = false,
 ) {
   const architect = r.architect ?? s.adapter;
   record(db, r, {
@@ -30,6 +32,7 @@ export function questionContext(
     owner: r.generation,
     outcome: "reported",
   });
+  if (shown) return;
   const key = db.entry(
     s.id,
     { role: "Architect", architect },
@@ -59,7 +62,8 @@ export function finish(
   commandIds?: string[],
   summary?: string,
   source?: "daemon",
-  preview?: { id: string; read: boolean },
+  // `text` is the shown text, if it differs from the message.
+  preview?: { id: string; read: boolean; text?: string },
 ) {
   r.status = status;
   if (status === "cancelled" || status === "failed" || status === "completed")
@@ -168,7 +172,11 @@ export function finish(
   const routing = { status, summary };
   if (preview) {
     // The report may already be in the conversation. Add only its result.
-    const report = { id: preview.id, text: message, commandIds };
+    const report = {
+      id: preview.id,
+      text: preview.text ?? message,
+      commandIds,
+    };
     postReply(db, r, report, !!r.notify, routing);
     notifyRun(db, r, preview.id, message, preview.read);
   } else {

@@ -412,6 +412,16 @@ conversion. For a turn that is running during the change:
 
 To avoid the duplicates, let running turns finish before a downgrade.
 
+A question asked during native background work now appears at once. The
+stored data and the schema are unchanged; the worker writes optional fields
+that older daemons ignore. For a turn that is running during the change:
+
+| Versions | What you see |
+| --- | --- |
+| Earlier worker, new daemon | As before, the question appears only when the client exits. An update to it or an answer to it while the work continues ends the turn as **Needs review**. |
+| New worker, earlier daemon | Updates and answers no longer end the turn as a conflict. Usually the question does not appear early, as before. If no plain reply preceded it, it appears early as an ordinary background reply without a notice. If it appeared early, or other replies followed it, it can appear a second time as the question when the turn ends. |
+| New worker, new daemon | The question appears once, with a notice, and becomes the waiting question in place. |
+
 The optional `previousSession` marker on native child rows needs no
 database upgrade. A v0.1.5 writer preserves it across unrelated edits.
 Older snapshots and already running workers can lack the marker.
