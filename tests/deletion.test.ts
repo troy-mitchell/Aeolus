@@ -19,6 +19,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import type { Exchange } from "../src/core/db.ts";
+import type { Notice } from "../src/core/inbox.ts";
+// @ts-expect-error Browser modules run directly without a compilation step.
+import { messages } from "../client/model.js";
+// @ts-expect-error Browser modules run directly without a compilation step.
+import { readable } from "../client/reading.js";
 import {
   deletionFixture,
   git,
@@ -284,6 +289,14 @@ test("an unsafe file blocks the deletion and a later one is reported once", asyn
   assert.match(d.message(reviews()[0]), /File cleanup failed/);
   const told = f.db.snapshot().entries.filter((e) => /File cl/.test(e.text));
   assert.equal(told.length, 1);
+  // The report belongs to no turn. A client opens it from the listener's
+  // timeline and reads it by that visit only.
+  const { body: state } = await d.http("snapshot");
+  const notice = state.inbox.find((n: Notice) => n.id === reviews()[0].id);
+  const row = messages(state, "main").find((r: any) => r.id === notice.id);
+  assert(row && row.run === undefined, JSON.stringify(row));
+  assert.equal(readable(state, row, notice), false);
+  assert.equal(readable(state, row, notice, true), true);
   assert.equal(readFileSync(outside, "utf8"), "source");
   unlinkSync(log);
   f.restart();

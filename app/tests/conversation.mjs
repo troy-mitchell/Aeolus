@@ -3099,19 +3099,18 @@ const cases = {
     });
     const lost = fresh("lost");
     arrive(lost, 1);
-    const first = await reads(lost, "a lost receipt");
-    await unread("a repetition without a reason");
+    await until(() => posts.length > 1, "a lost receipt and its repetition");
+    const [first, again] = posts.splice(0);
+    assert.deepEqual([first.path, again.path], [read(lost), read(lost)]);
+    assert.equal(again.body.requestId, first.body.requestId);
     // The user did not send it, so there is nothing to tell.
     const said = (text) => page.getByText(text).count();
     assert.equal(await said("Response not confirmed"), 0);
     await page.unrouteAll({ behavior: "wait" });
-    await wheel(-3000);
-    await rest();
-    await item("latest").click();
-    const second = await reads(lost, "a receipt after another look");
+    const second = await reads(lost, "a receipt after a while");
     assert.equal(second.body.requestId, first.body.requestId);
     await gone(lost);
-    ok("a lost receipt is repeated once the reply is shown again");
+    ok("a lost receipt goes again after a while on screen");
 
     await page.route("**/v1/inbox/*/read", (route) =>
       route.fulfill({ status: 409, json: { error: "Error: unknown inbox" } }),

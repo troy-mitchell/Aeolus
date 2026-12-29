@@ -63,7 +63,9 @@ Own key transitions, focus, tab identity and per-editor draft storage.
   Require continuous coverage and a stable final view. Verify project
   mirrors against their original address. Suppress automatic reads during
   selection, obstruction, focus loss, tmux copy mode or disconnection.
-  Keep all decisions and reviews requiring resolution explicit.
+  Keep all decisions and reviews requiring resolution explicit. Keep an
+  inbox visit in inbox.rs until it is read, gone or left. Redraws and
+  snapshots must not drop it, and a hidden pane only postpones it.
   Count a live reply only when the active run supplies its read address, as
   a complete preview or as the entry with that ID. Keep folded and truncated
   excerpts out of coverage.

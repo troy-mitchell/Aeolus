@@ -271,25 +271,20 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
         && app.prompt.is_none()
         && app.recovery.is_none()
         && matches!(app.focus, Focus::Read | Focus::Input);
-    if active
-        && unobscured
-        && inner.width > 1
-        && let Some((key, explicit)) = draft.seek.take()
-        && let Some(index) = items(&app.data["entries"])
-            .iter()
-            .position(|e| e["subject"] == id && e["id"] == key)
+    // Keep the request until its entry is there, then scroll to it once.
+    let seek = (active && unobscured && inner.width > 1)
+        .then(|| {
+            let key = draft.seek.borrow();
+            let key = key.as_deref()?;
+            items(&app.data["entries"])
+                .iter()
+                .position(|e| e["subject"] == id && e["id"] == key)
+        })
+        .flatten();
+    if let Some(index) = seek
         && reader.locate(crate::transcript::Message::Entry(index))
-        && explicit
-        && (app.inbox().iter().any(|i| {
-            i["id"] == key
-                && matches!(i["kind"].as_str(), Some("unread" | "review"))
-                && i["requiresResolution"] != true
-        }) || app
-            .active(id)
-            .and_then(crate::transcript::quiet_review)
-            .is_some_and(|notice| notice["id"] == key))
     {
-        app.viewed.borrow_mut().push_back(key);
+        draft.seek.take();
     }
     if active
         && draft.reveal_details.take()

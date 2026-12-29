@@ -3,6 +3,9 @@
 import { postedReply, replyPreview } from "./model.js";
 
 export const PAUSE = 300;
+// A write that got no answer goes again after 1, 2 and 4 seconds on screen.
+export const RETRIES = 3;
+const BACKOFF = 1000;
 // Fractional layout can leave part of a pixel uncovered at an edge.
 const SLACK = 1;
 
@@ -25,7 +28,8 @@ const SLACK = 1;
 
 /**
  * Match the exact reply address and text. A failure report needs an
- * explicit visit and a decision always needs its own response.
+ * explicit visit and a decision always needs its own response. A console
+ * reply counts for every kind of exchange that leaves a plain unread notice.
  * @param {Pick<State, "exchanges">} state
  * @param {Message | null | undefined} e
  * @param {Notice | null | undefined} notice
@@ -34,7 +38,7 @@ const SLACK = 1;
  */
 export function readable(state, e, notice, visited = false) {
   if (
-    !e?.run ||
+    !e ||
     e.preview ||
     e.folded ||
     e.pendingAnswer ||
@@ -48,6 +52,15 @@ export function readable(state, e, notice, visited = false) {
     notice.id !== e.id
   )
     return false;
+  // A console report that belongs to no turn, such as a failed cleanup, has
+  // only its own address.
+  if (!e.run)
+    return (
+      visited &&
+      notice.kind === "review" &&
+      notice.subject === "main" &&
+      e.subject === "main"
+    );
   if (notice.kind === "unread" && notice.subject === "main")
     return (
       e.subject === "main" &&
@@ -55,7 +68,9 @@ export function readable(state, e, notice, visited = false) {
       state.exchanges.some(
         (x) =>
           x.id === e.run &&
-          x.kind === "direct" &&
+          (x.kind === "direct" ||
+            x.kind === "managed" ||
+            x.kind === "clarify") &&
           x.status === "done" &&
           x.answer === e.text,
       )
@@ -96,6 +111,9 @@ export function receipts() {
   const sent = new Set();
   /** @type {Set<string>} */
   const lost = new Set();
+  // Failed writes of rows still on screen, and when each may go again.
+  /** @type {Map<string, { tries: number, waiting: boolean, at?: number }>} */
+  const retries = new Map();
   /** @type {Set<string>} */
   let shown = new Set();
   /** @type {string | undefined} */
@@ -116,6 +134,11 @@ export function receipts() {
         lost.delete(id);
         sent.delete(id);
       }
+    for (const id of retries.keys())
+      if (!shown.has(id)) {
+        retries.delete(id);
+        sent.delete(id);
+      }
     // An interruption restarts the pause. Rows seen before it stay seen.
     if (!visible) {
       for (const p of progress.values()) p.views = [];
@@ -128,6 +151,15 @@ export function receipts() {
       due = at - PAUSE;
     /** @type {number | undefined} */
     let wait;
+    for (const [id, r] of retries) {
+      if (!r.waiting) continue;
+      r.at ??= at + BACKOFF * 2 ** (r.tries - 1);
+      if (r.at > at) wait = Math.min(wait ?? r.at - at, r.at - at);
+      else {
+        r.waiting = false;
+        sent.delete(id);
+      }
+    }
     for (const { id, first, end, total } of exposures) {
       if (sent.has(id)) continue;
       let p = progress.get(id);
@@ -212,16 +244,31 @@ export function receipts() {
      */
     visit(id) {
       visited = id;
-      if (id !== undefined && lost.delete(id)) sent.delete(id);
+      if (id !== undefined && lost.delete(id)) {
+        retries.delete(id);
+        sent.delete(id);
+      }
     },
-    /** @param {string} id */
-    failed(id) {
-      if (shown.has(id)) lost.add(id);
-      else sent.delete(id);
+    /**
+     * A write without an answer goes again after a while on screen, a few
+     * times at most. After a refusal or the last try it waits for another
+     * display or visit.
+     * @param {string} id
+     * @param {boolean} [refused]
+     */
+    failed(id, refused = false) {
+      if (!shown.has(id)) return void sent.delete(id);
+      const r = retries.get(id) ?? { tries: 0, waiting: false };
+      r.tries++;
+      r.at = undefined;
+      r.waiting = !refused && r.tries <= RETRIES;
+      retries.set(id, r);
+      if (!r.waiting) lost.add(id);
     },
     leave() {
       observe([], false);
       progress.clear();
+      retries.clear();
       visited = undefined;
     },
   };
