@@ -384,10 +384,11 @@ def pane_screen(run, pane):
 
 
 @contextlib.contextmanager
-def loopback_pane(prefix, snapshot, answers=lambda path, body: None):
+def loopback_pane(prefix, snapshot, answers=lambda path, body: None, attach=False):
     """Run the built terminal in a private tmux server against a disposable
     socket that serves `snapshot` and records every POST as (path, body).
-    `answers` may give another reply than {"ok": true}."""
+    `answers` may give another reply than {"ok": true}. An attached client
+    makes the pane visible, as a reply is read only then."""
     with tempfile.TemporaryDirectory(prefix=prefix, dir="/tmp") as tmp:
         path = tmp + "/fixture.sock"
         env = dict(HOME=tmp, PATH=os.environ["PATH"], TERM="xterm-256color",
@@ -444,18 +445,41 @@ def loopback_pane(prefix, snapshot, answers=lambda path, body: None):
         def run(*args):
             return subprocess.check_output(tmux + list(args), env=env, timeout=5, text=True).strip()
 
+        master, slave = pty.openpty() if attach else (None, None)
+        client = None
         try:
             pane = run("-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pane_id}",
                        "-x", "120", "-y", "30", "exec " + shlex.quote(str(BIN)))
+            if attach:
+                termios.tcsetwinsize(slave, (30, 120))
+                client = subprocess.Popen(tmux + ["attach-session"], env=env,
+                                          stdin=slave, stdout=slave, stderr=slave)
+                # Drain what the client draws, or it stops.
+                threading.Thread(target=lambda: drain(master, stop), daemon=True).start()
             yield pane_screen(run, pane), writes
         finally:
             try:
                 subprocess.run(tmux + ["kill-server"], env=env, capture_output=True, timeout=5)
+                if client:
+                    client.kill()
+                    client.wait(timeout=5)
             finally:
                 # Let the bounded accept finish before closing its descriptor.
                 stop.set()
                 listener.join()
                 server.close()
+                for fd in (master, slave):
+                    if fd is not None:
+                        os.close(fd)
+
+
+def drain(fd, stop):
+    while not stop.is_set():
+        try:
+            if select.select([fd], [], [], 0.05)[0]:
+                os.read(fd, 65536)
+        except OSError:
+            return
 
 
 def projects():
@@ -585,6 +609,33 @@ def test_menu():
     assert [path for path, _ in writes] == \
         ["/v1/runs/r1/cancel", "/v1/subjects/notes/configure"], writes
     assert writes[1][1]["delegation"] == "off", writes
+
+
+def test_inbox_visit():
+    """A reply longer than the screen, opened from the inbox while the sign of
+    a console turn moves, is read by that visit alone."""
+    now = int(time.time() * 1000)
+    long = "\n\n".join(f"Step {i} of the field notes." for i in range(1, 61))
+    snapshot = dict(
+        throughSeq=5, features=dict(send=[], inbox=["ignore", "restore"]),
+        subjects=[dict(id="notes", title="Field notes", cwd="/work/notes")],
+        exchanges=[dict(id="x", kind="direct", status="running", text="Compare the reports",
+                        at=now)],
+        entries=[dict(id="ask", subject="main", run="x", role="You", text="Compare the reports",
+                      at=now),
+                 dict(id="long", subject="notes", run="r1", role="Architect", text=long, at=now)],
+        runs=[dict(id="r1", subject="notes", status="completed", attempt="a1")],
+        inbox=[dict(id="long", subject="notes", source="r1", kind="unread", text="Step 1")])
+    with loopback_pane("aeolus-visit-", snapshot, attach=True) as (screen, writes):
+        screen("Unread 1", "Console · ")
+        screen("Unread 1", "Field notes", keys=["Space", "n"])
+        shown = screen("Preview", "Step 1 of the field notes", keys=["Enter"])
+        show("visit: a long reply beside a working console", shown)
+        deadline = time.monotonic() + 5
+        while not writes and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert "Step 60 " not in screen("Preview"), "the end was never shown"
+    assert [path for path, _ in writes] == ["/v1/inbox/long/read"], writes
 
 
 def claude_fixture():
@@ -1520,6 +1571,7 @@ def test_console_turn():
 
 
 if __name__ == "__main__":
+    test_inbox_visit()
     test_console_turn()
     test_stop_hints()
     test_settings_hints()

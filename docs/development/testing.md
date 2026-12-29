@@ -185,7 +185,9 @@ turn.
 `tests/browser.mjs console` follows a real daemon in two browsers.
 `test_console_turn` in `tui/tests/tmux.py` does it in the terminal. It compares
 the processor time with and without a block. `test_attention` checks that a
-reply beside a moving block still counts as read.
+reply beside a moving block still counts as read. `test_inbox_visit` opens a
+reply longer than the screen from the inbox beside a moving block and expects
+one read.
 
 ## Console skills
 

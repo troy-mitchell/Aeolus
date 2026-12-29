@@ -18,6 +18,7 @@ mod menu;
 mod places;
 mod projects;
 mod rename;
+mod visit;
 
 fn app(data: Value) -> App {
     let mut app = App {
@@ -2410,23 +2411,20 @@ fn inbox_counts_messages_and_seeks_a_specific_reply_after_reordering() {
     assert_eq!(a.current(), "s");
     assert!(a.preview.is_some());
     assert_eq!(a.take_read(), None);
-    screen(&a, 80);
-    assert_eq!(a.take_read().unwrap().0, "inbox/old/read");
+    assert_eq!(seen(&mut a, 80).unwrap().0, "inbox/old/read");
     keys(&mut a, "jyy");
     assert_eq!(a.clipboard.take().unwrap(), "First finding");
     screen(&a, 120);
     assert_eq!(a.take_read(), None);
     keys(&mut a, "p n");
     press(&mut a, Enter);
-    screen(&a, 120);
+    assert_eq!(seen(&mut a, 120).unwrap().0, "inbox/console/read");
     assert_eq!(a.current(), "main");
-    assert_eq!(a.take_read().unwrap().0, "inbox/console/read");
     keys(&mut a, " nj");
     press(&mut a, Enter);
-    screen(&a, 120);
+    assert_eq!(seen(&mut a, 120).unwrap().0, "inbox/new/read");
     assert!(a.preview.is_none());
     assert_eq!(a.current(), "s");
-    assert_eq!(a.take_read().unwrap().0, "inbox/new/read");
 }
 #[test]
 fn stale_inbox_selection_never_opens_another_item_or_acknowledges_a_question() {
@@ -2441,17 +2439,15 @@ fn stale_inbox_selection_never_opens_another_item_or_acknowledges_a_question() {
     assert_eq!(a.current(), "main");
     assert_eq!(a.overlay, "Inbox");
     press(&mut a, Enter);
-    screen(&a, 80);
+    assert_eq!(seen(&mut a, 80), None);
     assert_eq!(a.current(), "s");
-    assert_eq!(a.take_read(), None);
     for (kind, resolve, online) in [("review", true, true), ("unread", false, false)] {
         a.data["inbox"][0]["kind"] = json!(kind);
         a.data["inbox"][0]["requiresResolution"] = json!(resolve);
         a.online = online;
         keys(&mut a, " n");
         press(&mut a, Enter);
-        screen(&a, 80);
-        assert_eq!(a.take_read(), None);
+        assert_eq!(seen(&mut a, 80), None);
     }
 }
 
@@ -3539,6 +3535,14 @@ fn console_receipts() -> App {
     }))
 }
 
+/// Draw and let a visible, unobscured pane confirm that frame.
+fn seen(app: &mut App, width: u16) -> Option<(String, Value)> {
+    screen(app, width);
+    app.drawn(1);
+    app.pane_seen(std::time::Instant::now(), 1, 1, true);
+    app.take_read()
+}
+
 fn dwell(app: &mut App) {
     let now = std::time::Instant::now();
     app.observe_frame(now, true);
@@ -3910,7 +3914,7 @@ fn foreground_requires_a_complete_unobscured_frame_for_the_right_exchange() {
     let _ = screen(&a, 120);
     dwell(&mut a);
     let first = a.take_read().unwrap();
-    a.read_failed(&first.0);
+    a.read_failed(&first.0, false, std::time::Instant::now());
     let _ = screen(&a, 120);
     dwell(&mut a);
     assert_eq!(a.take_read().unwrap(), first);
@@ -5586,7 +5590,7 @@ fn quiet_architect_review_stays_with_running_and_opens_the_addressed_entry() {
     assert_eq!(a.current(), "s");
     assert!(a.take_read().is_none());
     assert!(screen(&a, 150).contains("Checkbackgroundwork"));
-    assert_eq!(a.take_read().unwrap().0, "inbox/w/read");
+    assert_eq!(seen(&mut a, 150).unwrap().0, "inbox/w/read");
     assert!(a.take_read().is_none());
     press(&mut a, Esc);
     a.data["runs"][0]["attempt"] = json!("b");
@@ -5594,8 +5598,7 @@ fn quiet_architect_review_stays_with_running_and_opens_the_addressed_entry() {
     keys(&mut a, " n");
     assert!(!screen(&a, 150).contains("Quiet"));
     press(&mut a, Enter);
-    screen(&a, 150);
-    assert!(a.take_read().is_none());
+    assert!(seen(&mut a, 150).is_none());
 }
 
 #[test]
@@ -6034,7 +6037,7 @@ fn complete_preview_reads_follow_only_the_visible_attempt_and_retry_once() {
         screen(&a, 108);
         dwell(&mut a);
         assert!(a.take_read().is_none());
-        a.read_failed(&command.0);
+        a.read_failed(&command.0, false, std::time::Instant::now());
         screen(&a, 108);
         dwell(&mut a);
         assert_eq!(a.take_read(), Some(command));

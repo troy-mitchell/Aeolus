@@ -451,7 +451,8 @@ you have viewed the message from its heading through the end and paused
 there for at least 300 ms. You can scroll through long replies. Jumping
 past unseen rows or briefly scrolling over a reply keeps it unread.
 A project report and its console copy share one receipt. You can also
-open a specific reply in `Space n` or mark it read with `i`.
+open a specific reply in `Space n`, which reads it once the terminal has
+shown it in front, or mark it read with `i`.
 Decisions and reviews still require explicit attention.
 Activity and delivery receipts stay out of the inbox.
 

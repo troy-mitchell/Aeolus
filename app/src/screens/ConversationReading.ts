@@ -21,7 +21,7 @@ export function useReading(
   leaving: boolean,
   seen: () => void,
 ) {
-  const { state, submit } = useActions();
+  const { state, settle } = useActions();
   const inbox = useSession((s) => s.state.inbox);
   const online = useSession((s) => s.online);
   // Below a sheet or a drawer. Nothing is drawn again for that.
@@ -39,8 +39,14 @@ export function useReading(
     frame.current ??= requestAnimationFrame(measure);
     async function acknowledge(id: string) {
       const { path, body } = markRead(id);
-      // The user asked for nothing, so a failure is nothing to tell.
-      if (!(await submit(path, body, () => {}))) reads.failed(id);
+      // The user asked for nothing, so a failure is nothing to tell. A read
+      // goes nowhere offline, and the next check may send it again.
+      const { result, refused } = latest.current.reached
+        ? await settle(path, body)
+        : {};
+      if (result) return;
+      reads.failed(id, refused);
+      observe();
     }
     function measure() {
       frame.current = undefined;
@@ -61,7 +67,7 @@ export function useReading(
       for (const id of read) void acknowledge(id);
       if (wait !== undefined) pause.current = setTimeout(observe, wait);
     }
-  }, [reads, list, seen, state, submit, cover]);
+  }, [reads, list, seen, state, settle, cover]);
 
   useEffect(() => {
     function look() {

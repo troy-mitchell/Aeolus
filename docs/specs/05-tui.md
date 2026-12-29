@@ -258,14 +258,22 @@ captures all current unread reply IDs. Reuse individual read receipts,
 exclude reviews and decisions and never include later arrivals.
 
 Track successfully drawn foreground rows by reply ID, surface and width.
-A direct answer must match its exchange and source. A console mirror must
+A console reply must match its source and a finished direct, managed or
+clarifying exchange with the same answer. A console mirror must
 match the original project entry by ID, run, owner and text. Require
 continuous coverage from heading to end with the final interval stable
 for at least 300 ms. Skip clipped tails, selections, covered readers,
 unfocused clients, offline snapshots and hidden or copy-mode tmux panes.
 Check pane visibility off the input thread. Never auto-read a decision
-or a review. Explicit inbox opening can acknowledge a longer ordinary item
-once the reader locates it. Opening a source link still requires coverage.
+or a review. Opening an ordinary item or informational failure from the
+inbox keeps a visit until it is read, leaves the inbox, or the user leaves
+the conversation or opens another item. Scroll to its entry once the entry
+exists. The visit reads the item once a pane check confirms any recent
+frame that showed it in an unobscured, focused and online view, even after
+later draws or snapshots. A hidden, blurred or offline view only postpones
+it. A write without an answer goes again after 1, 2 and 4 seconds while
+the visit lasts, and the daemon's refusal ends it. Coverage keeps its own
+rules. Opening a source link still requires coverage.
 Exclude folded excerpts. A mirrored result retains its original address.
 Apply the same coverage rules to a complete live reply with a daemon
 read address, even when the inbox is empty. A posted reply is an ordinary

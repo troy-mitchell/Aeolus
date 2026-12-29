@@ -172,7 +172,7 @@ impl App {
         };
         let entry = entry.map(str::to_owned);
         self.open(subject.to_owned());
-        *self.draft_mut().seek.get_mut() = entry.map(|key| (key, false));
+        *self.draft_mut().seek.get_mut() = entry;
     }
 
     // Entries use global indices. A receipt without a transcript entry uses

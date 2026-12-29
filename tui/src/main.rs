@@ -126,8 +126,8 @@ fn main() -> std::io::Result<()> {
         let (failed_tx, failed_rx) = mpsc::channel();
         std::thread::spawn(move || {
             for (path, body) in read_rx {
-                if daemon::call(&path, Some(body)).is_err() {
-                    let _ = failed_tx.send(path);
+                if let Err(e) = daemon::request(&path, Some(body)) {
+                    let _ = failed_tx.send((path, matches!(e, daemon::Failure::Rejected(_))));
                 }
             }
         });
@@ -183,8 +183,8 @@ fn main() -> std::io::Result<()> {
                     app.update_snapshot(v);
                 }
             }
-            for path in failed_rx.try_iter() {
-                app.read_failed(&path)
+            for (path, refused) in failed_rx.try_iter() {
+                app.read_failed(&path, refused, std::time::Instant::now())
             }
             // Bound the work handed to the receipt thread per input cycle.
             for _ in 0..16 {
@@ -297,22 +297,21 @@ fn main() -> std::io::Result<()> {
                     view::render_frame(f, &app)
                 })?;
                 frame = frame.wrapping_add(redraw.into());
+                app.drawn(frame);
                 if !app.has_reads() {
                     app.observe_frame(std::time::Instant::now(), false);
                 }
                 redraw = false;
             }
             let now = std::time::Instant::now();
-            let visible = if !tmux {
-                Some(true)
+            let seen = if !tmux {
+                Some((frame, true))
             } else {
-                pane.and_then(|(seq, state)| {
-                    (!state.visible || seq == frame).then_some(state.visible)
-                })
+                pane.map(|(seq, state)| (seq, state.visible))
             };
             let reads = app.has_reads();
-            if reads && let Some(ok) = visible {
-                app.observe_frame(now, ok);
+            if reads && let Some((seq, ok)) = seen {
+                app.pane_seen(now, seq, frame, ok);
                 while let Some(command) = app.take_read() {
                     let _ = read_tx.send(command);
                 }

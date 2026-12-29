@@ -167,10 +167,12 @@ running console message, and never refresh the snapshot for it.
 Each [inbox item](12-session-management.md) carries its transcript entry
 `id`, `source`, `subject`, `kind`, preview `text` and `at` in Unix
 milliseconds. A console mirror shares the source entry ID. Read one
-ordinary reply or failure by ID. Questions, confirmations and uncertain
-work require their own resolution. A snapshot, stream read or list query
-never acknowledges a message. Schema 5 imports current waiting and
-uncertain runs and each subject's latest failure where applicable.
+ordinary reply or failure by ID. A console report outside any turn, such
+as a failed cleanup, has an entry without `run`. Only opening it reads it.
+Questions, confirmations and uncertain work require their own resolution.
+A snapshot, stream read or list query never acknowledges a message.
+Schema 5 imports current waiting and uncertain runs and each subject's
+latest failure where applicable.
 
 A run has at most one ordinary unread notice. Its `source` is the run ID,
 so the newest reply replaces an older one. While the turn is still open, a
@@ -789,7 +791,11 @@ A receipt follows the [terminal's coverage](05-tui.md#interaction) from
 heading to end. Browsers animate jumps, so a row counts only after 300 ms
 on screen. Opening an inbox item acknowledges that reply or informational
 failure after the same interval. Other links to it still require coverage,
-and coverage alone never reads a failure.
+and coverage alone never reads a failure. A console reply counts for a
+finished direct, managed or clarifying exchange with the same answer. A
+write without an answer goes again after 1, 2 and 4 seconds on screen.
+After a refusal, or after the third try, it waits for another display or
+visit.
 A browser drawer or modal prevents a receipt from the covered transcript.
 Start a new visibility interval after closing it and keep the coverage
 reached before it. Keep notification and execution counts independent,

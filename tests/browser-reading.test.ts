@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-// @ts-expect-error Browser modules run directly without a compilation step.
-import { PAUSE, readable, receipts, settled } from "../client/reading.js";
+import {
+  PAUSE,
+  RETRIES,
+  readable,
+  receipts,
+  settled,
+  // @ts-expect-error Browser modules run directly without a compilation step.
+} from "../client/reading.js";
 
 // A reader 700 pixels tall over messages measured in CSS pixels. Time only
 // moves when a test advances it.
@@ -281,22 +287,107 @@ test("an inbox visit needs one uninterrupted pause on screen", () => {
   assert.deepEqual(r.rest(["gone", 0, total]), []);
 });
 
-test("each reply is written once and a failed write waits for another display", () => {
+test("each reply is written once and a write lost out of sight waits for nothing", () => {
   const r = reader();
   assert.deepEqual(r.rest(["a", 0, 80]), ["a"]);
-  r.reads.failed("a");
   assert.deepEqual(r.rest(["a", 0, 80]), []);
-  r.interrupt();
-  assert.deepEqual(r.rest(["a", 0, 80]), ["a"]);
   // The response can also be lost after the reader has already gone.
   r.interrupt();
   assert.deepEqual(r.rest(["a", 0, 80]), []);
   r.interrupt();
   r.reads.failed("a");
   assert.deepEqual(r.rest(["a", 0, 80]), ["a"]);
-  r.reads.failed("a");
-  r.reads.visit("a");
-  assert.deepEqual(r.rest(["a", 0, 80]), ["a"]);
+});
+
+test("a failed write goes again a few times on screen and a refusal waits for another display", () => {
+  for (const visited of [false, true]) {
+    const r = reader();
+    if (visited) r.reads.visit("a");
+    const row = ["a", 0, 80];
+    assert.deepEqual(r.rest(row), ["a"]);
+    for (let n = 0; n < RETRIES; n++) {
+      r.reads.failed("a");
+      const wait = 1000 * 2 ** n;
+      assert.deepEqual(r.observe(row), { read: [], wait });
+      r.wait(wait - 1);
+      assert.deepEqual(r.observe(row), { read: [], wait: 1 });
+      r.wait(1);
+      assert.deepEqual(r.observe(row).read, ["a"]);
+    }
+    // Then it waits for another display, or another visit.
+    r.reads.failed("a");
+    r.wait(60000);
+    const left = r.observe(row);
+    assert.deepEqual([left.read, left.wait], [[], undefined]);
+    if (visited) r.reads.visit("a");
+    else r.interrupt();
+    assert.deepEqual(r.rest(row), ["a"]);
+    r.reads.failed("a", true);
+    r.wait(60000);
+    assert.deepEqual(r.rest(row), []);
+    if (visited) r.reads.visit("a");
+    else r.interrupt();
+    assert.deepEqual(r.rest(row), ["a"]);
+  }
+});
+
+test("a console reply of a plain exchange counts and a decision never", () => {
+  const e = {
+    id: "u",
+    subject: "main",
+    run: "x",
+    role: "Console",
+    text: "Reply",
+  };
+  const notice = { id: "u", subject: "main", source: "x", kind: "unread" };
+  const at = (kind: string, change: object = {}, visited = false) =>
+    readable(
+      {
+        exchanges: [
+          { id: "x", kind, status: "done", text: "Ask", answer: "Reply" },
+        ],
+      },
+      e,
+      { ...notice, ...change },
+      visited,
+    );
+  for (const visited of [false, true]) {
+    for (const kind of ["direct", "managed", "clarify"])
+      assert.equal(at(kind, {}, visited), true, kind);
+    for (const kind of ["ask", "choose", "confirm", "dispatch"])
+      assert.equal(at(kind, {}, visited), false, kind);
+    for (const kind of ["managed", "clarify"])
+      for (const change of [
+        { kind: "question", questionId: "x", needs: true },
+        { kind: "confirmation", questionId: "x", needs: true },
+      ])
+        assert.equal(at(kind, change, visited), false, kind);
+    // A failure report needs the visit.
+    assert.equal(at("failed", { kind: "review" }, visited), visited);
+  }
+});
+
+test("a report without a turn is read only by a visit", () => {
+  const e = {
+    id: "n",
+    subject: "main",
+    role: "Console",
+    text: "Cleanup failed",
+  };
+  const review = { id: "n", subject: "main", source: "s", kind: "review" };
+  const state = { exchanges: [], inbox: [review] };
+  assert.equal(readable(state, e, review), false);
+  assert.equal(readable(state, e, review, true), true);
+  for (const change of [
+    { kind: "unread" },
+    { requiresResolution: true },
+    { subject: "s" },
+    { id: "other" },
+  ])
+    assert.equal(readable(state, e, { ...review, ...change }, true), false);
+  assert.equal(readable(state, { ...e, subject: "s" }, review, true), false);
+  const project = { ...review, subject: "s" };
+  assert.equal(readable(state, { ...e, subject: "s" }, project, true), false);
 });
 
 test("a failure needs a visit while folded rows and decisions never count", () => {

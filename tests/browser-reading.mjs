@@ -203,8 +203,12 @@ export async function readingScenarios(browser, listen) {
       await page.getByTestId("notice-listed").click();
       const float = page.getByTestId("float");
       await float.getByTestId("entry-listed").waitFor();
-      const [, first] = await read("listed", "opened from the unread list");
-      // The lost response waits for another display and keeps its identity.
+      // A lost response goes again after a while on screen, and then after
+      // another display, always under its identity.
+      for (let i = 0; writes.length < 2 && i < 20; i++) await rest();
+      const [[path, first], [, again]] = writes.splice(0);
+      assert.deepEqual([path, again], ["listed/read", first], String(width));
+      heartbeat();
       lose = false;
       await enter(page);
       await settled(page);
@@ -223,6 +227,53 @@ export async function readingScenarios(browser, listen) {
       await page.getByTestId("item-failure").click();
       await row("failure").waitFor();
       await read("failure", "opened failure");
+
+      if (await float.count()) await page.getByTestId("close").click();
+      // A lost write goes again by itself where nothing else happens: no
+      // heartbeat, snapshot, scroll or layout change after the loss. The
+      // reply arrives while the open conversation stands still.
+      await navigate(page, "subject-notes");
+      await unread("before a quiet reply");
+      lose = true;
+      state.entries.push({
+        id: "quiet",
+        subject: "notes",
+        run: "run",
+        role: "Architect",
+        text: "Quiet reply",
+      });
+      state.inbox = [
+        { kind: "unread", id: "quiet", subject: "notes", source: "run" },
+      ];
+      await Promise.all([
+        page.waitForResponse((r) => r.url().includes("/v1/snapshot")),
+        stream.send(String(++state.throughSeq)),
+      ]);
+      await row("quiet").waitFor();
+      const tick = async () => {
+        await frames();
+        await page.clock.runFor(100);
+      };
+      for (let i = 0; !writes.length && i < 20; i++) await tick();
+      assert.deepEqual(
+        writes.map(([path]) => path),
+        ["quiet/read"],
+        width + " lost write",
+      );
+      for (let i = 0; writes.length < 2 && i < 30; i++) await tick();
+      const [[, lost], [, repeated] = []] = writes.splice(0);
+      assert.equal(repeated, lost, width + " sent again on a quiet screen");
+      lose = false;
+
+      // An item opened while it is on screen already is read as well.
+      await arrive("shown", { kind: "review", text: "Stopped" }, "Stopped");
+      await navigate(page, "subject-notes");
+      await row("shown").waitFor();
+      await unread("failure on screen");
+      await openDrawer(page);
+      await page.getByTestId("panel-left").getByTestId("notice-shown").click();
+      await read("shown", "opened on screen");
+
       assert.deepEqual(errors, []);
     } finally {
       await page.close();

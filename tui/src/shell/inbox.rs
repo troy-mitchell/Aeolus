@@ -33,7 +33,24 @@ struct Exposure {
 pub(crate) struct Reading {
     frame: std::cell::RefCell<Vec<Exposure>>,
     progress: HashMap<String, (Exposure, Instant)>,
+    visit: Option<Visit>,
 }
+
+// An item opened from the inbox. It stays open across draws and snapshots
+// until it is read, gone, or the user moves on, and is read once a visible
+// pane confirms any recent frame that showed it.
+#[derive(Default)]
+struct Visit {
+    subject: String,
+    id: String,
+    shown: std::cell::Cell<bool>,
+    frames: std::collections::VecDeque<u64>,
+    failures: u32,
+    after: Option<Instant>,
+}
+
+// A write without an answer goes again after 1, 2 and 4 seconds.
+const RETRIES: u32 = 3;
 
 struct Change {
     item: Value,
@@ -440,7 +457,12 @@ impl App {
             {
                 self.draft_mut().reader.get_mut().layout = None;
             }
-            *self.draft_mut().seek.get_mut() = Some((key.to_owned(), true));
+            *self.draft_mut().seek.get_mut() = Some(key.to_owned());
+            self.reading.visit = Some(Visit {
+                subject: subject.to_owned(),
+                id: key.to_owned(),
+                ..Default::default()
+            });
             if item["questionId"].is_string()
                 && (subject == "main"
                     || item["replyOptions"] == true
@@ -460,6 +482,61 @@ impl App {
     }
     pub(crate) fn begin_frame(&self) {
         self.reading.frame.borrow_mut().clear();
+        if let Some(visit) = &self.reading.visit {
+            visit.shown.set(false);
+        }
+    }
+    // Only a plain reply or report, never a decision.
+    fn visit_open(&self, visit: &Visit) -> bool {
+        visit.subject == self.current()
+            && (self.inbox().iter().any(|i| {
+                i["id"] == *visit.id
+                    && matches!(i["kind"].as_str(), Some("unread" | "review"))
+                    && !Self::needs(i)
+            }) || self
+                .active(&visit.subject)
+                .and_then(crate::transcript::quiet_review)
+                .is_some_and(|notice| notice["id"] == *visit.id))
+    }
+    /// A draw numbered `frame` reached the terminal. Draws that only move
+    /// the working sign keep the number of the draw before them.
+    pub fn drawn(&mut self, frame: u64) {
+        let Some(visit) = &self.reading.visit else {
+            return;
+        };
+        if !self.visit_open(visit) {
+            self.reading.visit = None;
+        } else if let Some(visit) = &mut self.reading.visit
+            && visit.shown.get()
+            && visit.frames.back() != Some(&frame)
+        {
+            // A check is at most one interval old.
+            if visit.frames.len() == 32 {
+                visit.frames.pop_front();
+            }
+            visit.frames.push_back(frame);
+        }
+    }
+    /// What a pane check of frame `seq` found while `frame` is the newest.
+    /// Coverage needs the newest frame. A visit needs one that showed it, and
+    /// a hidden pane only postpones it.
+    pub fn pane_seen(&mut self, now: Instant, seq: u64, frame: u64, visible: bool) {
+        if !visible {
+            self.observe_frame(now, false);
+            return;
+        }
+        if seq == frame {
+            self.observe_frame(now, true);
+        }
+        if let Some(visit) = &self.reading.visit
+            && self.online
+            && !self.blurred
+            && visit.frames.contains(&seq)
+            && visit.after.is_none_or(|after| after <= now)
+            && !self.read_sent.contains(&visit.id)
+        {
+            self.viewed.get_mut().push_back(visit.id.clone());
+        }
     }
     fn read_target(&self, message: Message) -> Option<(&str, &str)> {
         if let Message::Preview(index) = message {
@@ -500,7 +577,7 @@ impl App {
                 && items(&self.data["exchanges"]).iter().any(|x| {
                     x["id"] == run
                         && x["status"] == "done"
-                        && x["kind"] == "direct"
+                        && matches!(x["kind"].as_str(), Some("direct" | "managed" | "clarify"))
                         && x["answer"] == e["text"]
                 })
         } else {
@@ -523,6 +600,13 @@ impl App {
         (message, first, end, total): (Message, usize, usize, usize),
         width: u16,
     ) {
+        if let (Message::Entry(index), Some(visit)) = (message, &self.reading.visit)
+            && let Some(e) = items(&self.data["entries"]).get(index)
+            && e["id"] == *visit.id
+            && e["subject"] == *visit.subject
+        {
+            visit.shown.set(true);
+        }
         if let Some((id, subject)) = self.read_target(message)
             && (first == 0 || self.reading.progress.contains_key(id))
         {
@@ -537,7 +621,13 @@ impl App {
         }
     }
     pub fn has_reads(&self) -> bool {
-        !self.viewed.borrow().is_empty() || !self.reading.frame.borrow().is_empty()
+        !self.viewed.borrow().is_empty()
+            || !self.reading.frame.borrow().is_empty()
+            || self
+                .reading
+                .visit
+                .as_ref()
+                .is_some_and(|v| !v.frames.is_empty() && !self.read_sent.contains(&v.id))
     }
     // A clipped tail alone is insufficient. Follow contiguous foreground
     // coverage from the heading, then require a stable view of the end.
@@ -599,9 +689,22 @@ impl App {
         }
         None
     }
-    pub fn read_failed(&mut self, path: &str) {
-        if let Some(id) = path.split('/').nth(1) {
-            self.read_sent.remove(id);
+    /// A refusal is the daemon's answer. Any other failure is sent again
+    /// while the visit lasts, a few times at most.
+    pub fn read_failed(&mut self, path: &str, refused: bool, now: Instant) {
+        let Some(id) = path.split('/').nth(1) else {
+            return;
+        };
+        self.read_sent.remove(id);
+        if let Some(visit) = &mut self.reading.visit
+            && visit.id == id
+        {
+            if refused || visit.failures >= RETRIES {
+                self.reading.visit = None;
+            } else {
+                visit.failures += 1;
+                visit.after = Some(now + Duration::from_secs(1 << (visit.failures - 1)));
+            }
         }
     }
     pub fn disconnected(&mut self) {
@@ -609,7 +712,10 @@ impl App {
         self.online = false;
         self.snapshot_floor = 0;
         self.activity_seq.clear();
-        self.reading = Reading::default();
+        self.reading = Reading {
+            visit: self.reading.visit.take(),
+            ..Default::default()
+        };
         self.list.batch.clear();
         self.read_sent.clear();
         self.viewed.get_mut().clear();

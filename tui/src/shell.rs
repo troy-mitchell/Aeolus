@@ -78,9 +78,9 @@ pub struct Draft {
     pending_message: Option<details::PendingMessage>,
     pub(crate) expanded: Option<String>,
     pub(crate) reveal_details: std::cell::Cell<bool>,
-    // Explicit inbox visits may acknowledge on open. A project link still
-    // requires full foreground coverage of the original reply.
-    pub(crate) seek: std::cell::RefCell<Option<(String, bool)>>,
+    // An entry to scroll to once it is there. An inbox visit is kept in
+    // inbox.rs, and a project link still needs full coverage to read.
+    pub(crate) seek: std::cell::RefCell<Option<String>>,
     pub text: Editor,
     history: vim::History,
     // Pin the recipient while typing, even when another client answers a question.
