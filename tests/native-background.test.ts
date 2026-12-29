@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { resolve } from "node:path";
 import { test, type TestContext } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
 import type { Update } from "../src/contracts/architect.ts";
 import { architect } from "../src/modules/architects/index.ts";
 import { setup } from "./fixture.ts";
@@ -530,6 +531,65 @@ test("a lost background lifecycle fences later returns, settlement and automatic
   assert(!out.nativeReview);
   assert(!existsSync(base + ".stoppable"));
   assert(existsSync(base + ".closed"));
+});
+
+test("a question as the first reply during native work fills the main preview fields", async (t) => {
+  const dir = mkdtempSync("/tmp/aeolus-bg-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const base = dir + "/check",
+    id = crypto.randomUUID();
+  const events: Update[] = [
+    { type: "receipt", id, state: "started" },
+    { type: "background", active: true },
+    {
+      type: "reply",
+      commandIds: [id],
+      outcome: {
+        result: "Start now?",
+        question: "Start now?",
+        form: { choices: ["Yes", "No"] },
+      },
+    },
+    { type: "receipt", id, state: "completed" },
+  ];
+  await runWorker(
+    base,
+    {
+      adapter: "claude",
+      commandId: id,
+      session: crypto.randomUUID(),
+      prompt: "start",
+      resume: false,
+      timeoutMs: 10000,
+    },
+    (s) => ({
+      ...architect(s),
+      bin: process.execPath,
+      args: [
+        "-e",
+        "process.stdin.once('data',()=>{console.log(process.argv[1]);process.stdin.destroy()})",
+        events.map((e) => JSON.stringify(e)).join("\n"),
+      ],
+      read: (line: string) => JSON.parse(line),
+    }),
+  );
+  const interim = JSON.parse(readFileSync(base + ".interim", "utf8"));
+  const question = {
+    id: id + ":0",
+    at: interim.at,
+    commandIds: [id],
+    text: "Start now?\n\n1. Yes\n2. No",
+    truncated: false,
+  };
+  assert.deepEqual(interim, {
+    attempt: id,
+    ...question,
+    question: { ...question, prompt: "Start now?" },
+  });
+  const done = JSON.parse(readFileSync(base + ".done", "utf8"));
+  assert.equal(done.question, "Start now?");
+  assert.equal(done.error, undefined);
+  assert.equal(done.questionIndex, undefined);
 });
 
 test("the last background return cannot drain a foreground tool already in flight", async (t) => {
@@ -1145,3 +1205,359 @@ test("a question arriving while a turn ends keeps its choices and the held messa
     ["question on stop", "A", "next request"],
   );
 });
+
+// Waits for a worker file while the daemon is stopped.
+async function written(file: string, text: string) {
+  for (let i = 0; i < 500; i++) {
+    if (existsSync(file) && readFileSync(file, "utf8").includes(text)) return;
+    await wait(20);
+  }
+  throw Error("timeout: " + text + " in " + file);
+}
+
+// Questions asked while native checks run. See "ask" in the fixture.
+const proceed = "One check passed.\n\nProceed?\n\n1. Yes\n2. No";
+const proceedNow = "Proceed now?\n\n1. Yes\n2. No";
+async function asking(
+  t: TestContext,
+  text = "ask",
+  first = "Three checks in progress",
+) {
+  const f = await peer(t);
+  const { runId, subjectId } = await f.follow(text);
+  const run = (
+    await f.until((s) => s.entries.some((e: any) => e.text === first))
+  ).runs[0];
+  const base = f.dir + "/state/workers/" + run.attempt;
+  function open() {
+    assert(!existsSync(base + ".closed"));
+    assert(!existsSync(base + ".done"));
+    assert(existsSync(base + ".sock"));
+  }
+  const release = (step: string) => writeFileSync(f.cwd + "/" + step, "");
+  const send = (text: string) =>
+    f.api("subjects/" + subjectId + "/send", {
+      text,
+      expectedRun: runId,
+      expectedAttempt: run.attempt,
+    });
+  const own = (s: any, text: string) =>
+    s.entries.filter((e: any) => e.subject === subjectId && e.text === text);
+  const notices = (s: any) => s.inbox.map((i: any) => [i.kind, i.text]);
+  const texts = (s: any) =>
+    s.entries
+      .filter((e: any) => e.subject === subjectId)
+      .map((e: any) => e.text);
+  return {
+    ...f,
+    runId,
+    subjectId,
+    base,
+    open,
+    release,
+    send,
+    own,
+    notices,
+    texts,
+  };
+}
+function mirror(dir: string) {
+  const db = new DatabaseSync(dir + "/state/state.sqlite", { readOnly: true });
+  try {
+    return db
+      .prepare(
+        "SELECT body->>'$.text' AS text, body->>'$.routing' AS routing FROM entries WHERE body->>'$.subject' = 'main'",
+      )
+      .all()
+      .map((row) => ({ ...row })) as { text: string; routing: string | null }[];
+  } finally {
+    db.close();
+  }
+}
+
+test("a question asked during native work appears at once, follows updates and settles in place", async (t) => {
+  const f = await asking(t);
+  // The turn came from the console, which sees its questions too.
+  await f.restart(() => {
+    const db = new DatabaseSync(f.dir + "/state/state.sqlite");
+    try {
+      db.prepare(
+        "UPDATE runs SET body=json_set(body,'$.notify',json('true')) WHERE id=?",
+      ).run(f.runId);
+    } finally {
+      db.close();
+    }
+  });
+  f.release("ask1");
+  const asked = await f.until((s) =>
+    s.inbox.some((i: any) => i.text === "Proceed?"),
+  );
+  assert.equal(asked.runs[0].status, "running");
+  assert(!asked.runs[0].inputClosed);
+  assert.equal(f.own(asked, proceed).length, 1);
+  assert.deepEqual(f.notices(asked), [["unread", "Proceed?"]]);
+  assert(!("question" in asked.runs[0].interimReply));
+  f.open();
+  // An older daemon reads the main fields alone: the latest plain reply,
+  // which the question must not hide.
+  const interim = JSON.parse(readFileSync(f.base + ".interim", "utf8"));
+  assert.equal(interim.text, "Three checks in progress");
+  assert.equal(interim.question.text, proceed);
+  assert.equal(interim.question.prompt, "Proceed?");
+  assert.deepEqual(
+    mirror(f.dir).filter((e) => e.text === proceed),
+    [{ text: proceed, routing: null }],
+  );
+  await f.restart();
+  const resumed = await f.api();
+  assert.equal(f.own(resumed, proceed).length, 1);
+  assert.deepEqual(resumed.inbox, asked.inbox);
+  f.release("ask2");
+  const updated = await f.until((s) =>
+    s.inbox.some((i: any) => i.text === "Proceed now?"),
+  );
+  assert.deepEqual(f.notices(updated), [["unread", "Proceed now?"]]);
+  assert.equal(f.own(updated, proceed).length, 1);
+  assert.equal(f.own(updated, proceedNow).length, 1);
+  f.open();
+  f.release("ask3");
+  const waiting = await f.until((s) => s.runs[0].status !== "running");
+  const run = waiting.runs[0];
+  assert.equal(run.status, "waiting");
+  assert.equal(run.question, "Proceed now?");
+  assert.deepEqual(run.form.choices, ["Yes", "No"]);
+  assert.deepEqual(f.notices(waiting), [["question", "Proceed now?"]]);
+  assert.equal(waiting.inbox[0].questionId, run.questionId);
+  assert.deepEqual(f.texts(waiting), [
+    "ask",
+    "Three checks in progress",
+    proceed,
+    proceedNow,
+    "All checks returned",
+  ]);
+  const done = JSON.parse(readFileSync(f.base + ".done", "utf8"));
+  assert.equal(done.questionIndex, 2);
+  const mirrored = mirror(f.dir).filter((e) => e.text === proceedNow);
+  assert.equal(mirrored.length, 1);
+  assert.equal(JSON.parse(mirrored[0].routing!).status, "waiting");
+  await f.api("runs/" + f.runId + "/answer", {
+    questionId: run.questionId,
+    choices: [0],
+  });
+  const final = await f.until((s) => s.runs[0].status === "completed");
+  assert.equal(final.runs[0].result, "Answer to Yes");
+  assert.deepEqual(
+    f.frames().map((x) => x.text),
+    ["ask", "Yes"],
+  );
+  assert.equal(f.own(final, proceedNow).length, 1);
+});
+
+test("an answer to a question asked during native work retires its notice", async (t) => {
+  const f = await asking(t);
+  f.release("ask1");
+  await f.until((s) => s.inbox.some((i: any) => i.text === "Proceed?"));
+  const { inputId } = await f.send("sure");
+  await f.until(() => f.frames().some((x) => x.text === "sure"));
+  // The daemon misses the answer, seeing only the background return after it.
+  await f.restart(async () => {
+    f.release("answer");
+    await written(f.base + ".interim", "Check returned");
+  });
+  const answered = await f.until((s) => f.own(s, "Check returned").length);
+  assert.deepEqual(f.notices(answered), []);
+  f.open();
+  f.release("ask3");
+  const final = await f.until((s) => s.runs[0].status !== "running");
+  assert.equal(final.runs[0].status, "completed");
+  assert.equal(final.runs[0].result, "All checks returned");
+  assert.equal(
+    final.inputs.find((i: any) => i.id === inputId).status,
+    "completed",
+  );
+  assert.deepEqual(f.texts(final), [
+    "ask",
+    "Three checks in progress",
+    proceed,
+    "sure",
+    "Answer to sure",
+    "Check returned",
+    "All checks returned",
+  ]);
+  assert.deepEqual(f.notices(final), [["unread", "All checks returned"]]);
+});
+
+test("a reply to a message sent before the question keeps the question open", async (t) => {
+  const f = await asking(t);
+  await f.send("early");
+  const replied = await f.until(
+    (s) => f.own(s, "Noted early").length && f.own(s, proceed).length,
+  );
+  assert.deepEqual(f.notices(replied), [["unread", "Proceed?"]]);
+  f.open();
+  f.release("ask3");
+  const waiting = await f.until((s) => s.runs[0].status !== "running");
+  assert.equal(waiting.runs[0].status, "waiting");
+  assert.equal(waiting.runs[0].question, "Proceed?");
+  assert.deepEqual(f.notices(waiting), [["question", "Proceed?"]]);
+  assert.deepEqual(f.texts(waiting), [
+    "ask",
+    "Three checks in progress",
+    "early",
+    proceed,
+    "Noted early",
+    "All checks returned",
+  ]);
+});
+
+test("a reply and a question arriving together both appear at once, in order", async (t) => {
+  const f = await asking(t);
+  await f.send("now");
+  await f.until(() => f.frames().some((x) => x.text === "now"));
+  // The daemon sees only the state after both.
+  await f.restart(async () => {
+    f.release("pair");
+    await written(f.base + ".interim", '"question"');
+  });
+  const both = await f.until((s) => f.own(s, proceed).length);
+  assert.equal(both.runs[0].status, "running");
+  assert.deepEqual(f.texts(both), [
+    "ask",
+    "Three checks in progress",
+    "now",
+    "Working on it",
+    proceed,
+  ]);
+  assert.deepEqual(f.notices(both), [["unread", "Proceed?"]]);
+  // Stored order, which console cursors follow.
+  const db = new DatabaseSync(f.dir + "/state/state.sqlite", {
+    readOnly: true,
+  });
+  try {
+    const rows = db
+      .prepare(
+        "SELECT body->>'$.text' AS text FROM entries WHERE body->>'$.subject' = ? ORDER BY rowid",
+      )
+      .all(f.subjectId);
+    assert.deepEqual(
+      rows.slice(-2).map((x) => x.text),
+      ["Working on it", proceed],
+    );
+  } finally {
+    db.close();
+  }
+  f.open();
+});
+
+test("cancelling a turn with an open question leaves no question behind", async (t) => {
+  const f = await asking(t);
+  f.release("ask1");
+  await f.until((s) => s.inbox.some((i: any) => i.text === "Proceed?"));
+  await f.api("runs/" + f.runId + "/cancel", {});
+  const end = await f.until((s) => s.runs[0].status !== "running");
+  const run = end.runs[0];
+  assert.equal(run.status, "cancelled");
+  assert.equal(run.question, undefined);
+  assert.equal(run.questionId, undefined);
+  // The earlier reply was never read. The question's notice is gone.
+  assert.deepEqual(f.notices(end), [["unread", "Three checks in progress"]]);
+  assert.equal(f.own(end, proceed).length, 1);
+  assert.equal(f.own(end, "Proceed?").length, 0);
+  assert.equal(f.own(end, "Three checks in progress").length, 1);
+});
+
+test("a question asked during a discussion appears once and the decision is asked again", async (t) => {
+  const f = await peer(t);
+  const { runId, subjectId } = await f.follow("wonder");
+  const asked = await f.until((s) => s.runs[0]?.status === "waiting");
+  await f.api("runs/" + runId + "/answer", {
+    questionId: asked.runs[0].questionId,
+    text: "why",
+    mode: "clarify",
+  });
+  const end = await f.until(
+    (s) =>
+      s.runs[0].status === "waiting" &&
+      s.runs[0].questionId !== asked.runs[0].questionId,
+  );
+  const run = end.runs[0];
+  assert.equal(run.question, "Which plan?");
+  const texts = end.entries
+    .filter((e: any) => e.subject === subjectId)
+    .map((e: any) => e.text);
+  assert.equal(
+    texts.filter((x: string) => x.includes("Should I compare both?")).length,
+    1,
+  );
+  assert.equal(
+    texts.filter((x: string) =>
+      x.includes("Decision still pending\nWhich plan?"),
+    ).length,
+    1,
+  );
+  assert(texts.includes("Plan A is faster"));
+  assert(texts.includes("Comparison ready"));
+  assert.deepEqual(
+    end.inbox.map((i: any) => [i.kind, i.questionId]),
+    [["question", run.questionId]],
+  );
+  const done = JSON.parse(
+    readFileSync(f.dir + "/state/workers/" + run.attempt + ".done", "utf8"),
+  );
+  assert.equal(done.questionIndex, 1);
+});
+
+test("a missing preview file keeps the open question's notice until it is answered", async (t) => {
+  const f = await asking(t);
+  f.release("ask1");
+  await f.until((s) => s.inbox.some((i: any) => i.text === "Proceed?"));
+  await f.send("sure");
+  await f.until(() => f.frames().some((x) => x.text === "sure"));
+  // The daemon ticks once before it listens again.
+  await f.restart(() => writeFileSync(f.base + ".interim", "{"));
+  const gap = await f.api();
+  assert.equal(gap.runs[0].status, "running");
+  assert.deepEqual(f.notices(gap), [["unread", "Proceed?"]]);
+  // The answer arrives while the file is still unreadable for the daemon.
+  await f.restart(async () => {
+    f.release("answer");
+    await written(f.base + ".interim", "Check returned");
+  });
+  const answered = await f.until((s) => f.own(s, "Check returned").length);
+  assert.deepEqual(f.notices(answered), []);
+});
+
+const startNow = "Start now?\n\n1. Yes\n2. No";
+for (const answer of [true, false])
+  test(
+    "a first reply that asks during native work " +
+      (answer ? "is answered in text" : "settles as waiting once"),
+    async (t) => {
+      const f = await asking(t, "ask first", startNow);
+      const shown = await f.until((s) => s.inbox.length);
+      assert.equal(shown.runs[0].status, "running");
+      assert.equal(f.own(shown, startNow).length, 1);
+      assert.deepEqual(f.notices(shown), [["unread", "Start now?"]]);
+      f.open();
+      if (answer) {
+        await f.send("go ahead");
+        await f.until((s) => f.own(s, "Answer to go ahead").length);
+        f.open();
+      }
+      f.release("ask3");
+      const end = await f.until((s) => s.runs[0].status !== "running");
+      const run = end.runs[0];
+      assert.equal(f.own(end, startNow).length, 1);
+      if (answer) {
+        assert.equal(run.status, "completed");
+        assert.equal(run.result, "All checks returned");
+        assert.deepEqual(f.notices(end), [["unread", "All checks returned"]]);
+      } else {
+        assert.equal(run.status, "waiting");
+        assert.equal(run.question, "Start now?");
+        assert.deepEqual(run.form.choices, ["Yes", "No"]);
+        assert.equal(f.own(end, "Start now?").length, 0);
+        assert.deepEqual(f.notices(end), [["question", "Start now?"]]);
+      }
+    },
+  );

@@ -12,6 +12,7 @@ import {
   answerWait,
 } from "../modules/supervision/wait.ts";
 import { answerText } from "../contracts/question.ts";
+import { questionText } from "../contracts/report.ts";
 import type { Notice } from "../core/inbox.ts";
 import {
   disposition,
@@ -75,7 +76,7 @@ import {
   syncTimeline,
 } from "./inputs.ts";
 import { record, ingest, delivery } from "../modules/sessions/work.ts";
-import { postReply } from "../modules/sessions/replies.ts";
+import { postReply, posted } from "../modules/sessions/replies.ts";
 import type * as Sessions from "../modules/sessions/index.ts";
 import type * as Recovery from "../modules/recovery/index.ts";
 import { activityView, track } from "../modules/supervision/activity.ts";
@@ -1838,7 +1839,21 @@ export class Dispatcher {
         report,
         replies.findLastIndex((reply) => reply.commandIds.length),
       );
+      // The waiting path below owns the entry and the record of a question
+      // that other replies followed.
+      const asked =
+        Number.isSafeInteger(out.questionIndex) &&
+        out.questionIndex! >= 0 &&
+        out.questionIndex! < replies.length &&
+        !!out.question &&
+        !out.error &&
+        !out.unconfirmed &&
+        !unresolved &&
+        !r.parent
+          ? out.questionIndex
+          : undefined;
       for (const [index, reply] of replies.entries()) {
+        if (index === asked) continue;
         // Several independent task reviews can share an empty command list.
         record(this.db, r, {
           source: a.id + ":reply:" + (reply.commandIds.join(",") || "background:" + index),
@@ -2170,6 +2185,19 @@ export class Dispatcher {
       }
       if (!r.parent && out.question) {
         r.stopForInput = r.endForInput = undefined;
+        // A question shown while the turn ran keeps its entry and gets the
+        // answer address there. A provisional preview never lends its ID.
+        const text = questionText(out);
+        const preview = settledPreview(
+          previews,
+          a.id,
+          asked ?? replies.length,
+          text,
+        );
+        const shown =
+          preview && posted(this.db, r.subject, preview.id)
+            ? preview
+            : undefined;
         if (out.questionContext)
           this.sessions.questionContext(
             this.db,
@@ -2177,11 +2205,21 @@ export class Dispatcher {
             s,
             out.questionContext,
             out.commandIds,
+            !!shown,
           );
         r.questionId = id();
         r.question = out.question;
         r.form = out.form;
-        return this.sessions.finish(this.db, r, "waiting", out.question);
+        return this.sessions.finish(
+          this.db,
+          r,
+          "waiting",
+          out.question,
+          undefined,
+          undefined,
+          undefined,
+          shown && { ...shown, text },
+        );
       }
       if (r.parent) this.end(r, "completed", out.result);
       else

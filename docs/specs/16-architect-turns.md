@@ -121,6 +121,19 @@ restart, a cancellation or a failure follows. Mirror an answer to a user
 command into the console as well. A background return, whose command list
 is empty, stays in the project conversation and work history.
 
+A clean question that arrives while native work continues is public at
+once, with its review and its numbered choices as text. It has an unread
+notice with the bare question and reaches the console like an answer to a
+user command. The run keeps running and input stays open. The choices
+cannot be selected until the client exits; until then the user answers in
+text. The worker publishes the latest plain reply and the open question
+side by side, so neither can hide the other. The daemon posts them in the
+order of arrival: the question's notice replaces that of an earlier reply,
+and a reply after the question keeps the question's notice. A reply to a
+message sent before the question keeps the question open. Settlement turns
+the same entry into the question with its answer address and does not add
+another.
+
 A posted reply and [one replaceable notice](07-event-delivery.md#attention)
 are all that may appear before settlement. Only settlement can record
 work, publish the final result, change a receipt, answer a question,
@@ -198,8 +211,14 @@ distinct reviews with no command IDs separately in continuity history.
 A clean background return explicitly addressed to no command can follow
 a question or a staged proposal. It cannot answer the question, revoke
 the proposal or consume a correction. Keep the question and its choices
-or the validated proposal, and collect updated usage. A competing decision,
-unconfirmed delivery or a failure still blocks automatic delegation.
+or the validated proposal, and collect updated usage. A question asked
+during native work can also be replaced by a later clean question, or
+answered by a clean reply that names an input sent after it. The earlier
+question stays in the conversation at its position and its notice goes.
+A question and a staged assignment in one attempt never delegate, even if
+the question was answered in between. A competing decision, unconfirmed
+delivery, an unknown background state, a missing receipt or a failure
+still blocks automatic delegation and success.
 
 If the client exits before the last review, keep interim reports as
 history. Mark the receipt as an error even for a clean exit. Only a

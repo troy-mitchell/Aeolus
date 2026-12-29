@@ -223,7 +223,12 @@ export type Run = {
   endForInput?: { attempt: string; input: string };
   // The latest public reply of the open attempt. `posted` means that its
   // entry with the ID `readId` exists. Any other text is provisional.
-  interimReply?: ReplyPreview & { attempt: string; posted?: true };
+  // `question` is the read ID of a question that is still open. Private.
+  interimReply?: ReplyPreview & {
+    attempt: string;
+    posted?: true;
+    question?: string;
+  };
   // Private until settlement. Only addresses actually offered can be read.
   previewReads?: Record<string, boolean>;
   interruptAttempt?: string;
@@ -431,8 +436,10 @@ function orderedReplies(entries: Entry[]) {
 // The entry already shows a posted reply, so a client must not draw it as a
 // preview too. The rest still tells that the turn continues after a reply.
 function shownInterim(reply: Run["interimReply"]) {
-  if (!reply?.posted) return reply;
-  const { text, posted, ...address } = reply;
+  if (!reply) return reply;
+  const { question, ...rest } = reply;
+  if (!rest.posted) return rest;
+  const { text, posted, ...address } = rest;
   return address;
 }
 // Normalize stored role labels on read without changing the original transcript.

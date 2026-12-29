@@ -413,7 +413,12 @@ Each reply appears in the project as soon as it arrives and stays there
 while the task continues. A task has at most one unread message. The newest
 reply to one of your messages replaces the earlier one, and the final report
 replaces both. Updates about background work appear only in the project and
-do not count as unread.
+do not count as unread. A question the architect asks while background work
+continues is the exception: it appears at once with its choices as a
+numbered list and counts as unread. Answer it in text while the task runs;
+the choices can be selected only once the client exits and the question
+moves to **Needs you**. A later question replaces it. A reply to a message
+you sent before the question leaves it unread.
 
 Open `Space n` for three panels. **Needs you** lists decisions, **Unread**
 lists replies and failure reports, and **Running** lists active subjects
@@ -883,7 +888,9 @@ until the task ends, and so does the answer to a question about a pending
 decision. Ctrl+X requests a native interruption when
 available. Check the next response before assuming the command stopped.
 A declared external wait supplies its own deadline. A background command
-by itself supplies no deadline.
+by itself supplies no deadline. A question asked during background work
+keeps input open, so you can answer it in text right away. Your answer or
+a later question takes its place without stopping the task.
 
 **Input closed** describes message delivery. A client can still run tools,
 review results or start new work after it stops taking input. The card

@@ -236,5 +236,105 @@ lines.on("line", (line) => {
     end(3, "completed");
     return review(3, "Verified all three");
   }
+  // Questions asked while checks run. Each file in the working directory
+  // releases one step, so the test decides what arrives and when.
+  if (text === "ask") {
+    asking = true;
+    for (const id of [1, 2, 3]) start(id);
+    reply(uuid, "Three checks in progress");
+    const ask = (question) =>
+      JSON.stringify({ question, choices: ["Yes", "No"] });
+    gate("ask1", () => {
+      finished(1);
+      review(1, "One check passed.\n\n" + ask("Proceed?"));
+    });
+    gate("ask2", () => {
+      finished(2);
+      review(2, ask("Proceed now?"));
+    });
+    gate("ask3", () => {
+      for (const id of [1, 2, 3]) finished(id);
+      review(3, "All checks returned");
+      for (const h of gates) clearInterval(h);
+      process.stdin.unref();
+    });
+    return;
+  }
+  // The first reply asks while checks run.
+  if (text === "ask first") {
+    asking = true;
+    start(1);
+    start(2);
+    reply(
+      uuid,
+      JSON.stringify({ question: "Start now?", choices: ["Yes", "No"] }),
+    );
+    gate("ask3", () => {
+      finished(1);
+      finished(2);
+      review(2, "All checks returned");
+      for (const h of gates) clearInterval(h);
+      process.stdin.unref();
+    });
+    return;
+  }
+  // Sent before the question, answered after it.
+  if (asking && text === "early") {
+    finished(1);
+    review(
+      1,
+      "One check passed.\n\n" +
+        JSON.stringify({ question: "Proceed?", choices: ["Yes", "No"] }),
+    );
+    return reply(uuid, "Noted early");
+  }
+  // The answer and a background return follow each other at once.
+  if (asking && text === "sure")
+    return gate("answer", () => {
+      reply(uuid, "Answer to sure");
+      finished(2);
+      review(2, "Check returned");
+    });
+  // A reply and a question follow each other at once.
+  if (asking && text === "now")
+    return gate("pair", () => {
+      reply(uuid, "Working on it");
+      finished(1);
+      review(
+        1,
+        "One check passed.\n\n" +
+          JSON.stringify({ question: "Proceed?", choices: ["Yes", "No"] }),
+      );
+    });
+  if (text === "wonder")
+    return reply(uuid, JSON.stringify({ question: "Which plan?" }));
+  // A discussion attempt asks a new question during its own checks.
+  if (text.includes("The user requests clarification.")) {
+    start(1);
+    start(2);
+    reply(uuid, "Plan A is faster");
+    finished(1);
+    review(1, JSON.stringify({ question: "Should I compare both?" }));
+    finished(2);
+    review(2, "Comparison ready");
+    process.stdin.unref();
+    return;
+  }
   reply(uuid, "Answer to " + text);
 });
+let asking = false;
+const gates = [];
+function gate(name, next) {
+  const h = setInterval(() => {
+    if (!fs.existsSync(name)) return;
+    clearInterval(h);
+    next();
+  }, 20);
+  gates.push(h);
+}
+const ended = new Set();
+function finished(id) {
+  if (ended.has(id)) return;
+  ended.add(id);
+  end(id, "completed");
+}
