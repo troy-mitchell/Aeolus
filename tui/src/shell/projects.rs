@@ -2,7 +2,7 @@
 //! General holds the conversations that need none. Every client orders them
 //! alike: projects by the user's newest message, then General, then the
 //! archive. A heading is a row of the list and folds what is below it.
-use super::{ARCHIVED, App, items};
+use super::{ARCHIVED, App, Focus, items};
 use crate::i18n::tr;
 use serde_json::Value;
 use std::cmp::Reverse;
@@ -52,7 +52,7 @@ fn place(subject: &Value) -> Option<String> {
 }
 
 /// The last `parts` folders of a path.
-fn tail(path: &str, parts: usize) -> &str {
+pub(super) fn tail(path: &str, parts: usize) -> &str {
     let path = path.trim_end_matches('/');
     let start = path.rmatch_indices('/').nth(parts - 1);
     let name = start.map_or(path, |(at, _)| &path[at + 1..]);
@@ -83,9 +83,11 @@ impl App {
 
     /// The console has a row only while one of its notices is open.
     pub(crate) fn console_waits(&self) -> bool {
-        self.inbox()
-            .iter()
-            .any(|i| i["subject"] == "main" && i["muted"] != true)
+        self.finds_console()
+            && self
+                .inbox()
+                .iter()
+                .any(|i| i["subject"] == "main" && i["muted"] != true)
     }
 
     /// The conversations in the order of the list. Sorting is stable, so the
@@ -143,19 +145,34 @@ impl App {
             .collect()
     }
 
-    pub(crate) fn folded(&self, heading: &Heading) -> bool {
-        self.folds.contains(&heading.id)
+    /// The projects of the list. A search leaves the conversations it finds.
+    pub(crate) fn shown_projects(&self) -> Vec<Project<'_>> {
+        let mut projects = self.projects();
+        if self.searching(Focus::Tree) {
+            for project in &mut projects {
+                project.subjects.retain(|s| self.finds(s));
+            }
+            projects.retain(|project| !project.subjects.is_empty());
+        }
+        projects
     }
 
-    /// Every row of the list from top to bottom.
+    /// A search shows what it finds in a folded project too.
+    pub(crate) fn folded(&self, heading: &Heading) -> bool {
+        self.folds.contains(&heading.id) && !self.searching(Focus::Tree)
+    }
+
+    /// Every row of the list from top to bottom. During a search the headings
+    /// only say where a conversation belongs and cannot be selected.
     pub fn tree(&self) -> Vec<String> {
+        let searching = self.searching(Focus::Tree);
         let mut rows = vec![];
         if self.console_waits() {
             rows.push("main".to_owned());
         }
-        for project in self.projects() {
+        for project in self.shown_projects() {
             let folded = project.heading.as_ref().is_some_and(|h| self.folded(h));
-            rows.extend(project.heading.map(|h| h.id));
+            rows.extend(project.heading.map(|h| h.id).filter(|_| !searching));
             if !folded {
                 let ids = project.subjects.iter().filter_map(|s| s["id"].as_str());
                 rows.extend(ids.map(str::to_owned));
@@ -180,6 +197,17 @@ impl App {
         }
     }
 
+    /// Select this row or, if it is folded away, its heading.
+    pub(super) fn select_row(&mut self, row: Option<String>) {
+        let rows = self.tree();
+        let place = |id: &String| rows.iter().position(|other| other == id);
+        let found = row.and_then(|id| place(&id).or_else(|| place(&self.heading_of(&id)?)));
+        self.selected = found.unwrap_or(0);
+        if found.is_none() {
+            self.skip_heading();
+        }
+    }
+
     /// Fold or unfold a group. The selection stays on a row that is there.
     pub(super) fn fold(&mut self, heading: &str) {
         if heading == ARCHIVED {
@@ -193,8 +221,11 @@ impl App {
         self.info.clear();
     }
 
-    /// `z` in Subjects.
+    /// `z` in Subjects. During a search nothing is folded.
     pub(super) fn fold_key(&mut self) {
+        if self.searching(Focus::Tree) {
+            return;
+        }
         if let Some(heading) = self.selected_row().and_then(|row| self.heading_of(&row)) {
             self.fold(&heading);
         }

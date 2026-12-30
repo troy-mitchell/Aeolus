@@ -310,14 +310,14 @@ fn space_offers_the_new_keys_in_subjects_only() {
 fn the_new_keys_lead_the_hints_that_fit() {
     let mut a = list(grouped());
     select_subject(&mut a, "quiet");
-    let hints = "Enter open · m menu · r rename · c settings · n new here · N new elsewhere · a archive · d delete";
+    let hints = "Enter open · m menu · / search · r rename · c settings · n new here · N new elsewhere · a archive";
     assert!(bottom(&a, 120).trim_end().ends_with(hints));
     assert!(
         bottom(&a, 80)
             .trim_end()
-            .ends_with("Enter open · m menu · r rename · c settings · n new here")
+            .ends_with("Enter open · m menu · / search · r rename · c settings")
     );
     select_subject(&mut a, "project:/work/parser");
-    let hints = "Enter fold/expand · m menu · n new here · N new elsewhere · q close · Space menu";
+    let hints = "Enter fold/expand · m menu · / search · n new here · N new elsewhere · q close · Space menu";
     assert!(bottom(&a, 120).trim_end().ends_with(hints));
 }

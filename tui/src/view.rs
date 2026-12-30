@@ -471,6 +471,28 @@ fn field(f: &mut Frame, text: &TextArea<'_>, area: Rect) -> Option<Position> {
     f.render_widget(text, area);
     cursor_cell(text, area)
 }
+/// The search above the rows of a side panel. Returns the room below it and,
+/// while it takes the keys, the place of the typed text.
+fn search_line(
+    f: &mut Frame,
+    app: &App,
+    panel: Focus,
+    area: Rect,
+    label: &str,
+) -> (Rect, Option<Position>) {
+    let Some(line) = app.search.line(panel) else {
+        return (area, None);
+    };
+    let [row, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+    let [mark, text] = Layout::horizontal([Constraint::Length(3), Constraint::Min(0)]).areas(row);
+    f.render_widget(" /".fg(ACCENT), mark);
+    let caret = field(f, line.area(), text);
+    if line.text().is_empty() {
+        let label = head_cells(label, usize::from(text.width));
+        f.render_widget(label.fg(MUTED), text);
+    }
+    (rest, caret.filter(|_| app.typing_search(panel)))
+}
 fn preview(f: &mut Frame, app: &App, d: &Draft, area: Rect) -> ((Rect, usize), Option<Position>) {
     let w = ((area.width as u32 * 85 / 100) as u16)
         .max(80)
@@ -620,6 +642,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 }
                 .into(),
                 tr("Space e Subjects   Space f Activity   Space n Inbox").into(),
+                tr("Subjects and Activity   / search   Enter keep the matches   Esc show all").into(),
                 subject_keys(app).into(),
                 tr("Inbox   Ctrl+J/K switch groups   j/k select   Enter open").into(),
                 if app.supports_disposition() {
@@ -765,8 +788,9 @@ fn draw_frame(f: &mut Frame, app: &App) -> Drawn {
     ])
     .areas(middle);
     let mut viewport = reader(f, app, pinned, center, base && app.focus == Focus::Read);
+    let mut searched = None;
     if app.feed {
-        activity::render(f, app, feed, base && app.focus == Focus::Feed)
+        searched = activity::render(f, app, feed, base && app.focus == Focus::Feed);
     }
     if left > 0 || (app.tree_open && app.focus == Focus::Tree) {
         let rect = if left > 0 {
@@ -774,9 +798,14 @@ fn draw_frame(f: &mut Frame, app: &App) -> Drawn {
         } else {
             Rect::new(middle.x, middle.y, middle.width.min(34), middle.height)
         };
-        projects::draw(f, app, rect, base && app.focus == Focus::Tree)
+        searched = searched.or(projects::draw(
+            f,
+            app,
+            rect,
+            base && app.focus == Focus::Tree,
+        ));
     }
-    let mut caret = editor(f, app, pinned, input, base);
+    let mut caret = editor(f, app, pinned, input, base).or(searched);
     if let Some(d) = &app.preview {
         (viewport, caret) = preview(f, app, d, area);
     }

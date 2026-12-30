@@ -348,6 +348,7 @@ See [recovery](maintenance.md#session-removal) for details.
 | `Space n` | Open Needs you, Unread and Running. |
 | `Space u` (usage available) | Check [architect usage](cli.md#inspect-architect-quota) and [executor accounts](executor-routing.md#inspect-usage). Select a frame with `j/k`, page through long frames with `PageUp/PageDown`, refresh the selection with `r` or all sources with `R`. |
 | `j` / `k`, then Enter | Select an item and open its preview. |
+| `/` in Subjects or Activity | [Search the panel](#search-subjects-and-activity). |
 | `p` / Esc | Pin a preview as a tab or dismiss it. |
 | `H` / `L` | Move between pinned tabs and the main console. |
 | `Space b d` | Close the current pinned tab. Its work continues. |
@@ -402,6 +403,22 @@ A folded project still shows its decisions, unread messages and running work.
 All projects are unfolded when you start the client. If two projects have the
 same folder name, their headings include the parent folder. Two conversations
 with the same title in one project also show a short ID.
+
+### Search Subjects and Activity
+
+Press `/` in either panel and type. The panel shows only the rows that contain
+the text, and case makes no difference. The arrows select a row while you type.
+Press Enter to return to the list, where every key of the panel acts on the
+selected row and another Enter opens it. `/` changes the text. Esc shows all
+rows again and keeps the selected one.
+
+- **Subjects** searches the titles and the folder names, also in folded
+  projects and in the archive. Type a `/` within the text to search whole
+  paths, as in `work/site`.
+- **Activity** searches the conversation, your request, the state and the names
+  of the architect and the executors.
+
+A search ends when you close its panel. It does not look into messages.
 
 ## Work through the inbox
 

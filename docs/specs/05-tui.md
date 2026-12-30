@@ -34,6 +34,7 @@ For example, pressing `Space e` together draws the new panel layout directly.
 | `Space n` | Open individual [inbox items](12-session-management.md) |
 | `Space u` (usage available) | Open [Usage](../guide/cli.md#inspect-architect-quota). Select a frame with `j/k`. Press `r` for the selected source or `R` for all. |
 | `Space m`, `Space r`, `Space N` in Subjects | Open the [menu](#menu-of-a-row), [rename](#rename-a-conversation) the subject or start a [conversation](#new-conversation) somewhere else |
+| `/` in Subjects or Activity | [Search](#search-of-a-side-panel) the rows of the panel |
 | `Space h` | Show help |
 | Enter on a subject | Open a preview |
 | `p` in a preview | Pin the subject |
@@ -479,6 +480,32 @@ The arrows or `j` and `k` select an entry, Enter or its key runs it. Esc or
 row. Keep the selected entry when others come and go, and return to the first
 one when it is gone. Close the menu when the row leaves the list, so that no
 other row receives the action.
+
+### Search of a side panel
+
+`/` in Subjects or Activity opens a line of text above the rows. While it takes
+the keys, every letter and Space belong to the text. Ctrl+H, J, K and L still
+change the pane. The panel shows only rows that contain the trimmed text,
+without regard to case.
+
+- Subjects matches the title and the last folder of `key` and `cwd`. A text
+  with a slash matches the whole path, which no row shows in full. A
+  conversation in General matches the name of the group and never its folder.
+  Folded projects and the archive take part.
+- During this search headings name the group of a match and count its matches.
+  They cannot be selected, and nothing folds.
+- Activity matches the state, the request, the architect and the executors of a
+  run. In the console tab it also matches the title of the conversation.
+- The arrows move the selection while typing. Enter gives the keys back to the
+  list and keeps the matches. An empty line closes instead.
+- Esc, from the line or from the list, shows all rows. Another Esc goes to the
+  reader.
+
+Keep the selection on its row when the text changes, else take the first match.
+A row that is folded away after the search leaves its heading selected. A match
+that a snapshot removes counts as a changed subject, so the next one never
+receives its key. Each panel has its own text. It outlives a preview and a visit
+to the draft, ends when the panel closes and is stored nowhere.
 
 ### Conversation settings
 

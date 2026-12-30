@@ -12,6 +12,7 @@ mod menu;
 mod places;
 mod projects;
 mod rename;
+mod search;
 mod settings;
 mod usage;
 mod vim;
@@ -140,6 +141,7 @@ pub struct App {
     pub(crate) draft_return: Option<Focus>,
     pub feed: bool,
     pub feed_target: Option<String>,
+    pub(crate) search: search::Search,
     /// Keys of an unfinished draft command such as `d` or `gg`.
     pub(crate) pending: String,
     pub overlay: String,
@@ -471,6 +473,10 @@ impl App {
         if focus != Focus::Input {
             self.draft_return = None;
         }
+        if self.search.typing && !self.searching(self.focus) {
+            self.close_search(self.focus);
+        }
+        self.search.typing = false;
         self.focus = focus;
         self.insert_mode = false;
         self.pending.clear();
@@ -497,10 +503,27 @@ impl App {
     }
 
     fn focus_feed(&mut self) {
-        self.feed_target = crate::feed::rows(&self.data, self.current())
-            .first()
-            .map(|r| r.id.to_owned());
+        self.feed_target = self.activity_rows().first().map(|r| r.id.to_owned());
         self.focus(Focus::Feed)
+    }
+    /// Move the selection of the focused side panel by one row.
+    fn step(&mut self, down: bool) {
+        let next = |at: usize, rows: usize| {
+            if down {
+                (at + 1).min(rows.saturating_sub(1))
+            } else {
+                at.saturating_sub(1)
+            }
+        };
+        if self.focus == Focus::Tree {
+            self.list.tree_changed = false;
+            self.selected = next(self.selected, self.tree().len());
+        } else {
+            let rows = self.activity_rows();
+            let at = crate::feed::selection(&rows, self.feed_target.as_deref());
+            let row = rows.get(next(at, rows.len()));
+            self.feed_target = row.map(|row| row.id.to_owned());
+        }
     }
     fn horizontal(&mut self, direction: PaneDirection) {
         use PaneDirection::*;
@@ -885,6 +908,9 @@ impl App {
             r.name.paste(s);
         } else if self.overlay == PLACES {
             self.edit_place(|input| input.paste(s));
+        } else if self.typing_search(self.focus) && self.overlay.is_empty() && self.prompt.is_none()
+        {
+            self.edit_search(|line| line.paste(s));
         } else if self.focus == Focus::Input && self.overlay.is_empty() && self.shortcuts.is_none()
         {
             self.edit(|t| {
@@ -920,8 +946,7 @@ impl App {
             }
         }
         if self.feed {
-            let tab_id = self.tabs[self.tab].id.clone();
-            let rows = crate::feed::rows(&self.data, &tab_id);
+            let rows = self.activity_rows();
             let cursor = crate::feed::selection(&rows, self.feed_target.as_deref());
             if let Some(row) = rows.get(cursor) {
                 for r in [
@@ -1150,6 +1175,9 @@ impl App {
                     } else {
                         !self.tree_open
                     };
+                    if !self.tree_open {
+                        self.close_search(Focus::Tree);
+                    }
                     if self.tree_open {
                         self.skip_heading();
                         self.focus(Focus::Tree)
@@ -1161,6 +1189,7 @@ impl App {
                 }
                 (ShortcutMenu::Root, Char('f')) if self.preview.is_none() => {
                     self.feed = !self.feed;
+                    self.close_search(Focus::Feed);
                     self.feed_target = None;
                     if self.feed {
                         self.focus_feed()
@@ -1213,6 +1242,10 @@ impl App {
                 }
                 _ => {}
             }
+            return false;
+        }
+        if self.typing_search(self.focus) {
+            self.search_key(k);
             return false;
         }
         if self.inserting() {
@@ -1272,6 +1305,11 @@ impl App {
         }
         match k.code {
             Char(' ') => self.shortcuts = Some(ShortcutMenu::Root),
+            Char('/') if matches!(self.focus, Focus::Tree | Focus::Feed) => {
+                if (k.modifiers - M::SHIFT).is_empty() && k.kind == KeyEventKind::Press {
+                    self.open_search();
+                }
+            }
             Char('i') if self.focus == Focus::Tree => {
                 if k.modifiers.is_empty() && k.kind == KeyEventKind::Press {
                     self.tree_action(true);
@@ -1331,8 +1369,10 @@ impl App {
             }
             Char('p') if self.preview.is_some() => self.pin(),
             Esc | Char('q') if self.preview.is_some() => self.dismiss(),
+            Esc if self.search.line(self.focus).is_some() => self.close_search(self.focus),
             Esc => self.focus(Focus::Read),
             Char('q') if self.focus == Focus::Tree => {
+                self.close_search(Focus::Tree);
                 self.tree_open = false;
                 self.focus(Focus::Read)
             }
@@ -1340,33 +1380,15 @@ impl App {
             Char('H') | BackTab => self.cycle(false),
             Char('L') | Tab => self.cycle(true),
             Enter if self.focus == Focus::Input => self.submit(None),
-            Char('j' | 'k') | Down | Up | Enter if self.focus == Focus::Feed => {
-                let rows = crate::feed::rows(&self.data, &self.tabs[self.tab].id);
-                let last = rows.len().saturating_sub(1);
+            Char('j' | 'k') | Down | Up if matches!(self.focus, Focus::Tree | Focus::Feed) => {
+                self.step(matches!(k.code, Down | Char('j')))
+            }
+            Enter if self.focus == Focus::Feed => {
+                let rows = self.activity_rows();
                 let index = crate::feed::selection(&rows, self.feed_target.as_deref());
-                match k.code {
-                    Enter => {
-                        if let Some(row) = rows.get(index) {
-                            self.open(row.subject.to_owned())
-                        }
-                    }
-                    _ => {
-                        let next = if matches!(k.code, Up | Char('k')) {
-                            index.saturating_sub(1)
-                        } else {
-                            (index + 1).min(last)
-                        };
-                        self.feed_target = rows.get(next).map(|row| row.id.to_owned());
-                    }
+                if let Some(row) = rows.get(index) {
+                    self.open(row.subject.to_owned())
                 }
-            }
-            Char('j') | Down if self.focus == Focus::Tree => {
-                self.list.tree_changed = false;
-                self.selected = (self.selected + 1).min(self.tree().len().saturating_sub(1))
-            }
-            Char('k') | Up if self.focus == Focus::Tree => {
-                self.list.tree_changed = false;
-                self.selected = self.selected.saturating_sub(1)
             }
             Enter if self.focus == Focus::Tree => self.tree_action(false),
             Char('z')

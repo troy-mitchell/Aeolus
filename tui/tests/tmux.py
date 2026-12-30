@@ -582,7 +582,7 @@ def test_places():
 def test_menu():
     """The menu of a row runs the actions of the keys, with their questions."""
     with loopback_pane("aeolus-menu-", projects()) as (screen, writes):
-        screen("Enter open · m menu · r rename", keys=["Space", "e"], last=True)
+        screen("Enter open · m menu · / search · r rename", keys=["Space", "e"], last=True)
         shown = screen("Delegation on/off", "Enter choose · Esc close", keys=["m"])
         show("menu: a conversation at rest", shown)
         rows = shown.splitlines()
@@ -812,7 +812,7 @@ def test_daemon_routes():
         screen("NORMAL  Draft", "●")
 
         # a. The hint row follows focus.
-        tree = bottom("Enter open · m menu", "c settings · n new here · N new elsewhere · a archive",
+        tree = bottom("Enter open · m menu · / search", "c settings · n new here · N new elsewhere",
                       keys=["Space", "e"])
         show("a: Subjects panel hint row", tree)
         # The generated title may arrive here.
@@ -1271,6 +1271,11 @@ def test_archive():
         folded = screen("Kept", "Notes", "Broken", "▸ Archived 2", keys=["Space", "e"],
                         absent=("Hidden earlier", "Parser rewrite"))
         show("archive: folded group at 120 columns", folded)
+        # The search looks into the folded group. Esc shows all rows again.
+        press("/EARL")
+        found = screen("│ / EARL", "▾ Archived 1", "Hidden earlier", "Enter done", absent=("▾ project",))
+        show("archive: search", found)
+        screen("▾ project 3", "▸ Archived 2", keys=["Escape"], absent=("Hidden earlier", "EARL"))
         # The header counts no reply of a conversation while it is archived.
         screen("Unread 1", "Kept")
         api("subjects/kept/archive", requestId=None)
@@ -1360,7 +1365,7 @@ def test_stop_hints():
 
         bottom("NORMAL  Draft", "●", "i insert · Space menu")
         bottom("Reader", "i insert · Space menu · q quit", keys=["C-k"])
-        print(bottom("Subjects", "Enter open · x stop · m menu · q close · Space menu",
+        print(bottom("Subjects", "Enter open · x stop · m menu · / search · q close · Space menu",
                      keys=["Space", "e"]))
         print(bottom("Press x again to stop Build", "x again to stop · Esc cancel",
                      keys=["x"]))
@@ -1449,7 +1454,7 @@ def test_settings_hints():
         "runs": [],
     }
     with loopback_pane("aeolus-settings-", snapshot) as (screen, writes):
-        row = screen("Subjects", "Enter open · m menu · c settings · n new here · N new elsewhere · q close",
+        row = screen("Subjects", "Enter open · m menu · / search · c settings · n new here · N new elsewhere · q close",
                      keys=["Space", "e"], last=True)
         print(row)
         overlay = screen("Conversation settings", "Delegation   On",
