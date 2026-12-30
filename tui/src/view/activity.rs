@@ -1,8 +1,8 @@
 use crate::i18n::tr;
 use crate::{
-    feed::{rows, selection},
+    feed::selection,
     markdown,
-    shell::{App, items},
+    shell::{App, Focus},
     theme::*,
     transcript::{
         activity_detail_lines, architect_label, current_step, elapsed, executor_label,
@@ -43,7 +43,8 @@ fn append_wrapped(
     }
 }
 
-pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
+/// Returns the place of the typed text while the search takes the keys.
+pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) -> Option<Position> {
     let id = &app.tabs[app.tab].id;
     let title = if id == "main" {
         tr("All")
@@ -53,7 +54,8 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
     let b = super::panel(&format!("{loc0} · {title}", loc0 = tr("Activity")), active);
     let inner = b.inner(area);
     f.render_widget(b, area);
-    let rows = rows(&app.data, id);
+    let (inner, caret) = super::search_line(f, app, Focus::Feed, inner, tr("Search activity"));
+    let rows = app.activity_rows();
     let mut lines = Vec::new();
     if !app.online {
         lines.push(Line::from(
@@ -61,7 +63,11 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         ));
     }
     if rows.is_empty() {
-        lines.push(Line::from(tr(" No activity").fg(MUTED)))
+        lines.push(Line::from(if app.searching(Focus::Feed) {
+            tr(" No matches").fg(MUTED)
+        } else {
+            tr(" No activity").fg(MUTED)
+        }))
     }
     let mut selected = 0;
     let mut bottom = 0;
@@ -73,11 +79,8 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         if i == cursor {
             selected = lines.len();
         }
-        // Keep the parent row stable while its current child owns execution.
         let latest_child = row.child(&app.data);
-        let visible = latest_child
-            .filter(|_| r["status"] == "delegated" && r["group"].is_null())
-            .unwrap_or(r);
+        let visible = row.visible(&app.data);
         let color = match visible["status"].as_str() {
             Some("failed" | "waiting" | "uncertain") => DANGER,
             Some("completed") => OK,
@@ -87,13 +90,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         let name = if id == "main" {
             app.title(row.subject)
         } else {
-            let command = crate::transcript::command_id(r);
-            items(&app.data["inputs"])
-                .iter()
-                .find(|i| i["id"] == command && i["run"] == r["id"] && i["subject"] == r["subject"])
-                .and_then(|i| i["text"].as_str())
-                .or_else(|| r["text"].as_str())
-                .unwrap_or("")
+            row.request(&app.data)
         };
         let mut line = Line::from(vec![
             format!(" {} ", state(visible)).fg(color),
@@ -200,4 +197,5 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         Paragraph::new(lines).scroll((u16::try_from(offset).unwrap_or(u16::MAX), 0)),
         inner,
     );
+    caret
 }

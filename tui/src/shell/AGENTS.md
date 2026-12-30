@@ -47,6 +47,9 @@ Own key transitions, focus, tab identity and per-editor draft storage.
   have IDs, also the headings, so use `selected_row` and `is_heading` before
   acting on a conversation. Folding is a view state of this process and is
   never stored.
+- Keep the search of Subjects and Activity in search.rs. Take the visible rows
+  from `tree` and `activity_rows`, so that no key reaches a row that the search
+  leaves out. Places and titles still use all projects.
 - Keep the archive in archive.rs. `a` acts at once because it can be taken
   back, so a held key must not do both, and a row that moved up needs a new
   selection. Move a row only when the snapshot does.

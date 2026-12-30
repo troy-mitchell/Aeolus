@@ -1,10 +1,10 @@
 //! The Subjects panel: what waits in total, the conversations of each
 //! project in two lines, and the archive below them.
-use super::{App, archive, clear_overlay, inbox::age, panel, settings};
+use super::{App, archive, clear_overlay, inbox::age, panel, search_line, settings};
 use crate::archive::spoken;
 use crate::i18n::tr;
 use crate::markdown::summary;
-use crate::shell::{Heading, last_message};
+use crate::shell::{Focus, Heading, last_message};
 use crate::theme::*;
 use crate::transcript::{doing, fit_spans, now_ms, sanitize, state};
 use ratatui::{prelude::*, widgets::Paragraph};
@@ -162,7 +162,8 @@ fn heading(app: &App, heading: &Heading, subjects: &[&Value], width: usize) -> L
     ends(left, right, width)
 }
 
-pub(super) fn draw(f: &mut Frame, app: &App, rect: Rect, active: bool) {
+/// Returns the place of the typed text while the search takes the keys.
+pub(super) fn draw(f: &mut Frame, app: &App, rect: Rect, active: bool) -> Option<Position> {
     let width = usize::from(rect.width.saturating_sub(2));
     let selected = app.selected_row();
     let mut lines: Vec<Line> = totals(app, width).into_iter().collect();
@@ -178,7 +179,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, rect: Rect, active: bool) {
         let row = ("main", &Value::Null, false);
         add("main", conversation(app, row, " ", width));
     }
-    for project in app.projects() {
+    for project in app.shown_projects() {
         let subjects = &project.subjects;
         let mut indent = " ";
         if let Some(h) = &project.heading {
@@ -197,12 +198,18 @@ pub(super) fn draw(f: &mut Frame, app: &App, rect: Rect, active: bool) {
     for (id, rows) in archive::rows(app, width) {
         add(&id, rows);
     }
+    if selected.is_none() && app.searching(Focus::Tree) {
+        lines.push(tr(" No matches").fg(MUTED).into());
+    }
     clear_overlay(f, rect);
-    let scroll = (bottom + 3).saturating_sub(usize::from(rect.height));
+    let block = panel(tr("Subjects"), active);
+    let inner = block.inner(rect);
+    f.render_widget(block, rect);
+    let (list, caret) = search_line(f, app, Focus::Tree, inner, tr("Search conversations"));
+    let scroll = (bottom + 1).saturating_sub(usize::from(list.height));
     f.render_widget(
-        Paragraph::new(lines)
-            .block(panel(tr("Subjects"), active))
-            .scroll((u16::try_from(scroll).unwrap_or(u16::MAX), 0)),
-        rect,
-    )
+        Paragraph::new(lines).scroll((u16::try_from(scroll).unwrap_or(u16::MAX), 0)),
+        list,
+    );
+    caret
 }

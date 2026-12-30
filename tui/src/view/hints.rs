@@ -28,6 +28,17 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
     let blank = app.draft().is_blank();
     // Each row is (shown in this state, hint). Add a hint with one row.
     let rows: Vec<(bool, &'static str)> = match app.focus {
+        focus if app.typing_search(focus) => {
+            let rows = match focus {
+                Focus::Tree => app.selected_row().is_some(),
+                _ => !app.activity_rows().is_empty(),
+            };
+            vec![
+                (app.searching(focus), tr("Enter done")),
+                (true, tr("Esc show all")),
+                (rows, tr("↑/↓ select")),
+            ]
+        }
         Focus::Tree => {
             let selected = app.selected_row();
             let stop = selected.as_deref().is_some_and(|s| app.can_stop(s));
@@ -40,15 +51,18 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
                 .is_some_and(|s| app.archived_subject(s).is_some());
             let row = selected.is_some() && !heading && !archived;
             let subject = row && selected.as_deref() != Some("main");
+            let searching = app.searching(Focus::Tree);
             vec![
                 (armed, tr("x again to stop · Esc cancel")),
                 (row, tr("Enter open")),
                 (archived, tr("Enter details")),
                 (archived, tr("a restore")),
                 (heading, tr("Enter fold/expand")),
-                (archived, tr("z fold")),
+                (archived && !searching, tr("z fold")),
                 (stop && !armed, tr("x stop")),
                 (selected.is_some(), tr("m menu")),
+                (true, tr("/ search")),
+                (searching, tr("Esc show all")),
                 (app.supports_disposition() && notices, tr("i ignore")),
                 (app.can_rename(), tr("r rename")),
                 (subject && app.supports_configure(), tr("c settings")),
@@ -64,10 +78,12 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
             ]
         }
         Focus::Feed => {
-            let rows = !crate::feed::rows(&app.data, &app.tabs[app.tab].id).is_empty();
+            let rows = !app.activity_rows().is_empty();
             vec![
                 (rows, tr("j/k select")),
                 (rows, tr("Enter open")),
+                (true, tr("/ search")),
+                (app.searching(Focus::Feed), tr("Esc show all")),
                 (true, tr("Space menu")),
             ]
         }

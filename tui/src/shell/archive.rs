@@ -89,12 +89,23 @@ impl App {
         self.archived().find(|s| s["id"] == id)
     }
 
+    /// The conversations below the heading: those of the unfolded group, or
+    /// what a search finds in it.
+    pub(crate) fn shown_archive(&self) -> Vec<&Value> {
+        let open = self.archive.open || self.searching(Focus::Tree);
+        self.archived().filter(|s| open && self.finds(s)).collect()
+    }
+
     /// The rows below the other groups: the heading, and what it unfolds.
     pub(super) fn archive_rows(&self) -> impl Iterator<Item = String> {
-        let heading = self.archived().next().map(|_| GROUP.to_owned());
-        let rows = self
+        let heading = self
             .archived()
-            .filter(|_| self.archive.open)
+            .next()
+            .filter(|_| !self.searching(Focus::Tree))
+            .map(|_| GROUP.to_owned());
+        let rows = self
+            .shown_archive()
+            .into_iter()
             .filter_map(|s| s["id"].as_str().map(str::to_owned));
         heading.into_iter().chain(rows)
     }

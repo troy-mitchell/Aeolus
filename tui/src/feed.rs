@@ -5,9 +5,9 @@ pub struct Row<'a> {
     pub run: &'a Value,
     pub id: &'a str,
 }
-impl Row<'_> {
+impl<'a> Row<'a> {
     // Rendering and the on-demand history request must refer to the same child.
-    pub fn child<'a>(&self, data: &'a Value) -> Option<&'a Value> {
+    pub fn child(&self, data: &'a Value) -> Option<&'a Value> {
         crate::shell::items(&data["runs"])
             .iter()
             .rev()
@@ -16,6 +16,30 @@ impl Row<'_> {
                     && child["subject"] == self.subject
                     && (self.run["status"] != "delegated" || child["id"] == self.run["child"])
             })
+    }
+    /// Every executor job of the run.
+    pub fn children(&self, data: &'a Value) -> impl Iterator<Item = &'a Value> {
+        let (subject, id) = (self.subject, self.id);
+        crate::shell::items(&data["runs"])
+            .iter()
+            .filter(move |child| child["parent"] == id && child["subject"] == subject)
+    }
+    /// The run whose state the row shows. Keep the parent row stable while
+    /// its current child owns execution.
+    pub fn visible(&self, data: &'a Value) -> &'a Value {
+        self.child(data)
+            .filter(|_| self.run["status"] == "delegated" && self.run["group"].is_null())
+            .unwrap_or(self.run)
+    }
+    /// The message that the run works on.
+    pub fn request(&self, data: &'a Value) -> &'a str {
+        let command = crate::transcript::command_id(self.run);
+        crate::shell::items(&data["inputs"])
+            .iter()
+            .find(|i| i["id"] == command && i["run"] == self.id && i["subject"] == self.subject)
+            .and_then(|i| i["text"].as_str())
+            .or_else(|| self.run["text"].as_str())
+            .unwrap_or_default()
     }
 }
 pub fn rows<'a>(data: &'a Value, id: &str) -> Vec<Row<'a>> {

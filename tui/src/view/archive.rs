@@ -4,7 +4,7 @@ use super::{App, clear_overlay, hints, inbox::age, panel, tail_cells};
 use crate::archive::days;
 use crate::i18n::tr;
 use crate::markdown::wrap_plain_limited;
-use crate::shell::{ARCHIVED, items};
+use crate::shell::{ARCHIVED, Focus, items};
 use crate::theme::*;
 use crate::transcript::{now_ms, sanitize, utc_time};
 use ratatui::{prelude::*, widgets::Paragraph};
@@ -24,14 +24,21 @@ fn unread(s: &Value) -> Option<u64> {
 /// The heading and, while it is unfolded, two lines for each conversation,
 /// with the ID of each row.
 pub(super) fn rows(app: &App, width: usize) -> Vec<(String, Vec<Line<'static>>)> {
-    let count = app.archived().count();
+    let shown = app.shown_archive();
+    let searching = app.searching(Focus::Tree);
+    let count = if searching {
+        shown.len()
+    } else {
+        app.archived().count()
+    };
     if count == 0 {
         return vec![];
     }
-    let fold = if app.archive.open { "▾" } else { "▸" };
+    let open = app.archive.open || searching;
+    let fold = if open { "▾" } else { "▸" };
     let heading = Line::from(format!(" {fold} {} {count}", tr("Archived")).fg(MUTED));
     let mut rows = vec![(ARCHIVED.to_owned(), vec![heading])];
-    for s in app.archived().filter(|_| app.archive.open) {
+    for s in shown {
         let title = wrap_plain_limited(
             &sanitize(s["title"].as_str().unwrap_or_default()),
             width.saturating_sub(4).max(1),
