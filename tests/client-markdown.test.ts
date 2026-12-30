@@ -93,6 +93,41 @@ test("a reply becomes a tree of blocks and inline text", () => {
   assert.equal(text(find("> quoted ~~old~~", "blockquote")), "quoted old");
 });
 
+// CommonMark leaves many of these markers as text.
+test("a reply is emphasized beside Chinese punctuation as in the terminal", () => {
+  const cases = JSON.parse(
+    readFileSync(new URL("fixtures/replies.json", import.meta.url), "utf8"),
+  );
+  assert(cases.length > 10);
+  const names = ["strong", "em", "del", "code"];
+  for (const { source, parts } of cases) {
+    const shown: [string, string][] = [];
+    const add = (nodes: Node[], on: string[]) => {
+      for (const node of nodes) {
+        if (typeof node !== "string" && node.type !== "codespan") {
+          add(node.children, [...on, node.type]);
+          continue;
+        }
+        const [text, marks] =
+          typeof node === "string" ? [node, on] : [node.text, [...on, "code"]];
+        const style = names.filter((name) => marks.includes(name)).join(" ");
+        if (shown.at(-1)?.[1] === style) shown.at(-1)![0] += text;
+        else shown.push([text, style]);
+      }
+    };
+    add(parse(source), []);
+    assert.deepEqual(shown, parts, source);
+  }
+  // Code and addresses stay as written.
+  const code = "字**“x”**字";
+  assert.deepEqual(parse("```\n" + code + "\n```"), [
+    { type: "code", text: code },
+  ]);
+  const [link] = find("[**“看”**这里](https://a.b/字**“c”**字)", "link");
+  assert.equal(link.href, "https://a.b/字**“c”**字");
+  assert.equal(text([link]), "“看”这里");
+});
+
 test("HTML and images stay text and only web links have an address", () => {
   const html =
     '<img src="http://x/a.png" onerror=run()>\n\nA <b>b</b> ![i](http://x/b.png)';

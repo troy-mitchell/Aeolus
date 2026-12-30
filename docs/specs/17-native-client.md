@@ -167,6 +167,14 @@ dialog, and the actions open below their button. The left panel stays open from
 800 points of width and the right one from 1110. Render untrusted Markdown as
 native text nodes. Open only `http` and `https` links, in the system browser.
 
+An open message follows CommonMark with one exception, because Chinese has no
+spaces around emphasis. `**`, `***` and `~~` also count between punctuation and
+a letter if a Chinese, Japanese or Korean character or a curved quote is beside
+them, so `**重点。**下面` is bold. A single `*` keeps the strict rule, because it
+is often part of a path. `loosen` in [one module](../../client/markdown.js) and
+in the [terminal](../../tui/src/markdown/emphasis.rs) follow the same cases in
+[a shared file](../../tests/fixtures/replies.json).
+
 The user must see that something waits without opening the left panel.
 `outstanding` in [one module](../../client/navigation.js) counts the open
 decisions and the unread replies of the [inbox](07-event-delivery.md#attention),

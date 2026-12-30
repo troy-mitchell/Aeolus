@@ -9,6 +9,9 @@ Convert transcript content into styled terminal lines. Preserve the
 - Use the narrow table fallback when columns cannot fit. Include indentation and separators in width calculations.
 - Draw one line of public progress with `emphasis`, never with the full parser.
   It shares its cases with the other clients through `tests/fixtures/emphasis.json`.
+- Pass a whole message through `loosen` before the full parser and remove its
+  joiners from everything drawn. Change its cases in `tests/fixtures/replies.json`
+  for every client.
 - Show a message on one or two lines with `summary`, `flatten` or `headline`.
   Change their cases in `tests/fixtures/summaries.json` for every client.
 - Keep rendering repeatable across partial updates and resize.

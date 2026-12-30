@@ -603,3 +603,44 @@ fn empty_table_and_unmarked_entry_fit_narrow_views() {
     );
     assert_eq!(text(&renderer.lines), ["check"]);
 }
+
+#[test]
+fn replies_are_emphasized_beside_chinese_punctuation_as_in_the_other_clients() {
+    let theme = Theme::default();
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/replies.json")).unwrap();
+    let cases = cases.as_array().unwrap();
+    assert!(cases.len() > 10);
+    for case in cases {
+        let source = case["source"].as_str().unwrap();
+        let mut shown: Vec<(String, String)> = Vec::new();
+        for span in logical(source, 80, &theme)
+            .iter()
+            .flat_map(|line| &line.spans)
+        {
+            let mut names = Vec::new();
+            for (mark, name) in [
+                (Modifier::BOLD, "strong"),
+                (Modifier::ITALIC, "em"),
+                (Modifier::CROSSED_OUT, "del"),
+            ] {
+                if span.style.add_modifier.contains(mark) {
+                    names.push(name);
+                }
+            }
+            if span.style.bg == Some(theme.surface) {
+                names.push("code");
+            }
+            let names = names.join(" ");
+            match shown.last_mut() {
+                Some((text, last)) if *last == names => text.push_str(&span.content),
+                _ => shown.push((span.content.to_string(), names)),
+            }
+        }
+        assert_eq!(serde_json::json!(shown), case["parts"], "{source}");
+    }
+    // Code stays as written.
+    let code = "字**“x”**字";
+    let lines = logical(&format!("```\n{code}\n```"), 80, &theme);
+    assert_eq!(text(&lines), [format!("  {code}")]);
+}
