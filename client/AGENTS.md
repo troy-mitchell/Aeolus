@@ -67,8 +67,8 @@ them without a build step. The app's `tsc` checks their JSDoc types.
 - Draw icons from `icons.js` and replies from the tree of `markdown.js`. Pass
   the lexer in. Public progress is one line and takes `emphasis` instead. Any
   other message on one line takes `summary`, or `excerpt` with `flatten`. Change
-  their cases in `tests/fixtures/emphasis.json` and `summaries.json` for the
-  terminal too. The tree has no HTML, image or address other than http and
+  the cases in `tests/fixtures/replies.json`, `emphasis.json` and
+  `summaries.json` for the terminal too. The tree has no HTML, image or address other than http and
   https, and its depth is limited. Never add a node that a client would have
   to interpret.
 - Build view models from plain data. `reuse` in `reuse.js` keeps the identity

@@ -6,6 +6,48 @@
 use super::summary::{cells, join};
 use ratatui::style::Modifier;
 
+/// Stands beside a marker while the full parser reads it. It is a noncharacter
+/// and thus neither punctuation nor space.
+pub(super) const JOINER: char = '\u{FDD0}';
+
+/// Chinese, Japanese and Korean, and the quotes and dashes they share with others.
+fn wide(c: char) -> bool {
+    matches!(c,
+        '\u{1100}'..='\u{11ff}' | '\u{2014}' | '\u{2018}'..='\u{201d}' | '\u{2026}'
+        | '\u{2e80}'..='\u{a4cf}' | '\u{a960}'..='\u{a97f}' | '\u{ac00}'..='\u{d7ff}'
+        | '\u{f900}'..='\u{faff}' | '\u{fe30}'..='\u{fe4f}' | '\u{ff00}'..='\u{ffef}'
+        | '\u{20000}'..='\u{3ffff}')
+}
+
+/// CommonMark leaves the closing marker of `**重点。**下面` and both of
+/// ``用**`a`**做`` as text, because one side is punctuation and the other no
+/// space. Chinese has no such spaces. Leave a single `*` alone, because it is
+/// often part of a path such as `*.txt`. Keep the cases in step with `loosen`
+/// in client/markdown.js through tests/fixtures/replies.json.
+pub(super) fn loosen(source: &str) -> String {
+    let mut text = String::with_capacity(source.len());
+    let mut before = ' ';
+    let mut rest = source;
+    while let Some(first) = rest.chars().next() {
+        let len = match first {
+            '\\' => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+            '*' | '~' => rest.len() - rest.trim_start_matches(first).len(),
+            _ => first.len_utf8(),
+        };
+        let (raw, tail) = rest.split_at(len);
+        let after = tail.chars().next().unwrap_or(' ');
+        let joined = matches!(raw, "**" | "***" | "~~")
+            && ![before, after].iter().any(|c| c.is_whitespace())
+            && (wide(before) || wide(after));
+        text.extend(joined.then_some(JOINER));
+        text.push_str(raw);
+        text.extend(joined.then_some(JOINER));
+        before = raw.chars().next_back().unwrap_or(' ');
+        rest = tail;
+    }
+    text
+}
+
 struct Marker<'a> {
     at: usize,
     raw: &'a str,

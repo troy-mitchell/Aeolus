@@ -18,29 +18,57 @@
  * @typedef {{ checked?: boolean, children: Node[] }} Item `checked` is set for a task.
  */
 
+// CommonMark leaves the closing marker of `**重点。**下面` and both of
+// `用**`a`**做` as text, because one side is punctuation and the other no space.
+// Chinese has no such spaces. A noncharacter on both sides of a marker is
+// neither, so the lexer accepts it. The tree never contains one.
+const joiner = "\uFDD0";
+/** Chinese, Japanese and Korean, and the quotes and dashes they share with others. */
+const wide =
+  /[\u1100-\u11ff\u2014\u2018-\u201d\u2026\u2e80-\ua4cf\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef\u{20000}-\u{3ffff}]/u;
+
+/**
+ * Leave a single `*` alone, because it is often part of a path such as `*.txt`.
+ * The terminal draws the same cases, see tests/fixtures/replies.json.
+ * @param {string} source
+ */
+const loosen = (source) =>
+  source.replace(/\\[^]|\*+|~+/gu, (raw, at) => {
+    if (!["**", "***", "~~"].includes(raw)) return raw;
+    const before = [...source.slice(Math.max(0, at - 2), at)].at(-1) ?? " ";
+    const end = at + raw.length;
+    const after = [...source.slice(end, end + 2)][0] ?? " ";
+    return /\s/.test(before + after) || !wide.test(before + after)
+      ? raw
+      : joiner + raw + joiner;
+  });
+/** @param {string} text */
+const clean = (text) => text.replaceAll(joiner, "");
+
 /** @param {any[]} list @param {number} depth @returns {Node[]} */
 function nodes(list, depth) {
   // Drawing recurses. Untrusted input must not choose how deep.
   if (depth > 18)
-    return [{ type: "plain", text: list.map((t) => t.raw).join("") }];
-  return list.flatMap((t) => node(t, depth) ?? []);
+    return [{ type: "plain", text: clean(list.map((t) => t.raw).join("")) }];
+  return list.flatMap((t) => (clean(t.raw) && node(t, depth)) || []);
 }
 
 /** @param {any} t @param {number} depth @returns {Node | undefined} */
 function node(t, depth) {
   /** @param {any[]} list */
   const inside = (list) => nodes(list, depth + 1);
-  const children = () => (t.tokens ? inside(t.tokens) : [t.text ?? t.raw]);
+  const children = () =>
+    t.tokens ? inside(t.tokens) : [clean(t.text ?? t.raw)];
   switch (t.type) {
     case "space":
     case "checkbox":
       // Its list item says whether a task is done.
       return;
     case "escape":
-      return t.text;
+      return clean(t.text);
     case "code":
     case "codespan":
-      return { type: t.type, text: t.text };
+      return { type: t.type, text: clean(t.text) };
     case "heading":
       return { type: t.type, depth: t.depth, children: children() };
     case "blockquote":
@@ -74,11 +102,11 @@ function node(t, depth) {
     case "link":
       return {
         type: t.type,
-        ...(/^https?:\/\//i.test(t.href) && { href: t.href }),
+        ...(/^https?:\/\//i.test(t.href) && { href: clean(t.href) }),
         children: children(),
       };
     default:
-      return t.raw;
+      return clean(t.raw);
   }
 }
 
@@ -89,7 +117,7 @@ function node(t, depth) {
  */
 export function markdown(lexer, text) {
   try {
-    return nodes(lexer(text, { breaks: true, gfm: true }), 0);
+    return nodes(lexer(loosen(text), { breaks: true, gfm: true }), 0);
   } catch {
     return [{ type: "plain", text }];
   }

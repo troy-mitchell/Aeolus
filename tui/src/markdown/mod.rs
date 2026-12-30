@@ -4,6 +4,7 @@ mod summary;
 mod tests;
 mod wrap;
 
+use self::emphasis::{JOINER, loosen};
 pub(crate) use self::emphasis::{emphasis, plain, unmarked};
 pub(crate) use self::summary::{flatten, headline, summary};
 pub(crate) use self::wrap::wrap_line;
@@ -160,6 +161,7 @@ impl<'a> Renderer<'a> {
     }
 
     fn text(&mut self, text: &str) {
+        let text = &text.replace(JOINER, "");
         if let Some((_, code)) = &mut self.code {
             code.push_str(text);
             return;
@@ -481,7 +483,7 @@ impl<'a> Renderer<'a> {
 
     fn parse(self, markdown: &str) -> Vec<Line<'static>> {
         let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
-        self.render_events(&mut Parser::new_ext(markdown, options))
+        self.render_events(&mut Parser::new_ext(&loosen(markdown), options))
     }
 
     fn render_events<'md>(
@@ -507,7 +509,7 @@ impl<'a> Renderer<'a> {
                     Tag::CodeBlock(kind) => {
                         self.flush();
                         let language = match kind {
-                            CodeBlockKind::Fenced(language) => language.into_string(),
+                            CodeBlockKind::Fenced(language) => language.replace(JOINER, ""),
                             CodeBlockKind::Indented => String::new(),
                         };
                         self.code = Some((language, String::new()));
@@ -623,7 +625,7 @@ impl<'a> Renderer<'a> {
                 Event::Code(code) => {
                     let style = self.style().fg(self.theme.info).bg(self.theme.surface);
                     self.active_fragments().push(Fragment {
-                        text: code.into_string(),
+                        text: code.replace(JOINER, ""),
                         style,
                     });
                 }
