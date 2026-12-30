@@ -1231,6 +1231,9 @@ const cases = {
       await item("search-projects").first().click();
       await item("search").fill("search ranking");
       const result = item("result-subject-rank");
+      // It is also among the recent conversations, which stay for another
+      // frame. The results replace that row, and a finger on it finds nothing.
+      await ui.gone("result-subject-cart");
       await result.waitFor();
       if (!phone) {
         // In line with the arrow at the end of its row.
