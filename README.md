@@ -1,5 +1,7 @@
 # Aeolus
 
+English · [简体中文](zh-readme.md)
+
 **One console for coding agents across all your projects.**
 
 [Getting started](docs/guide/getting-started.md) · [Configuration](docs/guide/configuration.md) · [Architecture](docs/ARCHITECTURE.md) · [Release scope](docs/PLAN.md)
